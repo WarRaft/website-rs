@@ -94,6 +94,8 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
                     // The id says when.
                     "created": p.get_object_id("_id").ok().map(|o| o.timestamp().timestamp_millis()),
                     "edited": p.get_datetime("edited").ok().map(|d| d.timestamp_millis()),
+                    // Its version: an edit says which it was made from.
+                    "rev": rev_of(p),
                     "title": p.get_str("title").ok(),
                     "text": p.get_str("text").unwrap_or(""),
                     "tags": p.get_array("tags").map(|a| a.iter().filter_map(Bson::as_str).map(|t| crate::tags::json(t, &tag_names)).collect::<Vec<_>>()).unwrap_or_default(),
@@ -223,6 +225,14 @@ struct New {
     /// title, tags, the posts it answers, its files (the poster's,
     /// uploaded first), a map's pictures.
     text: String,
+    /// An edit's: the post's version it was made from (its `rev`).
+    #[serde(default)]
+    rev: Option<i64>,
+}
+
+/// A post's version: one more each time it's written (none: 0).
+fn rev_of(p: &Document) -> i64 {
+    p.get_i64("rev").or_else(|_| p.get_i32("rev").map(i64::from)).unwrap_or(0)
 }
 
 /// POST /api/posts (JSON `{text}`, signed in): a new post; its id.
@@ -248,8 +258,10 @@ pub async fn create(req: &Req) -> Reply {
     }
 }
 
-/// PUT /api/posts/<id> (`{text}`): the author's post written anew, read
-/// as a new one is. What it was stays as it was: the posts it answers
+/// PUT /api/posts/<id> (`{text, rev}`): the author's post written anew,
+/// read as a new one is; only if it's still the version `rev` it was
+/// edited from (else 409 with the post's `text` and `rev` now: nothing
+/// written meanwhile, an accepted proposal say, is lost). What it was stays as it was: the posts it answers
 /// (its place in threads), a map version's files (versions are new
 /// posts); files and pictures it had pass even if deleted since. No one
 /// is told again (its mentions were told when it was made).
@@ -261,42 +273,70 @@ pub async fn edit(req: &Req, id: &str) -> Reply {
     if was.get_str("author") != Ok(user.id.as_str()) {
         return Reply::error(403, "not yours");
     }
+    let Some(base) = new.rev else { return Reply::error(400, "rev: the version edited from") };
+    let changed = |p: &Document| Reply::json(409, json!({ "error": "the post changed meanwhile", "text": p.get_str("text").unwrap_or(""), "rev": rev_of(p) }).to_string());
+    if rev_of(&was) != base {
+        return changed(&was);
+    }
     let (mut set, _, _, _) = match read(&c, &new.text, &user, &crate::tags::lang(req), Some(&was)).await {
         Ok(r) => r,
         Err(r) => return r,
     };
     set.insert("edited", mongodb::bson::DateTime::now());
-    match store(&c, id, &user.id, set).await {
-        Ok(()) => Reply::json(200, json!({ "id": id.to_hex() }).to_string()),
+    match store(&c, &was, set).await {
+        Ok(true) => Reply::json(200, json!({ "id": id.to_hex(), "rev": base + 1 }).to_string()),
+        // Written between the read and now.
+        Ok(false) => match c.find_one(doc! { "_id": id }).await {
+            Ok(Some(now)) => changed(&now),
+            _ => Reply::error(404, "no such post"),
+        },
         Err(r) => r,
     }
 }
 
-/// A post's text changed by an accepted proposal (proposals.rs): read
-/// as its author's edit is (what it answers, its versions as they were).
-pub async fn rewrite(id: ObjectId, text: &str) -> Result<(), Reply> {
+/// A post changed by an accepted proposal (proposals.rs): `change` made
+/// to its text as it is, read as its author's edit is (what it answers,
+/// its versions as they were); made again on the text written meanwhile
+/// if it was.
+pub async fn rewrite<F, Fut>(id: ObjectId, change: F) -> Result<(), Reply>
+where
+    F: Fn(String) -> Fut,
+    Fut: std::future::Future<Output = String>,
+{
     let Some(c) = posts() else { return Err(Reply::error(503, "no database")) };
-    let Ok(Some(was)) = c.find_one(doc! { "_id": id }).await else { return Err(Reply::error(404, "no such post")) };
-    let author = was.get_str("author").unwrap_or("").to_string();
-    let owner = crate::roles::User { id: author.clone(), rights: Vec::new(), superadmin: false };
-    let (set, _, _, _) = read(&c, text, &owner, "en", Some(&was)).await?;
-    store(&c, id, &author, set).await
+    for _ in 0..5 {
+        let Ok(Some(was)) = c.find_one(doc! { "_id": id }).await else { return Err(Reply::error(404, "no such post")) };
+        let text = change(was.get_str("text").unwrap_or("").to_string()).await;
+        let owner = crate::roles::User { id: was.get_str("author").unwrap_or("").to_string(), rights: Vec::new(), superadmin: false };
+        let (set, _, _, _) = read(&c, &text, &owner, "en", Some(&was)).await?;
+        if store(&c, &was, set).await? {
+            return Ok(());
+        }
+    }
+    Err(Reply::error(409, "the post keeps changing: try again"))
 }
 
-/// A post's fields set anew (those it no longer has taken away).
-async fn store(c: &mongodb::Collection<Document>, id: ObjectId, author: &str, set: Document) -> Result<(), Reply> {
+/// A post's fields set anew (those it no longer has taken away), its
+/// version one more; only if it's still the version `was` (false: it
+/// was written meanwhile).
+async fn store(c: &mongodb::Collection<Document>, was: &Document, set: Document) -> Result<bool, Reply> {
+    let Ok(id) = was.get_object_id("_id") else { return Err(Reply::error(404, "no such post")) };
+    let rev = rev_of(was);
+    let same = if rev == 0 { doc! { "$or": [{ "rev": { "$exists": false } }, { "rev": 0 }] } } else { doc! { "rev": rev } };
     let mut unset = doc! {};
     for k in ["title", "credit", "credit_key", "preview", "minimap"] {
         if !set.contains_key(k) {
             unset.insert(k, "");
         }
     }
-    let mut update = doc! { "$set": set };
+    let mut update = doc! { "$set": set, "$inc": { "rev": 1_i64 } };
     if !unset.is_empty() {
         update.insert("$unset", unset);
     }
-    match c.update_one(doc! { "_id": id, "author": author }, update).await {
-        Ok(_) => Ok(()),
+    let mut filter = doc! { "_id": id };
+    filter.extend(same);
+    match c.update_one(filter, update).await {
+        Ok(r) => Ok(r.matched_count == 1),
         Err(_) => Err(Reply::error(500, "the database")),
     }
 }

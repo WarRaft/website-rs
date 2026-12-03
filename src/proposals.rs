@@ -152,8 +152,11 @@ async fn decide(id: ObjectId, user: &User, accept: bool) -> Result<(), Reply> {
         return Err(Reply::error(409, "decided already"));
     }
     if accept && changes(&post, &w) {
-        let text = applied(post.get_str("text").unwrap_or(""), &w).await;
-        crate::posts::rewrite(target, &text).await?;
+        crate::posts::rewrite(target, |text| {
+            let w = w.clone();
+            async move { applied(&text, &w).await }
+        })
+        .await?;
     }
     let state = if accept { "accepted" } else { "rejected" };
     let _ = c.update_one(doc! { "_id": id, "state": "open" }, doc! { "$set": { "state": state, "decided_by": &user.id, "decided": mongodb::bson::DateTime::now() } }).await;

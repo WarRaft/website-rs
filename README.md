@@ -88,9 +88,12 @@ was made is its id's time.
 - `GET /api/tags`: the tags and how many posts have each.
 - `POST /api/posts` (JSON `{text}`, signed in), `DELETE /api/posts/<id>`
   (the author's own).
-- `PUT /api/posts/<id>` (JSON `{text}`, the author's own): the post
-  written anew, read as a new one (its `edited` time kept, shown as
-  "edited"). What stays as it was: what it answers (`<reply>`, its place
+- `PUT /api/posts/<id>` (JSON `{text, rev}`, the author's own): the
+  post written anew, read as a new one (its `edited` time kept, shown
+  as "edited"); only if it's still the version `rev` it was edited from
+  (each write makes one more; an accepted proposal too), else 409 with
+  its `text` and `rev` now: nothing written meanwhile is lost (the page
+  shows the post as it is now: take it, or save over it). What stays as it was: what it answers (`<reply>`, its place
   in threads) and a map version's files (a new version is a new post);
   files and pictures it had pass even if deleted since. Nobody is told
   again.

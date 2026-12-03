@@ -25,7 +25,8 @@ export async function api(path, options = {}) {
     const headers = {'X-Lang': document.documentElement.lang, ...options.headers}
     const r = await fetch(`/api/${path}`, {...options, headers})
     const v = await r.json().catch(() => null)
-    if (!r.ok) throw new Error(v?.error ?? r.statusText)
+    // The error's whole answer with it (a 409's current state …).
+    if (!r.ok) throw Object.assign(new Error(v?.error ?? r.statusText), {status: r.status, body: v})
     return v
 }
 

@@ -1289,3 +1289,18 @@ a.credit {
 .rights-boxes label {
     white-space: nowrap;
 }
+
+/* An edit's conflict: the post as it is now, and the choice. */
+.conflict:not(:empty) {
+    display: grid;
+    gap: 8px;
+    padding: 10px;
+    border: 1px solid var(--danger);
+    border-radius: var(--radius);
+}
+
+.conflict pre.current {
+    max-height: 240px;
+    overflow: auto;
+    white-space: pre-wrap;
+}

@@ -384,8 +384,13 @@ export async function newPost(main) {
 function composer(o) {
     const status = h('p.text-muted')
     const attached = h('div.images')
+    // An edit's conflict, if there's one (`changed`).
+    const conflict = h('div.conflict')
     const key = draftKey(o)
     const draft = sessionStorage.getItem(key)
+    // An edit: the post's version it's made from (its draft's, if one is kept).
+    const baseKey = `${key}:rev`
+    let base = o.edit ? Number(sessionStorage.getItem(baseKey) ?? o.edit.rev ?? 0) : null
     const start = o.edit ? o.edit.text
         : o.reply ? ''
         : o.answers?.length ? `<reply>${o.answers.join(' ')}</reply>\n\n`
@@ -443,7 +448,15 @@ function composer(o) {
     const text = editor({
         value: draft ?? start,
         // Kept as it's typed; nothing new in it: none.
-        onInput: v => (v === start || !v.trim() ? sessionStorage.removeItem(key) : sessionStorage.setItem(key, v)),
+        onInput: v => {
+            if (v === start || !v.trim()) {
+                sessionStorage.removeItem(key)
+                sessionStorage.removeItem(baseKey)
+            } else {
+                sessionStorage.setItem(key, v)
+                if (o.edit) sessionStorage.setItem(baseKey, String(base))
+            }
+        },
         placeholder: o.reply ? tr('Ваш ответ') : tr('Текст поста'),
         onPasteFiles: async list => {
             for (const f of list) await upload(f)
@@ -485,17 +498,43 @@ function composer(o) {
         suggest,
         h('label', {}, o.compact ? tr('Файлы (или перетащите в текст)') : tr('Файлы и картинки (или перетащите и вставьте прямо в текст)'), picker),
         attached,
+        conflict,
         h('button', {type: 'submit'}, icon(o.edit ? 'save' : 'send'), h('span.label', {}, o.edit ? tr('Сохранить') : o.reply ? tr('Ответить') : tr('Опубликовать'))),
         status)
+    // An edit whose post changed meanwhile: the post as it is now, and
+    // the choice (take it, or put this text over it).
+    const changed = now => {
+        const take = h('button', {type: 'button'}, tr('Взять текущую'))
+        const over = h('button', {type: 'button'}, tr('Сохранить мою поверх'))
+        take.addEventListener('click', () => {
+            text.value = now.text
+            base = now.rev
+            sessionStorage.removeItem(key)
+            sessionStorage.removeItem(baseKey)
+            conflict.replaceChildren()
+        })
+        over.addEventListener('click', () => {
+            base = now.rev
+            sessionStorage.setItem(baseKey, String(base))
+            conflict.replaceChildren()
+            form.requestSubmit()
+        })
+        conflict.replaceChildren(
+            h('p', {}, tr('Пост изменился, пока вы его правили (например, приняли предложение). Ваш текст не сохранён и остаётся в редакторе.')),
+            h('details', {open: true}, h('summary', {}, tr('Текущая версия')), h('pre.current', {}, now.text)),
+            h('div.actions', {}, take, over))
+    }
     form.addEventListener('submit', async e => {
         e.preventDefault()
         try {
             // A thread's answer: what it answers put first (unless written).
             const value = o.reply && !parse(text.value).parts.some(p => p.type === 'meta' && p.name === 'reply') ? `<reply>${o.reply}</reply>\n${text.value}` : text.value
-            const {id} = await api(o.edit ? `posts/${o.edit.id}` : 'posts', {method: o.edit ? 'PUT' : 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text: value})})
+            const {id} = await api(o.edit ? `posts/${o.edit.id}` : 'posts', {method: o.edit ? 'PUT' : 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(o.edit ? {text: value, rev: base} : {text: value})})
             sessionStorage.removeItem(key)
+            sessionStorage.removeItem(baseKey)
             o.onDone(id)
         } catch (err) {
+            if (o.edit && err.status === 409 && err.body?.text !== undefined) return changed(err.body)
             status.textContent = tr(o.edit ? 'Не сохранено: {e}' : 'Не опубликовано: {e}', {e: err.message})
         }
     })
