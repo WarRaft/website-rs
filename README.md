@@ -15,8 +15,9 @@ this machine as on the server.
 ## The server
 
 Its layout is its other sites': `/var/www/html/warraft/bin/warraft-linux`
-(run by the systemd service `warraft`), `public/` beside `bin/`, nginx in
-front (TLS) passing to 127.0.0.1:3000.
+(run by the systemd service `WarRaft`), `public/` beside `bin/`, nginx in
+front (TLS) giving `public/` itself and the rest to 127.0.0.1:3000 (the
+server's settings: the private nazarpunk/server).
 
 Nothing about it is in this repository (it's public): no address, user,
 password or key. `deploy.sh` reaches it by an alias of your own
@@ -33,4 +34,4 @@ The key's public half goes once in the user's `~/.ssh/authorized_keys`
 on the server (`ssh-copy-id warraft`), and `ssh warraft` once to know
 the server's key. A user other than root restarts the service by
 `sudo -n` (sudoers: `<user> ALL=(root) NOPASSWD: /usr/bin/systemctl
-restart warraft`).
+restart WarRaft`).

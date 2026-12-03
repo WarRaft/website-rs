@@ -16,13 +16,13 @@
 #
 # Settings (environment): WARRAFT_HOST (ssh alias, default warraft),
 # WARRAFT_DIR (default /var/www/html/warraft), WARRAFT_SERVICE (the
-# systemd service, default warraft).
+# systemd service, default WarRaft).
 set -euo pipefail
 cd "$(dirname "$0")"
 
 HOST="${WARRAFT_HOST:-warraft}"
 DIR="${WARRAFT_DIR:-/var/www/html/warraft}"
-SERVICE="${WARRAFT_SERVICE:-warraft}"
+SERVICE="${WARRAFT_SERVICE:-WarRaft}"
 
 if [ -n "$(git status --porcelain)" ]; then
     echo "uncommitted changes: commit them first" >&2
@@ -35,7 +35,7 @@ $SSH "$HOST" "mkdir -p '$DIR/bin' '$DIR/public'"
 # The binary sent beside the old one, then put in its place at once (a
 # rename: the running one isn't touched till the restart).
 rsync -a -e "$SSH" target/x86_64-unknown-linux-musl/release/warraft "$HOST:$DIR/bin/warraft-linux.new"
-rsync -a --delete -e "$SSH" public/ "$HOST:$DIR/public/"
+rsync -a --delete --exclude=".*" -e "$SSH" public/ "$HOST:$DIR/public/"
 $SSH "$HOST" "set -e
     mv -f '$DIR/bin/warraft-linux.new' '$DIR/bin/warraft-linux'
     if [ \$(id -u) = 0 ]; then systemctl restart '$SERVICE'; else sudo -n systemctl restart '$SERVICE'; fi
