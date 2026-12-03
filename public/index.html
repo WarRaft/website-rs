@@ -6,18 +6,21 @@
     <title>WarRaft</title>
     <meta name="description" content="Warcraft III: игры, карты, модели, текстуры.">
     <meta name="theme-color" content="#1b2430">
-    <link rel="icon" href="/favicon.ico" sizes="32x32">
-    <link rel="icon" href="/icon.svg" type="image/svg+xml">
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-    <link rel="manifest" href="/site.webmanifest">
-    <!-- The theme before the page is drawn (no flash): a blocking script. -->
-    <script src="/js/theme.js"></script>
-    <link rel="stylesheet" href="/css/main.css">
-    <script type="module" src="/js/main.mjs"></script>
+    <link rel="icon" href="/favicon.ico?v=dev" sizes="32x32">
+    <link rel="icon" href="/icon.svg?v=dev" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=dev">
+    <link rel="manifest" href="/site.webmanifest?v=dev">
+    <!-- ?v=dev: deploy.sh puts the commit there (Cloudflare keeps .css, .js
+         and images hours whatever the server says: a new address each
+         deploy). The theme before the page is drawn (no flash): a
+         blocking script. -->
+    <script src="/js/theme.js?v=dev"></script>
+    <link rel="stylesheet" href="/css/main.css?v=dev">
+    <script type="module" src="/js/main.mjs?v=dev"></script>
 </head>
 <body>
 <header class="top">
-    <a class="logo" href="/"><img src="/icon.svg" alt="" width="28" height="28"> WarRaft</a>
+    <a class="logo" href="/"><img src="/icon.svg?v=dev" alt="" width="28" height="28"> WarRaft</a>
     <nav class="nav">
         <a href="/">Игры</a>
         <a href="/maps">Карты</a>
