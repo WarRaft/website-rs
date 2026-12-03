@@ -102,6 +102,7 @@ const STRINGS = {
     'не учитывается в лимите': ['not counted in the limit', '不计入限额'],
     'заменена новой версией: не учитывается в лимите, удалится {date}': ['replaced by a newer version: not counted in the limit, removed {date}', '已被新版本取代：不计入限额，将于 {date} 删除'],
     'заменила {v}': ['replaced {v}', '取代了 {v}'],
+    'последняя версия {v}': ['the latest version {v}', '最新版本 {v}'],
     'Не учитывать в лимите владельца': ['Not counted in the owner’s limit', '不计入所有者的限额'],
     'вне лимита': ['outside the limit', '不计限额'],
     'Удалить {name}?': ['Delete {name}?', '删除 {name}？'],

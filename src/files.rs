@@ -120,6 +120,14 @@ async fn freed(user: &str, map: &str, version: &semver::Version) -> i64 {
         .sum()
 }
 
+/// A map's newest version (its highest finished one, not replaced), as
+/// its post shows it: there even when the post's own file was deleted.
+pub async fn latest(user: &str, map: &str) -> Option<Value> {
+    let list = versions(user, map).await;
+    let ok = |f: &&Document| !f.get_bool("uploading").unwrap_or(false) && !f.get_bool("gone").unwrap_or(false) && !f.contains_key("replaced_by");
+    list.iter().filter(ok).max_by_key(|f| (version_of(f), f.get_datetime("created").map(|d| d.timestamp_millis()).unwrap_or(0))).map(json)
+}
+
 /// The map's versions settled (made again: the same): of each major the
 /// highest uploaded one (a tie: the later) is the newest, every other
 /// one of it lower replaced by it; then the map's `settle` marks gone.

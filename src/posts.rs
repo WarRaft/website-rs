@@ -67,13 +67,19 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
             Some(all.remove(at))
         };
         let (preview, minimap) = (take(&pictures[0]), take(&pictures[1]));
-        out.push((all, preview, minimap));
+        // A map's: its newest version, wherever it is in its thread.
+        let map = p.get_array("tags").is_ok_and(|t| t.iter().any(|t| t.as_str() == Some("map")));
+        let latest = match (map, p.get_str("author"), p.get_object_id("_id")) {
+            (true, Ok(a), Ok(id)) => crate::files::latest(a, &id.to_hex()).await,
+            _ => None,
+        };
+        out.push((all, preview, minimap, latest));
     }
     let mut out = out.into_iter();
     Value::Array(
         list.iter()
             .map(|p| {
-                let (files, preview, minimap) = out.next().unwrap_or_default();
+                let (files, preview, minimap, latest) = out.next().unwrap_or_default();
                 let author = p.get_str("author").unwrap_or("");
                 json!({
                     "id": p.get_object_id("_id").map(|o| o.to_hex()).unwrap_or_default(),
@@ -86,6 +92,7 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
                     "files": files,
                     "preview": preview,
                     "minimap": minimap,
+                    "latest": latest,
                     "answers": p.get_array("answers").map(|a| a.iter().filter_map(|b| b.as_object_id().map(|o| o.to_hex())).collect::<Vec<_>>()).unwrap_or_default(),
                 })
             })

@@ -155,7 +155,7 @@ were uploaded together and in whatever order they finished. Replaced: they're co
 how much is `freed`), their links redirect to the newest, and their
 bytes go 7 days later (`KEEP_DAYS`, an hourly sweep; the record stays,
 `gone`, so old links still lead on). "Мои файлы" shows a replaced file
-and when it goes; a post shows the newest in its place.
+and when it goes; a post shows the newest in its place. A map's post (tagged #map) also gets `latest`, its thread's newest version, shown as its download and its badge even when its own file is deleted.
 
 Nothing is lost to a reboot mid-way: every step is one write that can
 be made again (a blob lists its files' ids, `$addToSet`/`$pull`; an

@@ -21,6 +21,7 @@ export const byline = u => h('a.byline', {href: userHref(u)}, h('img.avatar', {s
 /** The newest version among a post's files (a map's; a replaced one's
  * newest), or null. */
 function version(p) {
+    if (p.latest?.version) return p.latest.version
     const vs = (p.files ?? []).map(f => f.latest?.version ?? f.version).filter(Boolean)
     return vs.length ? vs.at(-1) : null
 }
@@ -30,10 +31,13 @@ const tagsOf = ids => Promise.all(ids.map(id => api(`tags/${encodeURIComponent(i
 
 /** A post's files: images shown, the rest as downloads. */
 function filesOf(p) {
-    if (!p.files?.length) return null
-    const images = p.files.filter(f => f.image)
-    const other = p.files.filter(f => !f.image)
+    // A map's newest version first, if its own files don't lead to it.
+    const newest = p.latest && !(p.files ?? []).some(f => (f.latest ?? f).id === p.latest.id) ? p.latest : null
+    if (!p.files?.length && !newest) return null
+    const images = (p.files ?? []).filter(f => f.image)
+    const other = (p.files ?? []).filter(f => !f.image)
     return h('div.files', {},
+        newest ? h('div.download', {}, h('a', {href: newest.url}, icon('download'), ' ', newest.name), h('span.text-muted', {}, ` ${size(newest.size)} · ${tr('последняя версия {v}', {v: newest.version})}`)) : null,
         images.length ? h('div.images', {}, ...images.map(f => h('a', {href: f.url, target: '_blank'}, h('img', {src: f.url, alt: f.name, loading: 'lazy'})))) : null,
         ...other.map(f => f.latest
             // A replaced version: its link leads to the newest.
