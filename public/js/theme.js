@@ -37,7 +37,7 @@
         root.style.setProperty('--base-dark', base.dark)
         // The browser's bar the page's background.
         const meta = document.querySelector('meta[name="theme-color"]')
-        if (meta) meta.content = getComputedStyle(root).backgroundColor || base[t]
+        if (meta && document.readyState !== 'loading') meta.content = getComputedStyle(root).backgroundColor
         for (const f of listeners) f()
     }
 
@@ -73,11 +73,14 @@
             localStorage.removeItem(baseKey)
             apply()
         },
-        /** @param {() => void} f called after every change */
-        listen: f => listeners.add(f),
+        /** @param {() => void} f called after every change; returns its removal */
+        listen: f => {
+            listeners.add(f)
+            return () => listeners.delete(f)
+        },
     }
 
     apply()
-    // The computed colour needs the stylesheet: the bar set again once loaded.
+    // The bar's colour needs the stylesheet: set again once it's loaded.
     addEventListener('load', apply)
 })()

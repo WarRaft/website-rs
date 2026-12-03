@@ -1,43 +1,16 @@
 {
-  "short_name": "WR",
   "name": "WarRaft",
-  "description": "WebSite for WarRaft community.",
+  "short_name": "WarRaft",
+  "description": "Warcraft III community: games, maps, models, textures.",
   "id": "/",
   "scope": "/",
   "start_url": "/",
-  "icons": [
-    {
-      "src": "images/icons/app/android-chrome-192x192.png",
-      "sizes": "192x192",
-      "type": "image/png"
-    },
-    {
-      "src": "images/icons/app/android-chrome-192x192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "maskable"
-    },
-    {
-      "src": "images/icons/app/android-chrome-512x512.png",
-      "sizes": "512x512",
-      "type": "image/png"
-    }
-  ],
-  "theme_color": "#ffffff",
-  "background_color": "#ffffff",
   "display": "standalone",
-  "screenshots": [
-    {
-      "src": "images/screenshots/app/1080x1440.png",
-      "type": "image/png",
-      "sizes": "1080x1440",
-      "form_factor": "narrow"
-    },
-    {
-      "src": "images/screenshots/app/1500x1080.png",
-      "type": "image/png",
-      "sizes": "1500x1080",
-      "form_factor": "wide"
-    }
+  "theme_color": "#1b2430",
+  "background_color": "#1b2430",
+  "icons": [
+    {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
   ]
 }

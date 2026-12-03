@@ -1,8 +1,10 @@
 # WarRaft
 
-The site of the WarRaft community: https://warraft.org/. One Rust server
-(`src/`) gives the pages and the files of `public/` itself, the same on
-this machine as on the server.
+The site of the WarRaft community: https://warraft.org/. An SPA: the
+pages are made in the browser (`public/`: index.html, plain JS modules,
+no framework, no build step); the Rust server (`src/`) makes no HTML: it
+gives the files of `public/`, index.html for every other path, and JSON
+under `/api/`. The same on this machine as on the server.
 
 ## What it is
 

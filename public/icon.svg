@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="14" fill="#1b2430"/>
+  <!-- the sail -->
+  <path d="M33 8 L33 40 L52 40 Z" fill="#e8b33c"/>
+  <path d="M30 14 L30 40 L15 40 Z" fill="#c98a1e"/>
+  <!-- the mast -->
+  <rect x="30" y="6" width="3" height="38" fill="#e9e2d0"/>
+  <!-- the raft: three logs -->
+  <rect x="9" y="43" width="46" height="5" rx="2.5" fill="#9a5a2c"/>
+  <rect x="9" y="49" width="46" height="5" rx="2.5" fill="#b56a33"/>
+  <rect x="9" y="55" width="46" height="5" rx="2.5" fill="#9a5a2c"/>
+</svg>

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>WarRaft</title>
+    <meta name="description" content="Warcraft III: игры, карты, модели, текстуры.">
+    <meta name="theme-color" content="#1b2430">
+    <link rel="icon" href="/favicon.ico" sizes="32x32">
+    <link rel="icon" href="/icon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <link rel="manifest" href="/site.webmanifest">
+    <!-- The theme before the page is drawn (no flash): a blocking script. -->
+    <script src="/js/theme.js"></script>
+    <link rel="stylesheet" href="/css/main.css">
+    <script type="module" src="/js/main.mjs"></script>
+</head>
+<body>
+<header class="top">
+    <a class="logo" href="/"><img src="/icon.svg" alt="" width="28" height="28"> WarRaft</a>
+    <nav class="nav">
+        <a href="/">Игры</a>
+        <a href="/maps">Карты</a>
+        <a href="/models">Модели</a>
+        <a href="/textures">Текстуры</a>
+        <a href="/tags">Теги</a>
+    </nav>
+    <div class="top-right">
+        <a href="/settings" title="Тема и цвета">Тема</a>
+        <day-night></day-night>
+        <button type="button" class="login" disabled title="Скоро">Войти через Discord</button>
+    </div>
+</header>
+<main id="page"></main>
+</body>
+</html>
