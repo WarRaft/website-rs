@@ -119,6 +119,15 @@ export function byTags(main, rest) {
     return tagged(main, null, rest.split('+').map(decodeURIComponent).filter(Boolean))
 }
 
+/**
+ * Drafts: what's typed in a post's form, kept in the tab (sessionStorage)
+ * as it's typed, till it's sent or its form closed; a form drawn again
+ * (the language switched, the page reloaded or come back to) starts from
+ * it, and a thread's reply forms with one are opened again.
+ */
+const draftKey = o => `draft:${o.reply ? `reply:${o.reply}` : `new:${(o.answers ?? []).join(',')}|${(o.tags ?? []).join(',')}`}`
+const hasDraft = reply => sessionStorage.getItem(draftKey({reply})) !== null
+
 /** How deep a thread nests on its page; deeper: "continue" to its own. */
 const NEST = 8
 
@@ -161,16 +170,19 @@ export async function post(main, id) {
      * away); the reply shown where it is: here, or deeper than this page
      * nests, on its branch's page.
      */
-    const replyUnder = (box, to, depth) => {
+    const replyUnder = (box, to, depth, focus = true) => {
         const open = box.querySelector(':scope > .post-form')
-        if (open) return open.remove()
-        const form = composer({reply: to, compact: true, onDone: newId => {
+        // Closed: its draft dropped.
+        if (open) {
+            sessionStorage.removeItem(draftKey({reply: to}))
+            return open.remove()
+        }
+        const form = composer({reply: to, compact: true, focus, onDone: newId => {
             if (depth < NEST) return again(`p-${newId}`)
             history.pushState(null, '', `/post/${to}#p-${newId}`)
             dispatchEvent(new PopStateEvent('popstate'))
         }})
         box.append(form)
-        form.querySelector('[contenteditable], textarea')?.focus()
     }
 
     if (v.answers.length) main.append(h('section.answers-to', {}, h('h3.text-muted', {}, tr('Ответ на')), h('div.cards', {}, ...v.answers.map(card))))
@@ -182,6 +194,7 @@ export async function post(main, id) {
         filesOf(p),
         p.tags.length ? h('div.tags', {}, ...p.tags.map(t => tagLink([t]))) : null)
     head.append(actions(p, user, {onReply: () => replyUnder(head, p.id, 0), onDeleted: () => history.back()}))
+    if (user && hasDraft(p.id)) replyUnder(head, p.id, 0, false)
     main.append(head)
 
     // The tree: each post under the first post it answers that's here.
@@ -205,6 +218,7 @@ export async function post(main, id) {
             filesOf(t),
             t.tags.length ? h('div.tags', {}, ...t.tags.map(tag => tagLink([tag]))) : null)
         body.append(actions(t, user, {onReply: () => replyUnder(body, t.id, depth), onDeleted: () => again()}))
+        if (user && hasDraft(t.id)) replyUnder(body, t.id, depth, false)
         const el = h('div.reply', {id: `p-${t.id}`}, body)
         if (kids.length && depth >= NEST) {
             el.append(h('a.reply-more', {href: `/post/${t.id}`}, tr('Продолжить ветку ({n}) →', {n: count(t.id)})))
@@ -259,11 +273,15 @@ export async function newPost(main) {
  * server, md.mjs here), files picked, pasted or dropped into it.
  * `reply`: an answer written in a thread, compact, its <reply> added
  * when it's sent (not in the text); else `answers` or `tags` start it.
- * @param {{reply?: string, compact?: boolean, answers?: string[], tags?: string[], onDone: (id: string) => void}} o
+ * Its draft kept (`draftKey`); `focus: false` not focused (a form
+ * opened again by its draft).
+ * @param {{reply?: string, compact?: boolean, focus?: boolean, answers?: string[], tags?: string[], onDone: (id: string) => void}} o
  */
 function composer(o) {
     const status = h('p.text-muted')
     const attached = h('div.images')
+    const key = draftKey(o)
+    const draft = sessionStorage.getItem(key)
     const start = o.reply ? ''
         : o.answers?.length ? `<reply>${o.answers.join(' ')}</reply>\n\n`
         : `<title></title>\n<tags>${(o.tags ?? []).join(' ')}</tags>\n\n`
@@ -311,7 +329,9 @@ function composer(o) {
     }))
     // What's typed shown as it will be; images pasted or dropped uploaded.
     const text = editor({
-        value: start,
+        value: draft ?? start,
+        // Kept as it's typed; nothing new in it: none.
+        onInput: v => (v === start || !v.trim() ? sessionStorage.removeItem(key) : sessionStorage.setItem(key, v)),
         placeholder: o.reply ? tr('Ваш ответ') : tr('Текст поста'),
         onPasteFiles: async list => {
             for (const f of list) await upload(f)
@@ -353,13 +373,14 @@ function composer(o) {
             // A thread's answer: what it answers put first (unless written).
             const value = o.reply && !parse(text.value).parts.some(p => p.type === 'meta' && p.name === 'reply') ? `<reply>${o.reply}</reply>\n${text.value}` : text.value
             const {id} = await api('posts', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text: value})})
+            sessionStorage.removeItem(key)
             o.onDone(id)
         } catch (err) {
             status.textContent = tr('Не опубликовано: {e}', {e: err.message})
         }
     })
     // Where to write first: the title, or the text after the <reply>.
-    queueMicrotask(() => text.caret(start.startsWith('<title>') ? '<title>'.length : start.length))
+    if (o.focus !== false) queueMicrotask(() => text.caret(draft ? draft.length : start.startsWith('<title>') ? '<title>'.length : start.length))
     return form
 }
 

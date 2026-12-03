@@ -142,7 +142,11 @@ text is written in Russian where it's shown, `t('Карты')`, and is its
 own key; `STRINGS` gives it in English and Chinese (`{name}` a value put
 in). The top's switch (RU EN 中, `lang-switch.mjs`) changes it at once,
 nothing reloaded: the top, the account and the page drawn again. It's
-kept (`localStorage`), else the browser's, else English. The API is told
+kept (`localStorage`), else the browser's, else English. What's being
+written isn't lost: a post's form keeps its draft in the tab
+(`sessionStorage`) as it's typed, till it's sent or the form closed, and
+a form drawn again (another language, a reload, the page come back to)
+starts from it; a thread's reply forms with a draft open again. The API is told
 it (`X-Lang`) for tags' names (`tags.json`: `ru`, `en`, `uk`, `zh`; a
 language added there is added to the tags on the next start). What
 users write stays as written.
