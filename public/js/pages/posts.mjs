@@ -24,11 +24,26 @@ function filesOf(p) {
         ...other.map(f => h('div.download', {}, h('a', {href: f.url}, icon('download'), ' ', f.name), h('span.text-muted', {}, ` ${size(f.size)}`, f.version ? ` · версия ${f.version}` : ''))))
 }
 
-/** A post in a list: its title or the start of its text, who, when, tags. */
+/**
+ * A map's pictures in its post: the preview (a map may have none) and
+ * the minimap side by side, above the text.
+ */
+function pictures(p) {
+    if (!p.preview && !p.minimap) return null
+    const one = (f, caption) => f && h('figure.map-picture', {},
+        h('a', {href: f.url, target: '_blank'}, h('img', {src: f.url, alt: caption, width: 256, height: 256, loading: 'lazy'})),
+        h('figcaption.text-muted', {}, caption))
+    return h('div.map-pictures', {}, one(p.preview, 'Превью'), one(p.minimap, 'Миникарта'))
+}
+
+/** A post in a list: its title or the start of its text, who, when, tags
+ *  (a map's preview, else its minimap, beside them). */
 export function card(p) {
     const text = plain(p.text)
     const head = p.title ?? (text.length > 140 ? text.slice(0, 140) + '…' : text)
-    return h('article.card.block', {},
+    const thumb = p.preview ?? p.minimap
+    return h(`article.card.block${thumb ? '.with-thumb' : ''}`, {},
+        thumb ? h('a.card-thumb', {href: `/post/${p.id}`, tabindex: -1}, h('img', {src: thumb.url, alt: '', width: 64, height: 64, loading: 'lazy'})) : null,
         h('a.card-title', {href: `/post/${p.id}`}, head),
         h('div.meta.text-muted', {},
             h('img.avatar', {src: p.author.avatar, alt: '', width: 20, height: 20}), ' ', p.author.name, ' · ', when(p.created),
@@ -105,6 +120,7 @@ export async function post(main, id) {
     main.append(h('article.post.block', {},
         p.title ? h('h1', {}, p.title) : null,
         h('div.meta.text-muted', {}, h('img.avatar', {src: p.author.avatar, alt: '', width: 20, height: 20}), ' ', p.author.name, ' · ', when(p.created)),
+        pictures(p),
         p.text ? render(p.text) : null,
         filesOf(p),
         p.tags.length ? h('div.tags', {}, ...p.tags.map(t => tagLink([t]))) : null,

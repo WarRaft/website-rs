@@ -293,12 +293,14 @@ button:disabled {
     overflow-wrap: anywhere;
 }
 
+/* Inline (not flex): its text wraps beside the avatar, not under it. */
 .meta {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 4px;
     font-size: 0.9em;
+}
+
+.meta .avatar {
+    vertical-align: middle;
+    margin-right: 2px;
 }
 
 .tags {
@@ -701,5 +703,66 @@ button.tag {
     button,
     .button {
         min-height: 36px;
+    }
+}
+
+/* A map's pictures: in its post the preview and the minimap side by
+   side; in a list its preview (else minimap) beside the card. */
+
+.map-pictures {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin: 12px 0;
+}
+
+.map-picture {
+    margin: 0;
+    flex: 0 1 256px;
+    min-width: 0;
+}
+
+.map-picture img {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1;
+    object-fit: contain;
+    border-radius: var(--radius);
+    background-color: var(--background);
+}
+
+.map-picture figcaption {
+    font-size: 0.85em;
+    text-align: center;
+    margin-top: 4px;
+}
+
+.card.with-thumb {
+    display: grid;
+    grid-template-columns: 64px 1fr;
+    column-gap: 12px;
+    align-items: start;
+}
+
+.card.with-thumb > :not(.card-thumb) {
+    grid-column: 2;
+}
+
+.card-thumb {
+    grid-row: 1 / span 3;
+}
+
+.card-thumb img {
+    display: block;
+    width: 64px;
+    height: 64px;
+    object-fit: cover;
+    border-radius: var(--radius);
+}
+
+@media (max-width: 600px) {
+    .map-picture {
+        flex-basis: calc(50% - 6px);
     }
 }

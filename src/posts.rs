@@ -57,13 +57,23 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
     }
     let mut out = Vec::new();
     for p in &list {
-        out.push(crate::files::json_of(&p.get_array("files").cloned().unwrap_or_default()).await);
+        // A map's pictures with its files, then taken apart by id.
+        let mut ids = p.get_array("files").cloned().unwrap_or_default();
+        let pictures: Vec<Option<String>> = ["preview", "minimap"].iter().map(|k| p.get_object_id(k).ok().map(|o| o.to_hex())).collect();
+        ids.extend(["preview", "minimap"].iter().filter_map(|k| p.get_object_id(k).ok()).map(Bson::ObjectId));
+        let mut all = crate::files::json_of(&ids).await;
+        let mut take = |id: &Option<String>| {
+            let at = all.iter().position(|f| id.is_some() && f["id"].as_str() == id.as_deref())?;
+            Some(all.remove(at))
+        };
+        let (preview, minimap) = (take(&pictures[0]), take(&pictures[1]));
+        out.push((all, preview, minimap));
     }
     let mut out = out.into_iter();
     Value::Array(
         list.iter()
             .map(|p| {
-                let files = out.next().unwrap_or_default();
+                let (files, preview, minimap) = out.next().unwrap_or_default();
                 let author = p.get_str("author").unwrap_or("");
                 json!({
                     "id": p.get_object_id("_id").map(|o| o.to_hex()).unwrap_or_default(),
@@ -74,6 +84,8 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
                     "text": p.get_str("text").unwrap_or(""),
                     "tags": p.get_array("tags").map(|a| a.iter().filter_map(Bson::as_str).map(|t| crate::tags::json(t, &tag_names)).collect::<Vec<_>>()).unwrap_or_default(),
                     "files": files,
+                    "preview": preview,
+                    "minimap": minimap,
                     "answers": p.get_array("answers").map(|a| a.iter().filter_map(|b| b.as_object_id().map(|o| o.to_hex())).collect::<Vec<_>>()).unwrap_or_default(),
                 })
             })
@@ -137,6 +149,10 @@ struct New {
     /// Files of the poster's (uploaded first).
     #[serde(default)]
     files: Vec<String>,
+    /// A map's pictures (images of the poster's, apart from `files`):
+    /// its preview (a map may have none) and its minimap.
+    preview: Option<String>,
+    minimap: Option<String>,
 }
 
 /// POST /api/posts (JSON, signed in): a new post; its id.
@@ -148,6 +164,15 @@ pub async fn create(req: &Req) -> Reply {
         Ok(f) => f,
         Err(r) => return r,
     };
+    let mut pictures = Document::new();
+    for (key, id) in [("preview", &new.preview), ("minimap", &new.minimap)] {
+        if let Some(id) = id {
+            match crate::files::picture(id, &user).await {
+                Ok(f) => pictures.insert(key, f),
+                Err(r) => return r,
+            };
+        }
+    }
     let title = new.title.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
     let text = new.text.trim().to_string();
     // No text: a post of files (a map published) with a title.
@@ -179,6 +204,7 @@ pub async fn create(req: &Req) -> Reply {
     if let Some(t) = title {
         post.insert("title", t);
     }
+    post.extend(pictures);
     match c.insert_one(post).await {
         Ok(r) => Reply::json(201, json!({ "id": r.inserted_id.as_object_id().map(|o| o.to_hex()) }).to_string()),
         Err(_) => Reply::error(500, "the database"),

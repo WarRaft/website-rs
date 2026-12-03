@@ -38,7 +38,10 @@ and the rest, and the games hosted for wc3-launcher's lobby.
 
 `src/posts.rs` (the collection `post`): a post is its author (a Discord
 id), a title (none for a comment), its text (shown as text, never HTML),
-up to 10 tags and up to 10 posts it answers (`answers`: ids). When it
+up to 10 tags and up to 10 posts it answers (`answers`: ids); its
+files, and a map's pictures apart from them (`preview`, a map may have
+none, and `minimap`: images of the poster's, WebP from VS Code), shown
+side by side above the text and as the post's thumbnail in lists. When it
 was made is its id's time.
 
 - `GET /api/posts?tags=a,b&before=<id>`: the newest with all those tags,

@@ -354,6 +354,17 @@ pub async fn for_post(ids: &[String], user: &crate::roles::User) -> Result<Vec<O
     Ok(list)
 }
 
+/// A post's picture (a map's preview or minimap): one image of the
+/// poster's (an admin's: anyone's).
+pub async fn picture(id: &str, user: &crate::roles::User) -> Result<ObjectId, Reply> {
+    let ids = for_post(&[id.to_string()], user).await?;
+    let found = by_ids(&ids).await;
+    if !found.first().is_some_and(|f| f.get_bool("image").unwrap_or(false)) {
+        return Err(Reply::error(400, "a picture is an image"));
+    }
+    Ok(ids[0])
+}
+
 /// Files' JSON in the order of `ids` (the ones still there).
 pub async fn json_of(ids: &[Bson]) -> Vec<Value> {
     let ids: Vec<ObjectId> = ids.iter().filter_map(Bson::as_object_id).collect();
