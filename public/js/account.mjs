@@ -4,24 +4,41 @@ import {listen} from './live.mjs'
 
 const when = ms => new Date(ms).toLocaleString('ru', {dateStyle: 'short', timeStyle: 'short'})
 
+const post = (path, body = '{}') => api(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body})
+
+/** What happened, said: answered, or mentioned. */
+const KIND = {reply: ' ответил(а) вам: ', mention: ' упомянул(а) вас в '}
+
 /**
  * The bell: how many notifications are unread (live, by /api/ws); a
- * click shows the newest (and they're read), each a link to its post.
+ * click shows the newest, the unread marked; one followed is read, and
+ * "Прочитать все" reads every one.
  */
 function bell() {
     const badge = h('span.badge', {hidden: true})
     const button = h('button.icon-button.bell', {type: 'button', 'data-tip': 'Уведомления', 'aria-label': 'Уведомления', 'aria-expanded': 'false'}, icon('bell'), badge)
-    const panel = h('div.notifications.block', {hidden: true})
+    const readAll = h('button.read-all', {type: 'button', disabled: true}, 'Прочитать все')
+    const list = h('div.notifications-list')
+    const panel = h('div.notifications.block', {hidden: true}, h('div.notifications-head', {}, h('span', {}, 'Уведомления'), readAll), list)
     const box = h('span.bell-box', {}, button, panel)
     const count = n => {
         badge.hidden = !n
         badge.textContent = n > 99 ? '99+' : String(n)
         button.setAttribute('aria-label', n ? `Уведомления: ${n} новых` : 'Уведомления')
+        readAll.disabled = !n
     }
-    const item = n => h(`a.notification${n.read ? '' : '.unread'}`, {href: `/post/${n.post?.id ?? ''}`},
-        h('img.avatar', {src: n.from.avatar, alt: '', width: 24, height: 24}),
-        h('span', {}, h('b', {}, n.from.name), n.kind === 'mention' ? ' упомянул(а) вас в ' : ' ', h('span.what', {}, `«${n.post?.title || 'посте'}»`),
-            h('span.text-muted', {}, ` · ${when(n.created)}`)))
+    const item = n => {
+        const a = h(`a.notification${n.read ? '' : '.unread'}`, {href: `/post/${n.post?.id ?? ''}`},
+            h('img.avatar', {src: n.from.avatar, alt: '', width: 24, height: 24}),
+            h('span', {}, h('b', {}, n.from.name), KIND[n.kind] ?? ' ', h('span.what', {}, `«${n.post?.title || 'посте'}»`),
+                h('span.text-muted', {}, ` · ${when(n.created)}`)))
+        a.addEventListener('click', () => {
+            if (a.classList.contains('unread')) post(`notifications/${n.id}/read`).catch(() => {})
+            a.classList.remove('unread')
+            close()
+        })
+        return a
+    }
     const close = () => {
         panel.hidden = true
         button.setAttribute('aria-expanded', 'false')
@@ -30,34 +47,32 @@ function bell() {
         if (!panel.hidden) return close()
         panel.hidden = false
         button.setAttribute('aria-expanded', 'true')
-        panel.replaceChildren(h('p.text-muted', {}, 'Загрузка…'))
+        list.replaceChildren(h('p.text-muted', {}, 'Загрузка…'))
         try {
             const v = await api('notifications')
-            panel.replaceChildren(h('div.notifications-head', {}, 'Уведомления'), ...(v.items.length ? v.items.map(item) : [h('p.text-muted', {}, 'Пока ничего: здесь будет, когда вас упомянут (@имя).')]))
-            if (v.unread) await api('notifications/read', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'})
-            count(0)
+            list.replaceChildren(...(v.items.length ? v.items.map(item) : [h('p.text-muted', {}, 'Пока ничего: здесь будет, когда вам ответят или вас упомянут (@имя).')]))
+            count(v.unread)
         } catch (e) {
-            panel.replaceChildren(h('p.text-muted', {}, `Не удалось загрузить: ${e.message}`))
+            list.replaceChildren(h('p.text-muted', {}, `Не удалось загрузить: ${e.message}`))
         }
     })
-    panel.addEventListener('click', e => { if (e.target.closest('a')) close() })
+    readAll.addEventListener('click', async () => {
+        await post('notifications/read').catch(() => {})
+        for (const a of list.querySelectorAll('.unread')) a.classList.remove('unread')
+        count(0)
+    })
     addEventListener('click', e => { if (!box.contains(e.target)) close() })
     listen(msg => {
         count(msg.unread ?? 0)
-        // Open: the new one on top (and read, as it's seen).
+        // Open: the new one on top.
         if (msg.type === 'notification' && msg.item && !panel.hidden) {
-            panel.querySelector('.notifications-head')?.after(item(msg.item))
-            api('notifications/read', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}).then(() => count(0)).catch(() => {})
+            list.querySelector(':scope > p')?.remove()
+            list.prepend(item(msg.item))
         }
     })
     return box
 }
 
-/**
- * The top's account: "Войти через Discord" (the server's sign-in), or
- * the user signed in (/api/me), their avatar and name, and a sign-out.
- * @param {HTMLElement} box
- */
 export async function account(box) {
     const user = await me()
     if (!user) {

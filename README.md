@@ -76,9 +76,11 @@ was made is its id's time.
   by `GET /api/posts?author=<id>`). A mention (`@name`, `<@id>`) in a
   post is a link to it, and so is a post's author.
 - Notifications (`src/notify.rs`, the collection `notification`): a
-  user mentioned in a post gets one (not its author; not in code).
-  `GET /api/notifications` the newest 30 and the unread count, `POST
-  /api/notifications/read` all read. `GET /api/ws`, a WebSocket (signed
+  user answered (their post in a post's `<reply>`) or mentioned in a
+  post gets one, one a post (not its author; a mention in code none).
+  `GET /api/notifications` the newest 30 and the unread count; `POST
+  /api/notifications/<id>/read` one read (followed from the bell),
+  `POST /api/notifications/read` all ("Прочитать все"). `GET /api/ws`, a WebSocket (signed
   in, from this site's pages: Origin is Host), says the unread count and
   each new one as it's made, to every open tab: the bell in the top
   shows them without a reload (pinged every 30 s; nginx passes the

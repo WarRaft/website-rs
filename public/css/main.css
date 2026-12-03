@@ -301,8 +301,18 @@ button:disabled {
 }
 
 .notifications-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
     font-weight: 600;
-    padding: 4px 6px 8px;
+    padding: 2px 4px 8px 6px;
+}
+
+.read-all {
+    font-size: 0.85em;
+    font-weight: normal;
+    padding: 2px 8px;
 }
 
 .notifications p {

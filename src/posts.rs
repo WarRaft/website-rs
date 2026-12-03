@@ -243,7 +243,7 @@ pub async fn create(req: &Req) -> Reply {
     }
     // The text kept whole (its elements in it); what they say beside it,
     // for finding and showing.
-    let mut post = doc! { "author": &user.id, "text": text, "tags": tags, "answers": answers, "files": files };
+    let mut post = doc! { "author": &user.id, "text": text, "tags": tags, "answers": &answers, "files": files };
     if let Some(t) = title {
         post.insert("title", t);
     }
@@ -252,7 +252,7 @@ pub async fn create(req: &Req) -> Reply {
         Ok(r) => {
             let id = r.inserted_id.as_object_id();
             if let Some(id) = id {
-                crate::notify::mentioned(id, &user.id, &m.body).await;
+                crate::notify::post_made(id, &user.id, &m.body, &answers).await;
             }
             Reply::json(201, json!({ "id": id.map(|o| o.to_hex()) }).to_string())
         }

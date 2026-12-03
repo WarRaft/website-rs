@@ -80,6 +80,7 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::GET, p) if p.starts_with("users/") => roles::one(req, &p["users/".len()..]).await,
         (&Method::GET, "notifications") => notify::list(req).await,
         (&Method::POST, "notifications/read") if json => notify::read_all(req).await,
+        (&Method::POST, p) if p.starts_with("notifications/") && p.ends_with("/read") && json => notify::read_one(req, &p["notifications/".len()..p.len() - "/read".len()]).await,
         (&Method::GET, "tags/search") => tags::search(req).await,
         (&Method::GET, "files") => files::mine(req).await,
         (&Method::DELETE, p) if p.starts_with("files/") => files::delete(req, &p["files/".len()..]).await,

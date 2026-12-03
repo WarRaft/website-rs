@@ -1,4 +1,5 @@
-//! Notifications: a user mentioned in a post (`@name`, `<@id>`) gets one
+//! Notifications: a user answered (a post of theirs in a post's
+//! `<reply>`) or mentioned in a post (`@name`, `<@id>`) gets one
 //! (the collection `notification`: the user, the kind, the post, who,
 //! read or not). The page's bell shows them; they come as they're made
 //! by the user's live connection (`/api/ws`, a WebSocket: every open tab
@@ -90,31 +91,47 @@ async fn json_of(list: &[Document]) -> Vec<Value> {
         .collect()
 }
 
-/// A post made: those it mentions (by their Discord names, or ids) told,
-/// its author not.
-pub async fn mentioned(post: ObjectId, author: &str, body: &str) {
+/// A post made: the authors of the posts it answers told (`reply`), and
+/// those it mentions (`mention`; by their Discord names, or ids); one
+/// each, its own author none.
+pub async fn post_made(post: ObjectId, author: &str, body: &str, answers: &[ObjectId]) {
     let (Some(db), Some(c)) = (crate::db(), notifications()) else { return };
-    let (names, ids) = crate::meta::mentions(body);
-    if names.is_empty() && ids.is_empty() {
-        return;
+    let mut told: Vec<(String, &str)> = Vec::new();
+    if !answers.is_empty()
+        && let Ok(cur) = db.collection::<Document>("post").find(doc! { "_id": { "$in": answers } }).await
+    {
+        for p in cur.try_collect::<Vec<_>>().await.unwrap_or_default() {
+            if let Ok(a) = p.get_str("author")
+                && !told.iter().any(|(u, _)| u == a)
+            {
+                told.push((a.to_string(), "reply"));
+            }
+        }
     }
-    // Names as Discord's: any case.
-    let lower: Vec<String> = names.iter().map(|n| n.to_lowercase()).collect();
-    let users: Vec<Document> = match db.collection::<Document>("user").find(doc! { "$or": [{ "_id": { "$in": &ids } }, { "username": { "$in": &lower } }] }).await {
-        Ok(cur) => cur.try_collect().await.unwrap_or_default(),
-        Err(_) => return,
-    };
-    for u in users {
-        let Ok(id) = u.get_str("_id") else { continue };
-        if id == author {
+    let (names, ids) = crate::meta::mentions(body);
+    if !names.is_empty() || !ids.is_empty() {
+        // Names as Discord's: any case.
+        let lower: Vec<String> = names.iter().map(|n| n.to_lowercase()).collect();
+        if let Ok(cur) = db.collection::<Document>("user").find(doc! { "$or": [{ "_id": { "$in": &ids } }, { "username": { "$in": &lower } }] }).await {
+            for u in cur.try_collect::<Vec<_>>().await.unwrap_or_default() {
+                if let Ok(id) = u.get_str("_id")
+                    && !told.iter().any(|(t, _)| t == id)
+                {
+                    told.push((id.to_string(), "mention"));
+                }
+            }
+        }
+    }
+    for (user, kind) in told {
+        if user == author {
             continue;
         }
-        let n = doc! { "_id": ObjectId::new(), "user": id, "kind": "mention", "post": post, "from": author, "read": false };
+        let n = doc! { "_id": ObjectId::new(), "user": &user, "kind": kind, "post": post, "from": author, "read": false };
         if c.insert_one(&n).await.is_err() {
             continue;
         }
         let item = json_of(std::slice::from_ref(&n)).await.pop();
-        push(id, &json!({ "type": "notification", "item": item, "unread": unread(id).await }));
+        push(&user, &json!({ "type": "notification", "item": item, "unread": unread(&user).await }));
     }
 }
 
@@ -134,6 +151,18 @@ pub async fn list(req: &Req) -> Reply {
         Err(_) => return Reply::error(500, "the database"),
     };
     Reply::json(200, json!({ "items": json_of(&list).await, "unread": unread(&user).await }).to_string())
+}
+
+/// POST /api/notifications/<id>/read (JSON `{}`): one of the user's
+/// read (followed from the bell; their other tabs told the count).
+pub async fn read_one(req: &Req, id: &str) -> Reply {
+    let Some(user) = crate::auth::user_id(req).await else { return Reply::error(401, "sign in") };
+    let (Some(c), Ok(id)) = (notifications(), ObjectId::parse_str(id)) else { return Reply::error(404, "no such notification") };
+    if c.update_one(doc! { "_id": id, "user": &user }, doc! { "$set": { "read": true } }).await.is_err() {
+        return Reply::error(500, "the database");
+    }
+    push(&user, &json!({ "type": "unread", "unread": unread(&user).await }));
+    Reply::json(200, "null".into())
 }
 
 /// POST /api/notifications/read (JSON `{}`): all the user's read (their
