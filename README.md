@@ -4,13 +4,33 @@ The site of the WarRaft community: https://warraft.org/. One Rust server
 (`src/`) gives the pages and the files of `public/` itself, the same on
 this machine as on the server.
 
+## What it is
+
+The WarRaft community's home for Warcraft III: maps, models, textures
+and the rest, and the games hosted for wc3-launcher's lobby.
+
+- **Sign-in by Discord only**: no passwords, no accounts of our own
+  (Discord's OAuth; the user is their Discord id).
+- **Minimal design**: the look is the user's (the theme: light, dark or
+  the system's, each made of one background colour the user picks;
+  `public/css/main.css`, OKLCH), so the pages are plain structure.
+- **Everything is a post**: a map, a model, a texture, an article and a
+  comment alike, one kind of thing (MongoDB, the database `warraft`).
+- **Posts form a graph**: any post may answer any number of others (a
+  comment to two models at once, a map answering a thread and a
+  texture); answers are links between posts, not a tree under one.
+- **Navigation by tags**: no sections or folders; a post has tags, and
+  the site is found by them (a tag a query: models, a race, a map's
+  author ...).
+
 ## Working on it
 
 - `./run.sh`: built and run here, at http://127.0.0.1:3000 (stop with
   Ctrl+C, run again after a change).
 - `./build.sh`: the Linux binary (what the server runs).
-- `./deploy.sh`: what's committed built, sent to the server and switched
-  to (the service restarted; the last five releases kept).
+- `./deploy.sh`: what's committed built, sent to the server and the
+  service restarted (warraft.org isn't production yet: deployed after
+  every change).
 
 ## The server
 
