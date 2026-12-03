@@ -138,7 +138,7 @@ const STRINGS = {
     'Авторы и предложения авторов': ['Authors and author proposals', '作者与作者提议'],
     'Чужие файлы': ['Others\' files', '他人的文件'],
     'Лимиты загрузки': ['Upload limits', '上传限制'],
-    'Права — по действиям, каждое отдельно. Суперадмин выдаёт их любому и в любой момент, себе тоже; с правом «Выдавать права» — всем, кроме суперадмина. Каждая выдача и снятие записываются в журнал.': ['Rights are actions, each on its own. A superadmin gives them to anyone at any time, themselves too; with the right "Give rights", to anyone but a superadmin. Every right given or taken is logged.', '权限按操作划分，各自独立。超级管理员可随时授予任何人（包括自己）；拥有“授予权限”的人可授予除超级管理员外的任何人。每次授予和撤销都会记入日志。'],
+    'Права — по действиям, каждое отдельно. Суперадмин выдаёт их любому и в любой момент, себе тоже; с правом «Выдавать права» — тем, у кого этого права нет. Каждая выдача и снятие записываются в журнал.': ['Rights are actions, each on its own. A superadmin gives them to anyone at any time, themselves too; with the right "Give rights", to those who don\'t have it. Every right given or taken is logged.', '权限按操作划分，各自独立。超级管理员可随时授予任何人（包括自己）；拥有“授予权限”的人只能授予没有该权限的人。每次授予和撤销都会记入日志。'],
     'Выдавать права': ['Give rights', '授予权限'],
     'Журнал прав': ['Rights log', '权限日志'],
     'Пока пусто.': ['Nothing yet.', '暂无内容。'],

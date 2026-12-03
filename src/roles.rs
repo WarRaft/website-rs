@@ -7,8 +7,10 @@
 //! only in the database by hand). It gives no right by itself: what it's
 //! sure of is giving rights, anyone's and at any time, its own too
 //! (taking everything from itself and giving it back). Giving rights is
-//! also a right (`Rights`) others may have: theirs and anyone's but a
-//! superadmin's. Every right given or taken is logged (`rights_log`).
+//! also a right (`Rights`) others may have: to those without it (not
+//! themselves, not another who gives rights; a superadmin needs no
+//! guarding, they set their own back). Every right given or taken is
+//! logged (`rights_log`).
 
 use crate::http::{Reply, Req};
 use mongodb::bson::{Bson, Document, doc};
@@ -23,7 +25,7 @@ pub enum Right {
     Files,
     /// The upload limits.
     Limits,
-    /// Rights given and taken (anyone's but a superadmin's).
+    /// Rights given and taken (of those without this right).
     Rights,
     /// The authors' table; proposals of authors decided.
     Authors,
@@ -53,9 +55,10 @@ impl User {
         self.superadmin || self.can(Right::Rights)
     }
 
-    /// Whether they set `whose` rights (a superadmin: anyone's).
+    /// Whether they set `whose` rights (a superadmin: anyone's; `Rights`:
+    /// of those without it).
     fn sets_rights_of(&self, whose: &User) -> bool {
-        self.superadmin || (self.can(Right::Rights) && !whose.superadmin)
+        self.superadmin || (self.can(Right::Rights) && !whose.can(Right::Rights))
     }
 }
 
@@ -123,8 +126,8 @@ pub async fn list(req: &Req) -> Reply {
 }
 
 /// PUT /api/users/<id>/rights (JSON: the rights they're to have): by a
-/// superadmin for anyone (themselves too), by `Rights` for anyone but a
-/// superadmin; what changed logged.
+/// superadmin for anyone (themselves too), by `Rights` for those without
+/// it; what changed logged.
 pub async fn set(req: &Req, id: &str) -> Reply {
     let me = match giver(req).await {
         Ok(u) => u,
@@ -139,7 +142,7 @@ pub async fn set(req: &Req, id: &str) -> Reply {
     let Ok(Some(u)) = users.find_one(doc! { "_id": id }).await else { return Reply::error(404, "no such user") };
     let them = of(id, &u);
     if !me.sets_rights_of(&them) {
-        return Reply::error(403, "a superadmin's rights are theirs to set");
+        return Reply::error(403, "not of one who gives rights too");
     }
     // Kept in the list's order, each once.
     let rights: Vec<&str> = RIGHTS.iter().map(|(_, n)| *n).filter(|n| want.iter().any(|w| w == n)).collect();

@@ -36,7 +36,7 @@ const RIGHT_NAMES = {
 /** Users and their rights: a box each (those the user may set). */
 async function users(main) {
     const box = h('section', {}, h('h2', {}, tr('Пользователи')),
-        h('p.text-muted', {}, tr('Права — по действиям, каждое отдельно. Суперадмин выдаёт их любому и в любой момент, себе тоже; с правом «Выдавать права» — всем, кроме суперадмина. Каждая выдача и снятие записываются в журнал.')))
+        h('p.text-muted', {}, tr('Права — по действиям, каждое отдельно. Суперадмин выдаёт их любому и в любой момент, себе тоже; с правом «Выдавать права» — тем, у кого этого права нет. Каждая выдача и снятие записываются в журнал.')))
     main.append(box)
     const {users, rights} = await api('users')
     for (const u of users) {
@@ -52,8 +52,8 @@ async function users(main) {
                 const want = rights.filter(r => r === right ? check.checked : u.rights.includes(r))
                 try {
                     u.rights = await api(`users/${u.id}/rights`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(want)})
-                    // One's own rights changed: the page's are too.
-                    if (u.id === (await me())?.id) location.reload()
+                    // One's own rights changed, or who gives them: the page shown again.
+                    if (u.id === (await me())?.id || right === 'rights') location.reload()
                 } catch (e) {
                     check.checked = !check.checked
                     row.append(h('span.text-muted', {}, e.message))
