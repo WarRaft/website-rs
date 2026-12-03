@@ -124,12 +124,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             .keys(mongodb::bson::doc! { "expires": 1 })
             .options(mongodb::options::IndexOptions::builder().expire_after(std::time::Duration::ZERO).build())
             .build();
-        db.collection::<mongodb::bson::Document>("session").create_index(ttl).await?;
-        posts::indexes(&db).await?;
-        tags::canonical(&db).await?;
-        files::indexes(&db).await?;
-        notify::indexes(&db).await?;
-        authors::indexes(&db).await?;
+        // Indexes made at start: one that can't be (an old one of its name
+        // in the way) is said, never the site down for it.
+        let said = |what: &str, r: mongodb::error::Result<()>| {
+            if let Err(e) = r {
+                eprintln!("[mongo] {what}: {e}");
+            }
+        };
+        said("sessions' index", db.collection::<mongodb::bson::Document>("session").create_index(ttl).await.map(|_| ()));
+        said("posts' indexes", posts::indexes(&db).await);
+        said("tags", tags::canonical(&db).await);
+        said("files' indexes", files::indexes(&db).await);
+        said("notifications' indexes", notify::indexes(&db).await);
+        said("authors' indexes", authors::indexes(&db).await);
         let _ = DB.set(db.clone());
         tokio::spawn(files::repair());
         tokio::spawn(bot::run(db));
