@@ -2,8 +2,8 @@
 //! models ...; from the site: images and the rest in posts). Hashed as
 //! they come (SHA-256) and kept on disk by it, under a folder of its
 //! first two characters (`FILES_DIR/<2>/<sha>`: no folder too big); the
-//! same bytes once: `blob` counts the files that have them (`_id` the
-//! hash, `count`, `size`), the bytes gone with the last. A file
+//! same bytes once: `blob` lists the files that have them (`_id` the
+//! hash, `files` their ids, `size`), the bytes gone with the last. A file
 //! (`file`) is an upload: its id short, YouTube's way (11 of a-z, A-Z,
 //! 0-9: `/files/<id>/<name>`), the owner, the name, the hash, the size,
 //! the type, a version, when.
@@ -24,6 +24,17 @@
 //! in the owner's limit no more (from that upload on), their links lead
 //! to the newest (a redirect along `replaced_by`), and after
 //! [`KEEP_DAYS`] their bytes go (`gone`: the record kept, for the links).
+//!
+//! A reboot mid-way loses nothing: each step is one write that can be
+//! made again (a blob's `files` a set, `$addToSet`/`$pull` by the file's
+//! id; a replacing upload's `replaces` written with it, applied after),
+//! and [`repair`] (at start, then every hour) finishes what was begun:
+//! an upload not finished (`uploading`, an hour old) undone, `replaces`
+//! applied, a blob's ids of files not there pulled, a blob of none and
+//! bytes of no blob gone, old `tmp` files gone, replaced versions' bytes
+//! gone after [`KEEP_DAYS`]. A blob's record and its bytes on disk
+//! change together under one lock ([`disk`]): bytes put there and taken
+//! away can't cross.
 
 use crate::http::{Reply, Req};
 use crate::roles::Right;
@@ -66,6 +77,12 @@ fn files() -> Option<mongodb::Collection<Document>> {
 
 fn blobs() -> Option<mongodb::Collection<Document>> {
     Some(crate::db()?.collection("blob"))
+}
+
+/// Held while a blob's record and its bytes on disk change together.
+fn disk() -> &'static tokio::sync::Mutex<()> {
+    static DISK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    &DISK
 }
 
 const ID_CHARS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
@@ -184,7 +201,7 @@ async fn newest(f: Document) -> Option<Document> {
 /// The files of these ids (the ones there), by id.
 pub async fn by_ids(ids: &[String]) -> Vec<Document> {
     let Some(c) = files() else { return Vec::new() };
-    match c.find(doc! { "_id": { "$in": ids } }).await {
+    match c.find(doc! { "_id": { "$in": ids }, "uploading": { "$ne": true } }).await {
         Ok(cur) => cur.try_collect().await.unwrap_or_default(),
         Err(_) => Vec::new(),
     }
@@ -283,58 +300,90 @@ pub async fn upload(req: &Req, body: hyper::body::Incoming) -> Reply {
         let _ = tokio::fs::remove_file(&tmp).await;
         return Reply::error(415, "not an image (PNG, JPEG, GIF, WebP)");
     }
-    // Counted first, then the bytes put there (over what's there: the
-    // same bytes), so a file deleted meanwhile can't take them away
-    // from this one.
-    let Some(b) = blobs() else { return Reply::error(503, "no database") };
-    if b.update_one(doc! { "_id": &sha }, doc! { "$inc": { "count": 1 }, "$set": { "size": len } }).upsert(true).await.is_err() {
-        let _ = tokio::fs::remove_file(&tmp).await;
-        return Reply::error(500, "the database");
-    }
-    let dest = path_of(&sha);
-    let _ = tokio::fs::create_dir_all(dest.parent().unwrap()).await;
-    if tokio::fs::rename(&tmp, &dest).await.is_err() {
-        let _ = tokio::fs::remove_file(&tmp).await;
-        release(&sha).await;
-        return Reply::error(500, "the disk");
-    }
+    // Its record first (not finished: `uploading`; the versions it
+    // replaces with it), then its id in the blob's, then the bytes put
+    // there (over what's there: the same bytes), then finished: a
+    // reboot between any two, and `repair` undoes it.
     let mut f = doc! {
         "owner": &user, "name": &name, "size": len, "sha256": &sha,
         "type": kind.unwrap_or("application/octet-stream"), "image": kind.is_some(), "exempt": false,
-        "created": mongodb::bson::DateTime::now(),
+        "created": mongodb::bson::DateTime::now(), "uploading": true,
     };
     if let Some(v) = version {
         f.insert("version", v);
     }
+    let ids: Vec<&str> = replaces.iter().filter_map(|r| r.get_str("_id").ok()).collect();
+    if !ids.is_empty() {
+        f.insert("replaces", ids);
+    }
     // A new id (again if it were taken).
+    let mut id = None;
     for _ in 0..4 {
         f.insert("_id", new_id());
         match c.insert_one(&f).await {
             Ok(_) => {
-                let ids: Vec<&str> = replaces.iter().filter_map(|r| r.get_str("_id").ok()).collect();
-                if !ids.is_empty() {
-                    let now = mongodb::bson::DateTime::now();
-                    let _ = c.update_many(doc! { "_id": { "$in": ids } }, doc! { "$set": { "replaced_by": f.get_str("_id").unwrap_or(""), "replaced": now } }).await;
-                }
-                return Reply::json(201, json(&f).to_string());
+                id = f.get_str("_id").ok().map(String::from);
+                break;
             }
             Err(e) if matches!(*e.kind, mongodb::error::ErrorKind::Write(mongodb::error::WriteFailure::WriteError(ref w)) if w.code == 11000) => continue,
             Err(_) => break,
         }
     }
-    release(&sha).await;
-    Reply::error(500, "the database")
+    let Some(id) = id else {
+        let _ = tokio::fs::remove_file(&tmp).await;
+        return Reply::error(500, "the database");
+    };
+    let undo = async |why: &str| {
+        let _ = tokio::fs::remove_file(&tmp).await;
+        let _ = c.delete_one(doc! { "_id": &id }).await;
+        release(&id, &sha).await;
+        Reply::error(500, why)
+    };
+    let Some(b) = blobs() else { return undo("no database").await };
+    {
+        let _lock = disk().lock().await;
+        if b.update_one(doc! { "_id": &sha }, doc! { "$addToSet": { "files": &id }, "$set": { "size": len } }).upsert(true).await.is_err() {
+            drop(_lock);
+            return undo("the database").await;
+        }
+        let dest = path_of(&sha);
+        let _ = tokio::fs::create_dir_all(dest.parent().unwrap()).await;
+        if tokio::fs::rename(&tmp, &dest).await.is_err() {
+            drop(_lock);
+            return undo("the disk").await;
+        }
+    }
+    if c.update_one(doc! { "_id": &id }, doc! { "$unset": { "uploading": "" } }).await.is_err() {
+        return undo("the database").await;
+    }
+    f.remove("uploading");
+    apply_replaces(&f).await;
+    Reply::json(201, json(&f).to_string())
 }
 
-/// A file of these bytes gone: their count one less, the bytes gone
-/// with the last.
-async fn release(sha: &str) {
+/// A finished upload's `replaces`: those not replaced yet replaced by it,
+/// then `replaces` gone (made again, the same).
+async fn apply_replaces(f: &Document) {
+    let (Some(c), Ok(id), Ok(list)) = (files(), f.get_str("_id"), f.get_array("replaces")) else { return };
+    let now = mongodb::bson::DateTime::now();
+    if c.update_many(doc! { "_id": { "$in": list }, "replaced_by": { "$exists": false } }, doc! { "$set": { "replaced_by": id, "replaced": now } }).await.is_ok() {
+        let _ = c.update_one(doc! { "_id": id }, doc! { "$unset": { "replaces": "" } }).await;
+    }
+}
+
+/// The file `id` has these bytes no more (made again: nothing); a blob
+/// of no files gone, and its bytes.
+async fn release(id: &str, sha: &str) {
     let Some(b) = blobs() else { return };
-    let after = b.find_one_and_update(doc! { "_id": sha }, doc! { "$inc": { "count": -1 } }).return_document(mongodb::options::ReturnDocument::After).await;
-    if let Ok(Some(d)) = after
-        && d.get_i32("count").map(i64::from).or_else(|_| d.get_i64("count")).unwrap_or(0) <= 0
-        && b.delete_one(doc! { "_id": sha, "count": { "$lte": 0 } }).await.is_ok_and(|r| r.deleted_count == 1)
-    {
+    let _lock = disk().lock().await;
+    if b.update_one(doc! { "_id": sha }, doc! { "$pull": { "files": id } }).await.is_ok() {
+        drop_empty(&b, sha).await;
+    }
+}
+
+/// A blob of no files: its record, then its bytes (the lock held).
+async fn drop_empty(b: &mongodb::Collection<Document>, sha: &str) {
+    if b.delete_one(doc! { "_id": sha, "files": { "$size": 0 } }).await.is_ok_and(|r| r.deleted_count == 1) {
         let _ = tokio::fs::remove_file(path_of(sha)).await;
     }
 }
@@ -346,7 +395,7 @@ async fn release(sha: &str) {
 pub async fn mine(req: &Req) -> Reply {
     let Some(user) = crate::roles::user(req).await else { return Reply::error(401, "sign in") };
     let Some(c) = files() else { return Reply::error(503, "no database") };
-    let list: Vec<Document> = match c.find(doc! { "owner": &user.id, "gone": { "$ne": true } }).sort(doc! { "created": -1 }).await {
+    let list: Vec<Document> = match c.find(doc! { "owner": &user.id, "gone": { "$ne": true }, "uploading": { "$ne": true } }).sort(doc! { "created": -1 }).await {
         Ok(cur) => cur.try_collect().await.unwrap_or_default(),
         Err(_) => return Reply::error(500, "the database"),
     };
@@ -373,14 +422,10 @@ pub async fn delete(req: &Req, id: &str) -> Reply {
     if !user.can(Right::Files) {
         filter.insert("owner", &user.id);
     }
-    let Ok(Some(f)) = c.find_one_and_delete(filter).await else { return Reply::error(404, "no such file of yours") };
-    if let Ok(sha) = f.get_str("sha256")
-        && !f.get_bool("gone").unwrap_or(false)
-    {
-        release(sha).await;
-    }
+    let Ok(Some(f)) = c.find_one(filter).await else { return Reply::error(404, "no such file of yours") };
     // What it replaced leads on to what replaced it (or, if nothing did,
-    // to itself no more: those are the newest again).
+    // to itself no more: those are the newest again); before it goes, so
+    // no link leads to nothing.
     match f.get_str("replaced_by") {
         Ok(next) => {
             let _ = c.update_many(doc! { "replaced_by": id }, doc! { "$set": { "replaced_by": next } }).await;
@@ -388,6 +433,13 @@ pub async fn delete(req: &Req, id: &str) -> Reply {
         Err(_) => {
             let _ = c.update_many(doc! { "replaced_by": id, "gone": { "$ne": true } }, doc! { "$unset": { "replaced_by": "", "replaced": "" } }).await;
         }
+    }
+    if c.delete_one(doc! { "_id": id }).await.is_err() {
+        return Reply::error(500, "the database");
+    }
+    // Its id in the blob's (a reboot before: `repair` pulls it).
+    if let Ok(sha) = f.get_str("sha256") {
+        release(id, sha).await;
     }
     // Posts keep their texts (a <files> naming it shows nothing of it).
     if let Some(p) = crate::db() {
@@ -449,7 +501,7 @@ pub async fn set_limits(req: &Req) -> Reply {
 pub async fn serve(path: &str) -> Reply {
     let id = path.split('/').next().unwrap_or("");
     let Some(c) = files().filter(|_| is_id(id)) else { return Reply::new(404, "text/plain", "") };
-    let Ok(Some(f)) = c.find_one(doc! { "_id": id }).await else { return Reply::new(404, "text/plain", "") };
+    let Ok(Some(f)) = c.find_one(doc! { "_id": id, "uploading": { "$ne": true } }).await else { return Reply::new(404, "text/plain", "") };
     // A replaced version: to the newest (asked again each time).
     if f.contains_key("replaced_by") {
         let Some(n) = newest(f).await else { return Reply::new(404, "text/plain", "") };
@@ -516,23 +568,77 @@ pub async fn json_of(ids: &[Bson]) -> Vec<Value> {
     out
 }
 
-/// Every hour: replaced versions' bytes gone [`KEEP_DAYS`] after (their
-/// records kept: the links lead on).
-pub async fn sweep() {
+/// At start, then every hour: what a reboot left half done finished
+/// (each step made again changes nothing), replaced versions' bytes gone
+/// [`KEEP_DAYS`] after (their records kept: the links lead on).
+pub async fn repair() {
     let mut tick = tokio::time::interval(std::time::Duration::from_secs(3600));
     loop {
         tick.tick().await;
-        let Some(c) = files() else { continue };
-        let before = mongodb::bson::DateTime::from_millis(mongodb::bson::DateTime::now().timestamp_millis() - KEEP_DAYS * 86_400_000);
-        let Ok(cur) = c.find(doc! { "replaced": { "$lte": before }, "gone": { "$ne": true } }).await else { continue };
-        for f in cur.try_collect::<Vec<Document>>().await.unwrap_or_default() {
-            let Ok(id) = f.get_str("_id") else { continue };
-            // Marked first: released once, whatever runs beside it.
-            if c.update_one(doc! { "_id": id, "gone": { "$ne": true } }, doc! { "$set": { "gone": true } }).await.is_ok_and(|r| r.modified_count == 1)
-                && let Ok(sha) = f.get_str("sha256")
+        let (Some(c), Some(b)) = (files(), blobs()) else { continue };
+        let ago = |ms: i64| mongodb::bson::DateTime::from_millis(mongodb::bson::DateTime::now().timestamp_millis() - ms);
+        let found = async |filter: Document| -> Vec<Document> {
+            match c.find(filter).await {
+                Ok(cur) => cur.try_collect().await.unwrap_or_default(),
+                Err(_) => Vec::new(),
+            }
+        };
+        // Uploads not finished: undone (their ids pulled below).
+        for f in found(doc! { "uploading": true, "created": { "$lte": ago(3_600_000) } }).await {
+            if let Ok(id) = f.get_str("_id")
+                && c.delete_one(doc! { "_id": id, "uploading": true }).await.is_ok_and(|r| r.deleted_count == 1)
             {
-                release(sha).await;
+                println!("[files] {id}: an upload not finished, undone");
+            }
+        }
+        // Finished uploads' replacing.
+        for f in found(doc! { "replaces": { "$exists": true }, "uploading": { "$ne": true } }).await {
+            apply_replaces(&f).await;
+        }
+        // Replaced versions: their bytes, then `gone`.
+        for f in found(doc! { "replaced": { "$lte": ago(KEEP_DAYS * 86_400_000) }, "gone": { "$ne": true } }).await {
+            let (Ok(id), Ok(sha)) = (f.get_str("_id"), f.get_str("sha256")) else { continue };
+            release(id, sha).await;
+            if c.update_one(doc! { "_id": id }, doc! { "$set": { "gone": true } }).await.is_ok() {
                 println!("[files] {id}: replaced {KEEP_DAYS} days ago, its bytes gone");
+            }
+        }
+        // Blobs: ids of files not there (or gone) pulled; a blob of none gone.
+        let all: Vec<Document> = match b.find(doc! {}).await {
+            Ok(cur) => cur.try_collect().await.unwrap_or_default(),
+            Err(_) => continue,
+        };
+        for blob in all {
+            let Ok(sha) = blob.get_str("_id") else { continue };
+            let ids: Vec<&str> = blob.get_array("files").map(|a| a.iter().filter_map(Bson::as_str).collect()).unwrap_or_default();
+            let live: Vec<String> = found(doc! { "_id": { "$in": &ids }, "gone": { "$ne": true } }).await.iter().filter_map(|f| f.get_str("_id").ok().map(String::from)).collect();
+            let stale: Vec<&str> = ids.iter().copied().filter(|i| !live.iter().any(|l| l == i)).collect();
+            let _lock = disk().lock().await;
+            if !stale.is_empty() {
+                let _ = b.update_one(doc! { "_id": sha }, doc! { "$pullAll": { "files": &stale } }).await;
+                println!("[files] {sha}: {} files not there let go", stale.len());
+            }
+            drop_empty(&b, sha).await;
+        }
+        // On disk: bytes of no blob gone; `tmp` a day old gone.
+        let Ok(mut dirs) = tokio::fs::read_dir(dir()).await else { continue };
+        while let Ok(Some(d)) = dirs.next_entry().await {
+            let tmp = d.file_name() == "tmp";
+            let Ok(mut list) = tokio::fs::read_dir(d.path()).await else { continue };
+            while let Ok(Some(e)) = list.next_entry().await {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if tmp {
+                    let old = e.metadata().await.ok().and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok()).is_some_and(|a| a.as_secs() > 86_400);
+                    if old {
+                        let _ = tokio::fs::remove_file(e.path()).await;
+                    }
+                    continue;
+                }
+                let _lock = disk().lock().await;
+                if b.find_one(doc! { "_id": &name }).await.is_ok_and(|x| x.is_none()) {
+                    let _ = tokio::fs::remove_file(e.path()).await;
+                    println!("[files] {name}: bytes of no file, gone");
+                }
             }
         }
     }

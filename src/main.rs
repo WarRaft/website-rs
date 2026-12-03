@@ -126,7 +126,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         files::indexes(&db).await?;
         notify::indexes(&db).await?;
         let _ = DB.set(db.clone());
-        tokio::spawn(files::sweep());
+        tokio::spawn(files::repair());
         tokio::spawn(bot::run(db));
     } else {
         println!("[mongo] off (no MONGO_URL, MONGO_DATABASE): sign-in and the bot too");

@@ -147,6 +147,14 @@ bytes go 7 days later (`KEEP_DAYS`, an hourly sweep; the record stays,
 `gone`, so old links still lead on). "Мои файлы" shows a replaced file
 and when it goes; a post shows the newest in its place.
 
+Nothing is lost to a reboot mid-way: every step is one write that can
+be made again (a blob lists its files' ids, `$addToSet`/`$pull`; an
+upload is written `uploading`, with the versions it `replaces`, and
+finished after its bytes are in place), and `files::repair` (at start,
+then hourly) finishes or undoes what was cut: unfinished uploads an
+hour old, replacing not applied, blob ids of files not there, blobs of
+none, bytes of no blob, `tmp` a day old.
+
 ## Languages
 
 The site speaks Russian, English and Chinese (`public/js/i18n.mjs`): a
