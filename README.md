@@ -37,19 +37,37 @@ and the rest, and the games hosted for wc3-launcher's lobby.
 ## Posts
 
 `src/posts.rs` (the collection `post`): a post is its author (a Discord
-id), a title (none for a comment), its text (shown as text, never HTML),
-up to 10 tags and up to 10 posts it answers (`answers`: ids); its
-files, and a map's pictures apart from them (`preview`, a map may have
-none, and `minimap`: images of the poster's, WebP from VS Code), shown
-side by side above the text and as the post's thumbnail in lists. When it
+id) and one text, markdown (below) whose own elements, HTML-like as
+GitHub's markdown takes HTML, say the rest, so any post can be a file
+(a map's README.md is its post):
+
+```
+<title>Last Guards</title>
+<tags>map jass</tags>
+<reply>6b11…</reply>
+<files>6b11… 6b11…</files>
+<preview>6b11…</preview>
+<minimap>6b11…</minimap>
+```
+
+Each at a line's start, outside code blocks and a `>>> ` quote, across
+lines if it likes; the lists split at whitespace (a tag is one word),
+given more than once together; one title, preview, minimap. The server
+reads them (`src/meta.rs`) by the rules of the page's parser
+(`public/js/md.mjs` `META`): a title (none for a comment), up to 10
+tags, up to 10 posts it answers, the poster's files, a map's pictures
+(images of the poster's: the preview, a map may have none, and the
+minimap, WebP from VS Code; shown side by side above the text and as
+the post's thumbnail in lists). The text is kept whole; what they say
+beside it, for finding. A `#tag` in the text is a link, not a tag. When it
 was made is its id's time.
 
 - `GET /api/posts?tags=a,b&before=<id>`: the newest with all those tags,
   50 a page.
 - `GET /api/posts/<id>`: the post, the posts it answers, its answers.
 - `GET /api/tags`: the tags and how many posts have each.
-- `POST /api/posts` (JSON, signed in), `DELETE /api/posts/<id>` (the
-  author's own).
+- `POST /api/posts` (JSON `{text}`, signed in), `DELETE /api/posts/<id>`
+  (the author's own).
 
 The pages: `/maps`, `/models`, `/textures` are the tags `map`, `model`,
 `texture`; `/t/a+b` posts with both tags; `/tags`; `/post/<id>`;
@@ -83,8 +101,8 @@ A post's text is markdown as Discord writes it, read by our own parser
 `###` headings, `-#` small text, `>` and `>>>` quotes, `-`, `*`, `1.`
 lists, code blocks with a language; `**bold**`, `*italic*`, `_italic_`,
 `__underline__`, `~~strike~~`, `||spoiler||`, `` `code` ``,
-`[text](https://…)`, bare links, `\` escaping; `#tag` (the text's tags
-are the post's too) and `@name`, `<@id>` (a user). Its tree knows where
+`[text](https://…)`, bare links, `\` escaping; `#tag` (a link to its
+posts) and `@name`, `<@id>` (a user); a post's elements (above). Its tree knows where
 every part is in the text (each character in exactly one part), so one
 parse gives both the post shown (`md-dom.mjs` `render`: elements and
 text nodes, never HTML; links only http(s)) and the editor
@@ -93,7 +111,8 @@ dimmed and what they mark styled while it's typed; Ctrl+B, I, U; its own
 undo; images pasted or dropped uploaded. As Discord's, `#` and `@` offer
 a list as they're typed (↑ ↓, Enter or Tab, Esc): tags by any spelling,
 the most used first (`GET /api/tags/search?q=`), users by name
-(`GET /api/users/search?q=`, signed in). A shown `#tag` is a link to its
+(`GET /api/users/search?q=`, signed in); inside `<tags>`, tags as
+words are typed. A shown `#tag` is a link to its
 posts (`/t/<as written>`: any spelling finds the tag).
 
 ## Files

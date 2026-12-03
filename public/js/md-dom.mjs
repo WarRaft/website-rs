@@ -26,9 +26,17 @@ export function render(src, userName) {
                 let [a, b] = p.text
                 // The newline after a block is the block's end.
                 if (afterBlock && src[a] === '\n') a++
+                // The text's start: not blank lines (those after its elements).
+                if (node.type === 'doc' && !parent.childNodes.length) while (a < b && src[a] === '\n') a++
                 if (node.type === 'codeblock' && src[b - 1] === '\n') b--
                 if (a < b) parent.append(src.slice(a, b))
                 afterBlock = false
+                continue
+            }
+            // A post's elements (its title, tags …): shown by the page,
+            // not in its text.
+            if (p.type === 'meta') {
+                afterBlock = true
                 continue
             }
             parent.append(element(p))
@@ -105,7 +113,7 @@ function highlight(src) {
                 continue
             }
             const el = document.createElement('span')
-            el.className = `md-${p.type}${p.level ? ` md-h${p.level}` : ''}`
+            el.className = `md-${p.type}${p.level ? ` md-h${p.level}` : ''}${p.name ? ` md-meta-${p.name}` : ''}`
             parent.append(add(el, p))
         }
         return parent
@@ -140,7 +148,8 @@ function pointAt(root, n) {
  * `complete`: what `#` and `@` offer as they're typed (Discord's list
  * under the caret: ↑ ↓, Enter or Tab to take one, Esc to close), by the
  * mark: the text typed after it → items, each `{label, insert, hint?,
- * image?}` (`insert` written after the mark, a space after it).
+ * image?}` (`insert` written after the mark, a space after it); by
+ * `<name>`: inside that element, its word being typed.
  * @param {{value?: string, placeholder?: string, onInput?: (text: string) => void, onPasteFiles?: (files: File[]) => void,
  *   complete?: Record<string, (q: string) => Promise<{label: string, insert: string, hint?: string, image?: string}[]>>}} o
  */
@@ -261,9 +270,16 @@ export function editor(o = {}) {
     const typed = () => {
         const [a, b] = selection()
         if (a !== b || !o.complete) return null
+        // Inside an element (`<tags>`): its word being typed.
+        const inside = parse(value).parts.find(p => p.type === 'meta' && p.parts[0].mark[1] <= b && b <= p.parts.at(-1).mark[0])
+        if (inside) {
+            const w = /[^\s]{0,32}$/u.exec(value.slice(inside.parts[0].mark[1], b))[0]
+            const key = `<${inside.name}>`
+            return o.complete[key] ? {mark: key, q: w, from: b - w.length, to: b, written: ''} : null
+        }
         const m = /(^|[^\p{L}\p{N}_])([#@])([\p{L}\p{N}_.-]{0,32})$/u.exec(value.slice(0, b))
         if (!m || !o.complete[m[2]]) return null
-        return {mark: m[2], q: m[3], from: b - m[3].length - 1, to: b}
+        return {mark: m[2], q: m[3], from: b - m[3].length - 1, to: b, written: m[2]}
     }
     const show = () => {
         if (!el.isConnected) {
@@ -325,7 +341,7 @@ export function editor(o = {}) {
         const it = items[i]
         close()
         if (!t || !it) return
-        const text = `${t.mark}${it.insert} `
+        const text = `${t.written}${it.insert} `
         set(value.slice(0, t.from) + text + value.slice(t.to), [t.from + text.length, t.from + text.length])
     }
     el.addEventListener('keyup', e => { if (!['ArrowUp', 'ArrowDown', 'Enter', 'Tab', 'Escape'].includes(e.key)) ask() })
@@ -385,5 +401,10 @@ export function editor(o = {}) {
         get value() { return value },
         set value(v) { set(v, [v.length, v.length]) },
         focus: () => el.focus(),
+        /** Focused, the caret at the `n`th character. */
+        caret: n => {
+            el.focus()
+            select([n, n])
+        },
     }
 }

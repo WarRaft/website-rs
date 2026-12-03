@@ -140,32 +140,31 @@ pub async fn one(req: &Req, id: &str) -> Reply {
 
 #[derive(Deserialize)]
 struct New {
-    title: Option<String>,
+    /// The post: markdown with its own elements (src/meta.rs): its
+    /// title, tags, the posts it answers, its files (the poster's,
+    /// uploaded first), a map's pictures.
     text: String,
-    #[serde(default)]
-    tags: Vec<String>,
-    #[serde(default)]
-    answers: Vec<String>,
-    /// Files of the poster's (uploaded first).
-    #[serde(default)]
-    files: Vec<String>,
-    /// A map's pictures (images of the poster's, apart from `files`):
-    /// its preview (a map may have none) and its minimap.
-    preview: Option<String>,
-    minimap: Option<String>,
 }
 
-/// POST /api/posts (JSON, signed in): a new post; its id.
+/// POST /api/posts (JSON `{text}`, signed in): a new post; its id.
 pub async fn create(req: &Req) -> Reply {
     let Some(user) = crate::roles::user(req).await else { return Reply::error(401, "sign in") };
     let Some(c) = posts() else { return Reply::error(503, "no database") };
     let Ok(new) = serde_json::from_slice::<New>(&req.body) else { return Reply::error(400, "not a post") };
-    let files = match crate::files::for_post(&new.files, &user).await {
+    let text = new.text.trim().to_string();
+    if text.chars().count() > TEXT_MAX {
+        return Reply::error(400, "the text: up to 100000 characters");
+    }
+    let m = match crate::meta::parse(&text) {
+        Ok(m) => m,
+        Err(e) => return Reply::error(400, &e),
+    };
+    let files = match crate::files::for_post(&m.files, &user).await {
         Ok(f) => f,
         Err(r) => return r,
     };
     let mut pictures = Document::new();
-    for (key, id) in [("preview", &new.preview), ("minimap", &new.minimap)] {
+    for (key, id) in [("preview", &m.preview), ("minimap", &m.minimap)] {
         if let Some(id) = id {
             match crate::files::picture(id, &user).await {
                 Ok(f) => pictures.insert(key, f),
@@ -173,24 +172,27 @@ pub async fn create(req: &Req) -> Reply {
             };
         }
     }
-    let title = new.title.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
-    let text = new.text.trim().to_string();
+    let title = m.title.filter(|t| !t.is_empty());
     // No text: a post of files (a map published) with a title.
-    let empty = text.is_empty() && (files.is_empty() || title.is_none());
-    if empty || text.chars().count() > TEXT_MAX || title.as_ref().is_some_and(|t| t.chars().count() > TITLE_MAX) {
-        return Reply::error(400, "the text: up to 100000 characters (none only for files with a title), the title up to 200");
+    let empty = m.body.trim().is_empty() && (files.is_empty() && pictures.is_empty() || title.is_none());
+    if empty || title.as_ref().is_some_and(|t| t.chars().count() > TITLE_MAX) {
+        return Reply::error(400, "a text (none only for files with a <title>), the title up to 200 characters");
     }
-    if new.tags.len() > TAGS_MAX {
+    if m.tags.len() > TAGS_MAX {
         return Reply::error(400, "up to 10 tags and 10 answered posts");
     }
     let lang = crate::tags::lang(req);
     let mut tags = Vec::new();
-    for t in &new.tags {
+    for t in &m.tags {
         tags.extend(crate::tags::find_or_make(t, &lang).await);
     }
     tags.sort();
     tags.dedup();
-    let mut answers: Vec<ObjectId> = new.answers.iter().filter_map(|a| oid(a)).collect();
+    let mut answers: Vec<ObjectId> = Vec::new();
+    for a in &m.reply {
+        let Some(id) = oid(a) else { return Reply::error(400, &format!("<reply>: {a} isn't a post's id")) };
+        answers.push(id);
+    }
     answers.sort();
     answers.dedup();
     if tags.len() > TAGS_MAX || answers.len() > ANSWERS_MAX {
@@ -200,6 +202,8 @@ pub async fn create(req: &Req) -> Reply {
     if !answers.is_empty() && c.count_documents(doc! { "_id": { "$in": &answers } }).await.ok() != Some(answers.len() as u64) {
         return Reply::error(400, "an answered post isn't there");
     }
+    // The text kept whole (its elements in it); what they say beside it,
+    // for finding and showing.
     let mut post = doc! { "author": &user.id, "text": text, "tags": tags, "answers": answers, "files": files };
     if let Some(t) = title {
         post.insert("title", t);

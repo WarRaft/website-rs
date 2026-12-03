@@ -10,15 +10,16 @@
  * `1. ` list items, ``` code ``` blocks (```lang). Inline: `**bold**`,
  * `*italic*` and `_italic_`, `__underline__`, `~~strike~~`,
  * `||spoiler||`, `` `code` ``, `[text](https://…)`, bare `https://…`
- * (`<https://…>` too), `\` escaping a mark, `#tag` (a post's tag: the
- * text's are its tags too), `@name` and `<@id>` (Discord's) a user.
+ * (`<https://…>` too), `\` escaping a mark, `#tag` (a link to the tag's
+ * posts; a post's tags are its `<tags>`), `@name` and `<@id>` (Discord's) a user.
  *
  * A node: `{type, from, to, parts}`, `parts` in the text's order, each a
  * node, `{mark: [from, to]}` (a mark: `**`, `# `, `](url)` …) or
  * `{text: [from, to]}`; covering the node's text exactly. Some have more:
  * a heading's `level`, a link's and a url's `href`, a code block's
  * `lang`, a list's `ordered`, an item's `depth`, a hashtag's `tag`, a
- * mention's `name` or `id`.
+ * mention's `name` or `id`, a
+ * post's element's (`meta`, see META) `name`.
  */
 
 const PUNCT = '\\*_~`|[]()<>#-.>!@'
@@ -202,7 +203,27 @@ function lineBlock(src, a, b) {
 }
 
 /** The blocks of `src` from `from` to `to` (`quotes`: whether `>` quotes here). */
-export function blocks(src, from = 0, to = src.length, quotes = true) {
+/**
+ * A post's own elements (its title, tags, the posts it answers, its
+ * files, a map's pictures): HTML-like, as GitHub's markdown takes HTML,
+ * so a post is one text, a file's too (a map's README.md). Each at a
+ * line's start, outside code blocks and `>>>` quotes (the document's
+ * own level); `<name>` to `</name>`, lines between it may take; what's
+ * after it on its line is text. The server reads them by the same
+ * rules (website-rs src/meta.rs).
+ */
+export const META = ['title', 'tags', 'reply', 'files', 'preview', 'minimap']
+
+/** The element starting at `a` (a line's start): its name and end, or null. */
+function metaAt(src, a, to) {
+    const m = /^<([a-z]+)>/.exec(src.slice(a, Math.min(a + 10, to)))
+    if (!m || !META.includes(m[1])) return null
+    const close = src.indexOf(`</${m[1]}>`, a + m[0].length)
+    if (close < 0 || close + m[1].length + 3 > to) return null
+    return {name: m[1], open: a + m[0].length, close, end: close + m[1].length + 3}
+}
+
+export function blocks(src, from = 0, to = src.length, quotes = true, top = false) {
     const parts = []
     const ls = lines(src, from, to)
     let k = 0
@@ -230,6 +251,19 @@ export function blocks(src, from = 0, to = src.length, quotes = true) {
                 }
                 continue
             }
+        }
+        const me = top ? metaAt(src, a, to) : null
+        if (me) {
+            parts.push({type: 'meta', name: me.name, from: a, to: me.end, parts: [{mark: [a, me.open]}, ...(me.close > me.open ? [{text: [me.open, me.close]}] : []), {mark: [me.close, me.end]}]})
+            // On from the line it ends on: the rest of that line text.
+            while (k < ls.length && ls[k][1] < me.end) k++
+            if (k < ls.length) {
+                const [, e] = ls[k]
+                pushText(parts, me.end, e)
+                newline(e)
+                k++
+            }
+            continue
         }
         if (quotes && src.startsWith('>>> ', a)) {
             parts.push({type: 'quote', from: a, to, parts: [{mark: [a, a + 4]}, ...blocks(src, a + 4, to, false)]})
@@ -278,7 +312,7 @@ export function blocks(src, from = 0, to = src.length, quotes = true) {
         let end = k
         while (end + 1 < ls.length) {
             const [na, nb] = ls[end + 1]
-            if (src.startsWith('```', na) || (quotes && src.startsWith('>', na)) || lineBlock(src, na, nb)) break
+            if (src.startsWith('```', na) || (quotes && src.startsWith('>', na)) || lineBlock(src, na, nb) || (top && metaAt(src, na, to))) break
             end++
         }
         const pb = ls[end][1]
@@ -291,22 +325,25 @@ export function blocks(src, from = 0, to = src.length, quotes = true) {
 
 /** A text parsed: the document's node. */
 export function parse(src) {
-    return {type: 'doc', from: 0, to: src.length, parts: blocks(src)}
+    return {type: 'doc', from: 0, to: src.length, parts: blocks(src, 0, src.length, true, true)}
 }
 
 /** The block types (shown as blocks; the newline after one is theirs). */
-export const BLOCKS = new Set(['heading', 'subtext', 'quote', 'list', 'item', 'codeblock'])
+export const BLOCKS = new Set(['meta', 'heading', 'subtext', 'quote', 'list', 'item', 'codeblock'])
 
-/** The text's hashtags (each once, as written). */
-export function hashtags(src) {
-    const out = []
-    const walk = n => {
-        for (const p of n.parts ?? []) {
-            if (p.type === 'hashtag' && !out.includes(p.tag)) out.push(p.tag)
-            if (p.type !== 'code' && p.type !== 'codeblock') walk(p)
-        }
+/**
+ * A post's elements read: `{title, tags, reply, files, preview,
+ * minimap}` (lists split at whitespace, those given more than once
+ * together; a title, a preview, a minimap the last given).
+ */
+export function meta(src) {
+    const out = {title: null, tags: [], reply: [], files: [], preview: null, minimap: null}
+    for (const p of parse(src).parts) {
+        if (p.type !== 'meta') continue
+        const value = p.parts.find(x => x.text) ? src.slice(...p.parts.find(x => x.text).text).trim() : ''
+        if (Array.isArray(out[p.name])) out[p.name].push(...value.split(/\s+/).filter(Boolean))
+        else out[p.name] = value
     }
-    walk(parse(src))
     return out
 }
 
@@ -316,9 +353,9 @@ export function plain(src) {
     const walk = n => {
         for (const p of n.parts) {
             if (p.text) out += src.slice(...p.text)
-            else if (!p.mark) walk(p)
+            else if (!p.mark && p.type !== 'meta') walk(p)
         }
     }
     walk(parse(src))
-    return out
+    return out.trim()
 }

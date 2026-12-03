@@ -2,6 +2,7 @@ mod auth;
 mod bot;
 mod files;
 mod http;
+mod meta;
 mod posts;
 mod public;
 mod roles;

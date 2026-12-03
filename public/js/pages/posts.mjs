@@ -4,7 +4,7 @@ import {icon} from '../icons.mjs'
 import {h, api, me} from '../dom.mjs'
 import {size} from './files.mjs'
 import {render, editor} from '../md-dom.mjs'
-import {hashtags, plain} from '../md.mjs'
+import {parse, plain} from '../md.mjs'
 
 const when = ms => new Date(ms).toLocaleString('ru', {dateStyle: 'medium', timeStyle: 'short'})
 
@@ -144,9 +144,26 @@ export async function newPost(main) {
     }
     const q = new URLSearchParams(location.search)
     const status = h('p.text-muted')
-    // Images: uploaded as they're picked (or pasted), sent with the post.
-    const files = []
     const attached = h('div.images')
+    // The post is its text: its title, tags, what it answers, its files
+    // are elements in it (src/meta.rs on the server, md.mjs here).
+    const start = q.get('answers')
+        ? `<reply>${q.get('answers').split(',').join(' ')}</reply>\n\n`
+        : `<title></title>\n<tags>${(q.get('tags') ?? '').split(',').filter(Boolean).join(' ')}</tags>\n\n`
+    /** `word` added to the element `name` (made at the start if there's none). */
+    const addTo = (name, word) => {
+        const v = text.value
+        const el = parse(v).parts.find(p => p.type === 'meta' && p.name === name)
+        if (!el) {
+            text.value = `<${name}>${word}</${name}>\n${v}`
+            return
+        }
+        const close = el.parts.at(-1).mark[0]
+        const inner = v.slice(el.parts[0].mark[1], close)
+        if (inner.split(/\s+/).includes(word)) return
+        // A space before it unless it's the first or one is there.
+        text.value = v.slice(0, close) + (inner.trim() && !/\s$/.test(inner) ? ' ' : '') + word + v.slice(close)
+    }
     const upload = async file => {
         status.textContent = `Загрузка ${file.name || 'картинки'}…`
         try {
@@ -154,25 +171,27 @@ export async function newPost(main) {
             const r = await fetch('/api/files', {method: 'POST', headers: {'X-Name': encodeURIComponent(name), 'Content-Type': file.type || 'application/octet-stream'}, body: file})
             const v = await r.json()
             if (!r.ok) throw new Error(v?.error ?? r.statusText)
-            files.push(v.id)
+            addTo('files', v.id)
             attached.append(h('img', {src: v.url, alt: v.name}))
             status.textContent = ''
         } catch (e) {
             status.textContent = `Не загружено: ${e.message}`
         }
     }
-    // The text: what's typed shown as it will be; images pasted or dropped uploaded.
+    const tagItems = async q => (await api(`tags/search?q=${encodeURIComponent(q)}`)).map(t => ({
+        label: `#${t.name}`,
+        // Its name if it's one word, else its id.
+        insert: /^[\p{L}\p{N}_-]+$/u.test(t.name) ? t.name : t.id,
+        hint: t.count ? `${t.count}` : '',
+    }))
+    // What's typed shown as it will be; images pasted or dropped uploaded.
     const text = editor({
+        value: start,
         placeholder: 'Текст поста',
         onPasteFiles: list => list.filter(f => f.type.startsWith('image/')).forEach(upload),
         complete: {
-            // A tag by any spelling; written as its name here (if it's one
-            // word), else its id.
-            '#': async q => (await api(`tags/search?q=${encodeURIComponent(q)}`)).map(t => ({
-                label: `#${t.name}`,
-                insert: /^[\p{L}\p{N}_-]+$/u.test(t.name) ? t.name : t.id,
-                hint: t.count ? `${t.count}` : '',
-            })),
+            '#': tagItems,
+            '<tags>': tagItems,
             '@': async q => (await api(`users/search?q=${encodeURIComponent(q)}`)).filter(u => u.username).map(u => ({
                 label: u.name,
                 insert: u.username,
@@ -186,34 +205,25 @@ export async function newPost(main) {
         for (const f of picker.files) await upload(f)
         picker.value = ''
     })
-    // Known tags: a click adds one.
+    // Known tags: a click adds one to <tags>.
     const suggest = h('div.tags.suggest')
-    api('tags').then(list => suggest.append(...list.slice(0, 30).map(t => h('button.tag', {type: 'button', onclick: () => {
-        const input = form.elements.tags
-        const have = input.value.split(',').map(x => x.trim()).filter(Boolean)
-        if (!have.includes(t.name)) input.value = [...have, t.name].join(', ')
-    }}, '#' + t.name)))).catch(() => {})
+    api('tags').then(list => suggest.append(...list.slice(0, 30).map(t => h('button.tag', {type: 'button', onclick: () => addTo('tags', /^[\p{L}\p{N}_-]+$/u.test(t.name) ? t.name : t.id)}, '#' + t.name)))).catch(() => {})
+    const code = s => h('code', {}, s)
     const form = h('form.post-form.block', {},
-        h('label', {}, 'Заголовок (у комментария не нужен)', h('input', {name: 'title', maxlength: 200})),
-        h('div.label', {}, 'Текст ', h('span.text-muted', {}, '(markdown как в Discord: **жирный**, *курсив*, `код`, > цитата, #тег, @имя; Ctrl+B, Ctrl+I, Ctrl+U)'), text.element),
-        h('label', {}, 'Теги через запятую (любое написание: «модели», «models», «mdx» — один тег)', h('input', {name: 'tags', value: q.get('tags') ?? ''})),
+        h('p.text-muted.post-help', {},
+            'Пост — это текст (markdown как в Discord). Его поля — элементы в начале строки: ',
+            code('<title>Заголовок</title>'), ' (у комментария не нужен), ', code('<tags>map jass</tags>'), ' (через пробел, любое написание), ',
+            code('<reply>id поста</reply>'), ', ', code('<files>…</files>'), ' (картинки сюда добавляются сами). Ctrl+B, I, U; # и @ подсказывают.'),
+        text.element,
         suggest,
-        h('label', {}, 'Ответ на (id постов через запятую)', h('input', {name: 'answers', value: q.get('answers') ?? ''})),
         h('label', {}, 'Картинки (или вставьте из буфера в текст)', picker),
         attached,
         h('button', {type: 'submit'}, icon('send'), h('span.label', {}, 'Опубликовать')),
         status)
     form.addEventListener('submit', async e => {
         e.preventDefault()
-        const f = form.elements
-        const split = s => s.split(',').map(x => x.trim()).filter(Boolean)
         try {
-            const {id} = await api('posts', {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                // The text's #tags are the post's too.
-                body: JSON.stringify({title: f.title.value, text: text.value, tags: [...new Set([...split(f.tags.value), ...hashtags(text.value)])], answers: split(f.answers.value), files}),
-            })
+            const {id} = await api('posts', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text: text.value})})
             history.replaceState(null, '', `/post/${id}`)
             dispatchEvent(new PopStateEvent('popstate'))
         } catch (err) {
@@ -221,6 +231,8 @@ export async function newPost(main) {
         }
     })
     main.append(form)
+    // Where to write first: the title, or the text after the <reply>.
+    text.caret(start.startsWith('<title>') ? '<title>'.length : start.length)
 }
 
 /** /tags: every tag, the most used first. */

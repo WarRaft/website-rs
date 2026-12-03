@@ -766,3 +766,26 @@ button.tag {
         flex-basis: calc(50% - 6px);
     }
 }
+
+/* A post's elements in the editor (<title>, <tags> …): their tags
+   dimmed (.md-mark), what they say as it means. */
+
+.md-editor .md-meta-title {
+    font-weight: 700;
+    font-size: 1.2em;
+}
+
+.md-editor .md-meta-tags {
+    color: var(--link);
+}
+
+.md-editor :is(.md-meta-reply, .md-meta-files, .md-meta-preview, .md-meta-minimap) {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.9em;
+    color: var(--muted);
+}
+
+.post-help code {
+    font-size: 0.9em;
+    white-space: nowrap;
+}
