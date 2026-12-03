@@ -107,6 +107,7 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
             match *m {
                 Method::GET => posts::one(req, id).await,
                 Method::DELETE => posts::delete(req, id).await,
+                Method::PUT if json => posts::edit(req, id).await,
                 _ => Reply::error(405, "not allowed"),
             }
         }

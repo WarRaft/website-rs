@@ -143,14 +143,14 @@ export function byTags(main, rest) {
  * (the language switched, the page reloaded or come back to) starts from
  * it, and a thread's reply forms with one are opened again.
  */
-const draftKey = o => `draft:${o.reply ? `reply:${o.reply}` : `new:${(o.answers ?? []).join(',')}|${(o.tags ?? []).join(',')}`}`
+const draftKey = o => `draft:${o.edit ? `edit:${o.edit.id}` : o.reply ? `reply:${o.reply}` : `new:${(o.answers ?? []).join(',')}|${(o.tags ?? []).join(',')}`}`
 const hasDraft = reply => sessionStorage.getItem(draftKey({reply})) !== null
 
 /** How deep a thread nests on its page; deeper: "continue" to its own. */
 const NEST = 8
 
-/** A post's actions: reply (a form under it), delete (its author's, or by the right). */
-function actions(p, user, {onReply, onDeleted}) {
+/** A post's actions: reply (a form under it), edit (its author's), delete (its author's, or by the right). */
+function actions(p, user, {onReply, onEdit, onDeleted}) {
     const button = (name, tip, onclick) => h('button.icon-button.small', {type: 'button', 'aria-label': tip, 'data-tip': tip, onclick}, icon(name))
     const del = button('trash', tr('Удалить'), () => {
         // What goes: its title, else its text's start.
@@ -167,6 +167,7 @@ function actions(p, user, {onReply, onDeleted}) {
     })
     return h('div.actions', {},
         user ? button('reply', tr('Ответить'), onReply) : null,
+        user?.id === p.author.id ? button('edit', tr('Изменить'), onEdit) : null,
         user?.id === p.author.id || user?.rights?.includes('delete_posts') ? del : null)
 }
 
@@ -184,6 +185,9 @@ function keepInPlace(el, top) {
 
 /** Who made it (`<author>`, as written): to the author's page. */
 const credits = p => [tr('Автор: '), h('a.credit', {href: `/authors/${encodeURIComponent(p.credit)}`}, p.credit)]
+
+/** "edited", its time in the tip. */
+const edited = p => p.edited ? h('span', {}, ' · ', h('span', {'data-tip': when(p.edited)}, tr('изменено'))) : ''
 
 /** The author's line, its actions (icons) at its right. */
 const metaRow = (meta, acts) => h('div.meta-row', {}, meta, acts)
@@ -230,12 +234,21 @@ export async function post(main, id) {
         }})
         box.append(form)
     }
+    /** The post's text in a form under it (a second click takes it away); saved: shown again. */
+    const editIn = (box, t) => {
+        const open = box.querySelector(':scope > .post-form.editing')
+        if (open) {
+            sessionStorage.removeItem(draftKey({edit: t}))
+            return open.remove()
+        }
+        box.append(composer({edit: t, compact: t.id !== p.id, onDone: () => again(t.id === p.id ? '' : `p-${t.id}`)}))
+    }
 
     if (v.answers.length) main.append(h('section.answers-to', {}, h('h3.text-muted', {}, tr('Ответ на')), h('div.cards', {}, ...v.answers.map(card))))
     const head = h('article.post.block', {},
         p.title ? h('div.post-head', {}, h('h1', {}, p.title), versionBadge(p)) : null,
-        metaRow(h('div.meta.text-muted', {}, byline(p.author), ' · ', when(p.created), p.credit ? h('span', {}, ' · ', ...credits(p)) : ''),
-            actions(p, user, {onReply: () => replyUnder(head, p.id, 0), onDeleted: () => history.back()})),
+        metaRow(h('div.meta.text-muted', {}, byline(p.author), ' · ', when(p.created), edited(p), p.credit ? h('span', {}, ' · ', ...credits(p)) : ''),
+            actions(p, user, {onReply: () => replyUnder(head, p.id, 0), onEdit: () => editIn(head, p), onDeleted: () => history.back()})),
         pictures(p),
         p.text ? render(p.text) : null,
         filesOf(p),
@@ -257,8 +270,8 @@ export async function post(main, id) {
         const body = h('div.reply-body', {},
             metaRow(h('div.meta.text-muted', {},
                 byline(t.author), ' · ',
-                h('a.text-muted', {href: `/post/${t.id}`, 'data-tip': tr('Ссылка на этот ответ')}, when(t.created))),
-                actions(t, user, {onReply: () => replyUnder(body, t.id, depth), onDeleted: () => again()})),
+                h('a.text-muted', {href: `/post/${t.id}`, 'data-tip': tr('Ссылка на этот ответ')}, when(t.created)), edited(t)),
+                actions(t, user, {onReply: () => replyUnder(body, t.id, depth), onEdit: () => editIn(body, t), onDeleted: () => again()})),
             t.title ? h('div.post-head', {}, h('h4', {}, t.title), versionBadge(t)) : null,
             pictures(t),
             t.text ? render(t.text) : null,
@@ -324,16 +337,18 @@ export async function newPost(main) {
  * server, md.mjs here), files picked, pasted or dropped into it.
  * `reply`: an answer written in a thread, compact, its <reply> added
  * when it's sent (not in the text); else `answers` or `tags` start it.
+ * `edit`: a post written anew (its text in it, saved in place).
  * Its draft kept (`draftKey`); `focus: false` not focused (a form
  * opened again by its draft).
- * @param {{reply?: string, compact?: boolean, focus?: boolean, answers?: string[], tags?: string[], onDone: (id: string) => void}} o
+ * @param {{reply?: string, edit?: object, compact?: boolean, focus?: boolean, answers?: string[], tags?: string[], onDone: (id: string) => void}} o
  */
 function composer(o) {
     const status = h('p.text-muted')
     const attached = h('div.images')
     const key = draftKey(o)
     const draft = sessionStorage.getItem(key)
-    const start = o.reply ? ''
+    const start = o.edit ? o.edit.text
+        : o.reply ? ''
         : o.answers?.length ? `<reply>${o.answers.join(' ')}</reply>\n\n`
         : `<title></title>\n<tags>${(o.tags ?? []).join(' ')}</tags>\n\n`
     /** `word` added to the element `name` (made at the start if there's none). */
@@ -414,7 +429,7 @@ function composer(o) {
     const suggest = o.compact ? null : h('div.tags.suggest')
     if (suggest) api('tags').then(list => suggest.append(...list.slice(0, 30).map(t => h('button.tag', {type: 'button', onclick: () => addTo('tags', /^[\p{L}\p{N}_-]+$/u.test(t.name) ? t.name : t.id)}, '#' + t.name)))).catch(() => {})
     const code = s => h('code', {}, s)
-    const form = h(`form.post-form.block${o.compact ? '.compact' : ''}`, {},
+    const form = h(`form.post-form.block${o.compact ? '.compact' : ''}${o.edit ? '.editing' : ''}`, {},
         o.compact ? null : h('p.text-muted.post-help', {},
             tr('Пост — это текст (markdown как в Discord). Его поля — элементы в начале строки: '),
             code(`<title>${tr('Заголовок')}</title>`), tr(' (у комментария не нужен), '), code('<tags>map jass</tags>'), tr(' (через пробел, любое написание), '),
@@ -424,22 +439,22 @@ function composer(o) {
         suggest,
         h('label', {}, o.compact ? tr('Файлы (или перетащите в текст)') : tr('Файлы и картинки (или перетащите и вставьте прямо в текст)'), picker),
         attached,
-        h('button', {type: 'submit'}, icon('send'), h('span.label', {}, o.reply ? tr('Ответить') : tr('Опубликовать'))),
+        h('button', {type: 'submit'}, icon(o.edit ? 'save' : 'send'), h('span.label', {}, o.edit ? tr('Сохранить') : o.reply ? tr('Ответить') : tr('Опубликовать'))),
         status)
     form.addEventListener('submit', async e => {
         e.preventDefault()
         try {
             // A thread's answer: what it answers put first (unless written).
             const value = o.reply && !parse(text.value).parts.some(p => p.type === 'meta' && p.name === 'reply') ? `<reply>${o.reply}</reply>\n${text.value}` : text.value
-            const {id} = await api('posts', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text: value})})
+            const {id} = await api(o.edit ? `posts/${o.edit.id}` : 'posts', {method: o.edit ? 'PUT' : 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text: value})})
             sessionStorage.removeItem(key)
             o.onDone(id)
         } catch (err) {
-            status.textContent = tr('Не опубликовано: {e}', {e: err.message})
+            status.textContent = tr(o.edit ? 'Не сохранено: {e}' : 'Не опубликовано: {e}', {e: err.message})
         }
     })
     // Where to write first: the title, or the text after the <reply>.
-    if (o.focus !== false) queueMicrotask(() => text.caret(draft ? draft.length : start.startsWith('<title>') ? '<title>'.length : start.length))
+    if (o.focus !== false) queueMicrotask(() => text.caret(draft || o.edit ? (draft ?? start).length : start.startsWith('<title>') ? '<title>'.length : start.length))
     return form
 }
 

@@ -88,6 +88,12 @@ was made is its id's time.
 - `GET /api/tags`: the tags and how many posts have each.
 - `POST /api/posts` (JSON `{text}`, signed in), `DELETE /api/posts/<id>`
   (the author's own).
+- `PUT /api/posts/<id>` (JSON `{text}`, the author's own): the post
+  written anew, read as a new one (its `edited` time kept, shown as
+  "edited"). What stays as it was: what it answers (`<reply>`, its place
+  in threads) and a map version's files (a new version is a new post);
+  files and pictures it had pass even if deleted since. Nobody is told
+  again.
 
 The pages: `/maps`, `/models`, `/textures` are the tags `map`, `model`,
 `texture`; `/t/a+b` posts with both tags; `/tags`; `/post/<id>`;

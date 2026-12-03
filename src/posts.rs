@@ -86,6 +86,7 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
                     "author": users.get(author).cloned().unwrap_or(json!({ "id": author, "name": "?" })),
                     // The id says when.
                     "created": p.get_object_id("_id").ok().map(|o| o.timestamp().timestamp_millis()),
+                    "edited": p.get_datetime("edited").ok().map(|d| d.timestamp_millis()),
                     "title": p.get_str("title").ok(),
                     "text": p.get_str("text").unwrap_or(""),
                     "tags": p.get_array("tags").map(|a| a.iter().filter_map(Bson::as_str).map(|t| crate::tags::json(t, &tag_names)).collect::<Vec<_>>()).unwrap_or_default(),
@@ -221,68 +222,148 @@ pub async fn create(req: &Req) -> Reply {
     let Some(user) = crate::roles::user(req).await else { return Reply::error(401, "sign in") };
     let Some(c) = posts() else { return Reply::error(503, "no database") };
     let Ok(new) = serde_json::from_slice::<New>(&req.body) else { return Reply::error(400, "not a post") };
-    let text = new.text.trim().to_string();
-    if text.chars().count() > TEXT_MAX {
-        return Reply::error(400, "the text: up to 100000 characters");
-    }
-    let m = match crate::meta::parse(&text) {
-        Ok(m) => m,
-        Err(e) => return Reply::error(400, &e),
-    };
-    let files = match crate::files::for_post(&m.files, &user).await {
-        Ok(f) => f,
+    let (mut post, body, answers) = match read(&c, &new.text, &user, &crate::tags::lang(req), None).await {
+        Ok(r) => r,
         Err(r) => return r,
     };
+    post.insert("author", &user.id);
+    match c.insert_one(post).await {
+        Ok(r) => {
+            let id = r.inserted_id.as_object_id();
+            if let Some(id) = id {
+                crate::notify::post_made(id, &user.id, &body, &answers).await;
+            }
+            Reply::json(201, json!({ "id": id.map(|o| o.to_hex()) }).to_string())
+        }
+        Err(_) => Reply::error(500, "the database"),
+    }
+}
+
+/// PUT /api/posts/<id> (`{text}`): the author's post written anew, read
+/// as a new one is. What it was stays as it was: the posts it answers
+/// (its place in threads), a map version's files (versions are new
+/// posts); files and pictures it had pass even if deleted since. No one
+/// is told again (its mentions were told when it was made).
+pub async fn edit(req: &Req, id: &str) -> Reply {
+    let Some(user) = crate::roles::user(req).await else { return Reply::error(401, "sign in") };
+    let (Some(c), Some(id)) = (posts(), oid(id)) else { return Reply::error(404, "no such post") };
+    let Ok(new) = serde_json::from_slice::<New>(&req.body) else { return Reply::error(400, "not a post") };
+    let Ok(Some(was)) = c.find_one(doc! { "_id": id }).await else { return Reply::error(404, "no such post") };
+    if was.get_str("author") != Ok(user.id.as_str()) {
+        return Reply::error(403, "not yours");
+    }
+    let (mut set, _, _) = match read(&c, &new.text, &user, &crate::tags::lang(req), Some(&was)).await {
+        Ok(r) => r,
+        Err(r) => return r,
+    };
+    set.insert("edited", mongodb::bson::DateTime::now());
+    let mut unset = doc! {};
+    for k in ["title", "credit", "credit_key", "preview", "minimap"] {
+        if !set.contains_key(k) {
+            unset.insert(k, "");
+        }
+    }
+    let mut update = doc! { "$set": set };
+    if !unset.is_empty() {
+        update.insert("$unset", unset);
+    }
+    match c.update_one(doc! { "_id": id, "author": &user.id }, update).await {
+        Ok(_) => Reply::json(200, json!({ "id": id.to_hex() }).to_string()),
+        Err(_) => Reply::error(500, "the database"),
+    }
+}
+
+/// The files a post's text names (its `<files>`, `<preview>`, `<minimap>`).
+fn named_files(text: &str) -> Vec<String> {
+    crate::meta::parse(text).map(|m| m.files.into_iter().chain(m.preview).chain(m.minimap).collect()).unwrap_or_default()
+}
+
+/// A post's text read and checked: what's kept of it (its fields, not
+/// who posted it), its body, the posts it answers. `was`: the post it
+/// rewrites (see [`edit`]).
+async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles::User, lang: &str, was: Option<&Document>) -> Result<(Document, String, Vec<ObjectId>), Reply> {
+    let text = text.trim().to_string();
+    if text.chars().count() > TEXT_MAX {
+        return Err(Reply::error(400, "the text: up to 100000 characters"));
+    }
+    let m = crate::meta::parse(&text).map_err(|e| Reply::error(400, &e))?;
+    // Files: the new ones checked (there, the poster's); those it had pass.
+    let had = was.and_then(|w| w.get_str("text").ok()).map(named_files).unwrap_or_default();
+    let mut files: Vec<String> = m.files.clone();
+    files.sort();
+    files.dedup();
+    if files.len() != m.files.len() || files.len() > 10 {
+        return Err(Reply::error(400, "up to 10 files"));
+    }
+    let fresh: Vec<String> = files.iter().filter(|f| !had.contains(f)).cloned().collect();
+    crate::files::for_post(&fresh, user).await?;
     let mut pictures = Document::new();
     for (key, id) in [("preview", &m.preview), ("minimap", &m.minimap)] {
         if let Some(id) = id {
-            match crate::files::picture(id, &user).await {
-                Ok(f) => pictures.insert(key, f),
-                Err(r) => return r,
-            };
+            let id = if had.contains(id) { id.clone() } else { crate::files::picture(id, user).await? };
+            pictures.insert(key, id);
         }
     }
     let title = m.title.filter(|t| !t.is_empty());
     // No text: a post of files (a map published) with a title.
     let empty = m.body.trim().is_empty() && (files.is_empty() && pictures.is_empty() || title.is_none());
     if empty || title.as_ref().is_some_and(|t| t.chars().count() > TITLE_MAX) {
-        return Reply::error(400, "a text (none only for files with a <title>), the title up to 200 characters");
+        return Err(Reply::error(400, "a text (none only for files with a <title>), the title up to 200 characters"));
     }
     // Who made it, as written (one line; who that is: authors.rs's table).
     let credit = m.author.map(|a| a.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|a| !a.is_empty());
     if credit.as_ref().is_some_and(|a| a.chars().count() > 100) {
-        return Reply::error(400, "<author>: up to 100 characters");
+        return Err(Reply::error(400, "<author>: up to 100 characters"));
     }
     if m.tags.len() > TAGS_MAX {
-        return Reply::error(400, "up to 10 tags and 10 answered posts");
+        return Err(Reply::error(400, "up to 10 tags and 10 answered posts"));
     }
-    let lang = crate::tags::lang(req);
     let mut tags = Vec::new();
     for t in &m.tags {
-        tags.extend(crate::tags::find_or_make(t, &lang).await);
+        tags.extend(crate::tags::find_or_make(t, lang).await);
     }
     tags.sort();
     tags.dedup();
     let mut answers: Vec<ObjectId> = Vec::new();
     for a in &m.reply {
-        let Some(id) = oid(a) else { return Reply::error(400, &format!("<reply>: {a} isn't a post's id")) };
+        let Some(id) = oid(a) else { return Err(Reply::error(400, &format!("<reply>: {a} isn't a post's id"))) };
         answers.push(id);
     }
     answers.sort();
     answers.dedup();
     if tags.len() > TAGS_MAX || answers.len() > ANSWERS_MAX {
-        return Reply::error(400, "up to 10 tags and 10 answered posts");
+        return Err(Reply::error(400, "up to 10 tags and 10 answered posts"));
     }
-    // Answers only to posts that are there.
-    if !answers.is_empty() && c.count_documents(doc! { "_id": { "$in": &answers } }).await.ok() != Some(answers.len() as u64) {
-        return Reply::error(400, "an answered post isn't there");
-    }
-    if let Err(r) = versions_go_up(&c, &user.id, &answers, &files).await {
-        return r;
+    match was {
+        Some(w) => {
+            // What answers it, what it answers: as they were.
+            let mut before: Vec<ObjectId> = w.get_array("answers").map(|a| a.iter().filter_map(Bson::as_object_id).collect()).unwrap_or_default();
+            before.sort();
+            if before != answers {
+                return Err(Reply::error(400, "<reply>: what a post answers stays as it was"));
+            }
+            // A map's versions: as they were (a new one is a new post).
+            let versions = |ids: Vec<String>| async move {
+                let mut v: Vec<String> = crate::files::by_ids(&ids).await.iter().filter(|f| f.contains_key("version")).filter_map(|f| f.get_str("_id").ok().map(String::from)).collect();
+                v.sort();
+                v
+            };
+            let before: Vec<String> = w.get_array("files").map(|a| a.iter().filter_map(Bson::as_str).map(String::from).collect()).unwrap_or_default();
+            if versions(before).await != versions(files.clone()).await {
+                return Err(Reply::error(400, "a map's version stays in its post (a new version: a new post)"));
+            }
+        }
+        None => {
+            // Answers only to posts that are there.
+            if !answers.is_empty() && c.count_documents(doc! { "_id": { "$in": &answers } }).await.ok() != Some(answers.len() as u64) {
+                return Err(Reply::error(400, "an answered post isn't there"));
+            }
+            versions_go_up(c, &user.id, &answers, &files).await?;
+        }
     }
     // The text kept whole (its elements in it); what they say beside it,
     // for finding and showing.
-    let mut post = doc! { "author": &user.id, "text": text, "tags": tags, "answers": &answers, "files": files };
+    let mut post = doc! { "text": text, "tags": tags, "answers": &answers, "files": files };
     if let Some(a) = credit {
         post.insert("credit_key", crate::authors::key(&a));
         post.insert("credit", a);
@@ -291,16 +372,7 @@ pub async fn create(req: &Req) -> Reply {
         post.insert("title", t);
     }
     post.extend(pictures);
-    match c.insert_one(post).await {
-        Ok(r) => {
-            let id = r.inserted_id.as_object_id();
-            if let Some(id) = id {
-                crate::notify::post_made(id, &user.id, &m.body, &answers).await;
-            }
-            Reply::json(201, json!({ "id": id.map(|o| o.to_hex()) }).to_string())
-        }
-        Err(_) => Reply::error(500, "the database"),
-    }
+    Ok((post, m.body, answers))
 }
 
 /// The ids of the files in the user's map `map` (its post's id) and its
