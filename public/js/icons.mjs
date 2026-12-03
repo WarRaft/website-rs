@@ -1,0 +1,89 @@
+// The site's icons (SVG, drawn in the text's colour: `currentColor`) and
+// their tooltips: an element with `data-tip` shows it on hover and focus
+// (one tooltip for the page, kept inside the window). A tip that says
+// what a label beside it already shows isn't shown.
+
+const SVG = 'http://www.w3.org/2000/svg'
+
+/** Each icon's drawing on a 24×24 grid, strokes only. */
+const PATHS = {
+    games: 'M6 11h4M8 9v4M15 12h.01M18 10h.01M17.3 5H6.7a4 4 0 0 0-4 3.6C2.6 9.4 2 14.5 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.4-1.4a2 2 0 0 1 1.4-.6h4.4a2 2 0 0 1 1.4.6L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.5-.6-6.6-.7-7.3a4 4 0 0 0-4-3.7z',
+    map: 'M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15',
+    model: 'M21 8l-9-5-9 5v8l9 5 9-5zM3 8l9 5 9-5M12 13v8',
+    image: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM11 9a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM21 15l-5-5L5 21',
+    tag: 'M4 9h16M4 15h16M10 3L8 21M16 3l-2 18',
+    palette: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',
+    sun: 'M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4',
+    moon: 'M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z',
+    auto: 'M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8 21h8M12 17v4',
+    folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+    shield: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z',
+    logout: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9',
+    login: 'M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3',
+    reply: 'M9 17l-5-5 5-5M20 18v-2a4 4 0 0 0-4-4H4',
+    trash: 'M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6',
+    plus: 'M12 5v14M5 12h14',
+    send: 'M22 2L11 13M22 2l-7 20-4-9-9-4z',
+    download: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3',
+    unlink: 'M18 6L6 18M6 6l12 12',
+    save: 'M20 6L9 17l-5-5',
+    more: 'M6 9l6 6 6-6',
+}
+
+/**
+ * An icon.
+ * @param {keyof PATHS} name
+ * @returns {SVGSVGElement}
+ */
+export function icon(name) {
+    const svg = document.createElementNS(SVG, 'svg')
+    svg.setAttribute('viewBox', '0 0 24 24')
+    svg.setAttribute('class', 'icon')
+    svg.setAttribute('aria-hidden', 'true')
+    const path = document.createElementNS(SVG, 'path')
+    path.setAttribute('d', PATHS[name])
+    svg.append(path)
+    return svg
+}
+
+// The tooltip: one, under (or over) the element hovered or focused.
+const tip = document.createElement('div')
+tip.className = 'tip'
+tip.setAttribute('role', 'tooltip')
+let over = null
+
+function show(el) {
+    const text = el.dataset.tip
+    // Its label shown beside it says the same.
+    const label = el.querySelector('.label')
+    if (!text || (label && label.offsetParent !== null)) return hide()
+    over = el
+    tip.textContent = text
+    if (!tip.isConnected) document.body.append(tip)
+    tip.hidden = false
+    const r = el.getBoundingClientRect()
+    const t = tip.getBoundingClientRect()
+    const left = Math.max(4, Math.min(r.left + r.width / 2 - t.width / 2, innerWidth - t.width - 4))
+    const below = r.bottom + 6 + t.height < innerHeight
+    tip.style.left = `${left}px`
+    tip.style.top = `${below ? r.bottom + 6 : r.top - 6 - t.height}px`
+}
+
+function hide() {
+    over = null
+    tip.hidden = true
+}
+
+addEventListener('pointerover', e => {
+    if (e.pointerType === 'touch') return
+    const el = e.target.closest?.('[data-tip]')
+    if (el !== over) el ? show(el) : hide()
+})
+addEventListener('focusin', e => {
+    const el = e.target.closest?.('[data-tip]')
+    if (el && e.target.matches(':focus-visible')) show(el)
+})
+addEventListener('focusout', hide)
+addEventListener('pointerdown', hide)
+addEventListener('scroll', hide, true)
+addEventListener('popstate', hide)

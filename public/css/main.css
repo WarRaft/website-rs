@@ -65,13 +65,13 @@ a:hover {
     color: var(--muted);
 }
 
-/* The top: the logo, the sections, the theme and the sign-in. */
+/* The top: the logo, the sections, the theme and the sign-in; on a
+   phone two rows (the logo and the rest, then the sections' icons). */
 .top {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: var(--gap);
-    padding: 10px var(--gap);
+    padding: 8px var(--gap);
     background-color: var(--blockBackground);
 }
 
@@ -85,24 +85,118 @@ a:hover {
 
 .nav {
     display: flex;
-    flex-wrap: wrap;
-    gap: var(--gap);
+    gap: 4px;
 }
 
 .nav a {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: var(--radius);
     color: var(--muted);
+}
+
+.nav a:hover {
+    text-decoration: none;
+    color: var(--color);
+    background-color: var(--background);
 }
 
 .nav a[aria-current] {
     color: var(--color);
-    font-weight: 600;
+    background-color: var(--background);
 }
 
 .top-right {
     display: flex;
     align-items: center;
-    gap: var(--gap);
+    gap: 8px;
     margin-left: auto;
+}
+
+/* Icons (icons.mjs): the text's colour and size. */
+.icon {
+    width: 1.15em;
+    height: 1.15em;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+button,
+.button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+}
+
+/* A button that's only its icon (its name its tooltip). */
+.icon-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: none;
+    border-radius: var(--radius);
+    background: none;
+    color: var(--muted);
+}
+
+.icon-button:hover {
+    text-decoration: none;
+    color: var(--color);
+    background-color: var(--background);
+}
+
+/* The theme's switch: three buttons together, the one in use pressed. */
+theme-switch {
+    display: inline-flex;
+    justify-self: start;
+    padding: 2px;
+    gap: 2px;
+    border: 1px solid var(--muted);
+    border-radius: var(--radius);
+    background-color: var(--background);
+}
+
+theme-switch button {
+    width: 30px;
+    height: 28px;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    background: none;
+    color: var(--muted);
+}
+
+theme-switch button:hover {
+    color: var(--color);
+}
+
+theme-switch button[aria-pressed="true"] {
+    color: var(--color);
+    background-color: var(--blockBackground);
+    box-shadow: 0 1px 2px oklch(0 0 0 / 0.25);
+}
+
+/* The tooltip (icons.mjs). */
+.tip {
+    position: fixed;
+    z-index: 20;
+    max-width: min(280px, calc(100vw - 8px));
+    padding: 4px 8px;
+    border-radius: 4px;
+    font-size: 0.85em;
+    color: var(--background);
+    background-color: var(--color);
+    pointer-events: none;
 }
 
 button {
@@ -152,7 +246,11 @@ button:disabled {
 .account {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 4px;
+}
+
+.account .name {
+    margin: 0 4px;
 }
 
 .avatar {
@@ -201,12 +299,6 @@ button:disabled {
     flex-wrap: wrap;
     gap: 4px;
     font-size: 0.9em;
-}
-
-.post .text {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    margin: var(--gap) 0;
 }
 
 .tags {
@@ -504,7 +596,7 @@ button.tag {
 .md-complete {
     position: fixed;
     z-index: 10;
-    width: 300px;
+    width: min(300px, calc(100vw - 16px));
     max-height: 260px;
     overflow-y: auto;
     background-color: var(--blockBackground);
@@ -538,4 +630,76 @@ button.tag {
     margin-left: auto;
     color: var(--muted);
     font-size: 0.85em;
+}
+
+/* Phones and narrow windows. */
+
+@media (max-width: 860px) {
+    .account .name,
+    .top .label {
+        display: none;
+    }
+}
+
+@media (max-width: 600px) {
+    :root {
+        --gap: 12px;
+    }
+
+    .top {
+        flex-wrap: wrap;
+        row-gap: 4px;
+        padding: 6px 8px;
+    }
+
+    .logo .label {
+        display: inline;
+    }
+
+    /* The sections a row of their own, across. */
+    .nav {
+        order: 3;
+        width: 100%;
+        justify-content: space-around;
+    }
+
+    .nav a {
+        padding: 8px 14px;
+    }
+
+    #page {
+        padding: var(--gap) 8px;
+    }
+
+    h1 {
+        font-size: 1.5em;
+    }
+
+    .card,
+    .post,
+    .post-form {
+        padding: 10px;
+    }
+
+    .page-head {
+        flex-wrap: wrap;
+    }
+
+    .row {
+        flex-wrap: wrap;
+    }
+
+    .tag-edit label {
+        grid-template-columns: 1fr;
+    }
+
+    .md-editor {
+        max-height: 50vh;
+    }
+
+    /* Big enough to touch. */
+    button,
+    .button {
+        min-height: 36px;
+    }
 }

@@ -21,17 +21,19 @@
 </head>
 <body>
 <header class="top">
-    <a class="logo" href="/"><img src="/0/icon.svg" alt="" width="28" height="28"> WarRaft</a>
+    <a class="logo" href="/"><img src="/0/icon.svg" alt="" width="28" height="28"><span class="label">WarRaft</span></a>
+    <!-- Icons from icons.mjs (main.mjs); on a phone the icons only, their
+         names as tooltips. -->
     <nav class="nav">
-        <a href="/">Игры</a>
-        <a href="/maps">Карты</a>
-        <a href="/models">Модели</a>
-        <a href="/textures">Текстуры</a>
-        <a href="/tags">Теги</a>
+        <a href="/" data-icon="games" data-tip="Игры"><span class="label">Игры</span></a>
+        <a href="/maps" data-icon="map" data-tip="Карты"><span class="label">Карты</span></a>
+        <a href="/models" data-icon="model" data-tip="Модели"><span class="label">Модели</span></a>
+        <a href="/textures" data-icon="image" data-tip="Текстуры"><span class="label">Текстуры</span></a>
+        <a href="/tags" data-icon="tag" data-tip="Теги"><span class="label">Теги</span></a>
     </nav>
     <div class="top-right">
-        <a href="/settings" title="Тема и цвета">Тема</a>
-        <day-night></day-night>
+        <theme-switch></theme-switch>
+        <a class="icon-button" href="/settings" data-icon="palette" data-tip="Цвета темы" aria-label="Цвета темы"></a>
         <span class="account"></span>
     </div>
 </header>

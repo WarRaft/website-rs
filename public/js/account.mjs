@@ -1,4 +1,5 @@
-import {me} from './dom.mjs'
+import {h, me} from './dom.mjs'
+import {icon} from './icons.mjs'
 
 /**
  * The top's account: "Войти через Discord" (the server's sign-in), or
@@ -8,16 +9,19 @@ import {me} from './dom.mjs'
 export async function account(box) {
     const user = await me()
     if (!user) {
-        box.innerHTML = '<a class="button">Войти через Discord</a>'
-        box.querySelector('a').href = `/api/auth/login?back=${encodeURIComponent(location.pathname + location.search)}`
+        box.replaceChildren(h('a.button', {href: `/api/auth/login?back=${encodeURIComponent(location.pathname + location.search)}`, 'data-tip': 'Войти через Discord'},
+            icon('login'), h('span.label', {}, 'Войти через Discord')))
         return
     }
-    box.innerHTML = '<img class="avatar" alt="" width="28" height="28"><span class="name"></span><a href="/files">Мои файлы</a><a href="/admin" hidden>Управление</a><button type="button">Выйти</button>'
-    box.querySelector('a[href="/admin"]').hidden = !user.rights?.length
-    box.querySelector('img').src = user.avatar
-    box.querySelector('.name').textContent = user.name
-    box.querySelector('button').addEventListener('click', async () => {
-        await fetch('/api/auth/logout', {method: 'POST'})
-        location.reload()
-    })
+    // (No admin's icon without rights: what's not there left out.)
+    box.replaceChildren(...[
+        h('img.avatar', {src: user.avatar, alt: '', width: 28, height: 28, 'data-tip': user.name}),
+        h('span.name', {}, user.name),
+        h('a.icon-button', {href: '/files', 'data-tip': 'Мои файлы', 'aria-label': 'Мои файлы'}, icon('folder')),
+        user.rights?.length ? h('a.icon-button', {href: '/admin', 'data-tip': 'Управление', 'aria-label': 'Управление'}, icon('shield')) : null,
+        h('button.icon-button', {type: 'button', 'data-tip': 'Выйти', 'aria-label': 'Выйти', onclick: async () => {
+            await fetch('/api/auth/logout', {method: 'POST'})
+            location.reload()
+        }}, icon('logout')),
+    ].filter(Boolean))
 }

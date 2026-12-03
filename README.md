@@ -21,7 +21,10 @@ and the rest, and the games hosted for wc3-launcher's lobby.
   (Discord's OAuth; the user is their Discord id).
 - **Minimal design**: the look is the user's (the theme: light, dark or
   the system's, each made of one background colour the user picks;
-  `public/css/main.css`, OKLCH), so the pages are plain structure.
+  `public/css/main.css`, OKLCH), so the pages are plain structure. The
+  theme's switch three buttons together (light, the system's, dark:
+  `theme-switch.mjs`); icons SVG (`icons.mjs`, the text's colour), their
+  names as tooltips; on a phone the top two rows, the sections icons.
 - **Everything is a post**: a map, a model, a texture, an article and a
   comment alike, one kind of thing (MongoDB, the database `warraft`).
 - **Posts form a graph**: any post may answer any number of others (a

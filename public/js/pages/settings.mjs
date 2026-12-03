@@ -6,9 +6,7 @@ export function settings(main) {
         <form class="theme-form block">
             <fieldset>
                 <legend>Тема</legend>
-                <label><input type="radio" name="theme-mode" value="light"> Светлая</label>
-                <label><input type="radio" name="theme-mode" value="dark"> Тёмная</label>
-                <label><input type="radio" name="theme-mode" value="auto"> Как в системе</label>
+                <theme-switch></theme-switch>
             </fieldset>
             <fieldset>
                 <legend>Фон</legend>
@@ -20,13 +18,9 @@ export function settings(main) {
         <p class="text-muted">Остальные цвета сайта выводятся из фона, так что текст читается при любом выборе.</p>`
     const form = main.querySelector('form')
     const show = () => {
-        for (const r of form.elements['theme-mode']) r.checked = r.value === Theme.mode
         form.elements['base-light'].value = Theme.base('light')
         form.elements['base-dark'].value = Theme.base('dark')
     }
-    form.addEventListener('change', e => {
-        if (e.target.name === 'theme-mode') Theme.mode = e.target.value
-    })
     form.addEventListener('input', e => {
         if (e.target.name === 'base-light') Theme.setBase('light', e.target.value)
         if (e.target.name === 'base-dark') Theme.setBase('dark', e.target.value)
@@ -35,7 +29,7 @@ export function settings(main) {
         e.preventDefault()
         Theme.reset()
     })
-    // Shown again on a change made elsewhere (the switch, the system's),
+    // Shown again on a change made elsewhere (the defaults),
     // till the page is left.
     const off = Theme.listen(() => form.isConnected ? show() : off())
     show()

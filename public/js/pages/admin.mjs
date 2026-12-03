@@ -1,5 +1,6 @@
 // /admin: what the signed-in user's rights allow — users' roles (the
 // right `roles`), tags' names, spellings and merging (`tags`).
+import {icon} from '../icons.mjs'
 import {h, api, me} from '../dom.mjs'
 import {meter} from './files.mjs'
 
@@ -62,7 +63,7 @@ async function tagRow(t) {
         h('label', {}, 'Названия', h('input', {name: 'names', value: names})),
         h('label', {}, 'Написания', h('input', {name: 'also', value: also})),
         h('label', {}, 'Объединить с', h('input', {name: 'into', placeholder: 'тег'})),
-        h('div.actions', {}, h('button', {type: 'submit'}, 'Сохранить'), status))
+        h('div.actions', {}, h('button', {type: 'submit'}, icon('save'), h('span.label', {}, 'Сохранить')), status))
     form.addEventListener('submit', async e => {
         e.preventDefault()
         const f = form.elements
@@ -91,7 +92,7 @@ async function limits(main) {
         field('total', 'Всего на сервере, МБ'),
         field('file', 'Файл, МБ (до 100)'),
         field('image', 'Картинка, МБ (до 100)'),
-        h('div.actions', {}, h('button', {type: 'submit'}, 'Сохранить'), status))
+        h('div.actions', {}, h('button', {type: 'submit'}, icon('save'), h('span.label', {}, 'Сохранить')), status))
     form.addEventListener('submit', async e => {
         e.preventDefault()
         const f = form.elements

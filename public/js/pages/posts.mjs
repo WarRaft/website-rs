@@ -1,5 +1,6 @@
 // Posts: lists by tags, a post with what it answers and its answers, a
 // new post, every tag.
+import {icon} from '../icons.mjs'
 import {h, api, me} from '../dom.mjs'
 import {size} from './files.mjs'
 import {render, editor} from '../md-dom.mjs'
@@ -20,7 +21,7 @@ function filesOf(p) {
     const other = p.files.filter(f => !f.image)
     return h('div.files', {},
         images.length ? h('div.images', {}, ...images.map(f => h('a', {href: f.url, target: '_blank'}, h('img', {src: f.url, alt: f.name, loading: 'lazy'})))) : null,
-        ...other.map(f => h('div.download', {}, h('a', {href: f.url}, f.name), h('span.text-muted', {}, ` ${size(f.size)}`, f.version ? ` · версия ${f.version}` : ''))))
+        ...other.map(f => h('div.download', {}, h('a', {href: f.url}, icon('download'), ' ', f.name), h('span.text-muted', {}, ` ${size(f.size)}`, f.version ? ` · версия ${f.version}` : ''))))
 }
 
 /** A post in a list: its title or the start of its text, who, when, tags. */
@@ -39,7 +40,7 @@ export function card(p) {
 /** Posts with all `tags` (none: all), newest first, more on asking. */
 export async function postList(box, tags) {
     const list = h('div.cards')
-    const more = h('button', {type: 'button'}, 'Ещё')
+    const more = h('button', {type: 'button'}, icon('more'), h('span.label', {}, 'Ещё'))
     box.append(list)
     let last = null
     const load = async () => {
@@ -75,7 +76,7 @@ export async function tagged(main, title, ids, about, narrow = ['asset', 'articl
     document.title = `${title} · WarRaft`
     main.append(h('div.page-head', {},
         h('h1', {}, title),
-        h('a.button', {href: `/new?tags=${tags.map(t => encodeURIComponent(t.name)).join(',')}`}, 'Новый пост')))
+        h('a.button', {href: `/new?tags=${tags.map(t => encodeURIComponent(t.name)).join(',')}`}, icon('plus'), h('span.label', {}, 'Новый пост'))))
     if (about) main.append(h('p.text-muted', {}, about))
     const more = await tagsOf(narrow.filter(n => !tags.some(t => t.id === n)))
     if (tags.length && more.length) main.append(h('div.tags.narrow', {}, ...more.map(t => tagLink([...tags, t]))))
@@ -108,12 +109,12 @@ export async function post(main, id) {
         filesOf(p),
         p.tags.length ? h('div.tags', {}, ...p.tags.map(t => tagLink([t]))) : null,
         h('div.actions', {},
-            user ? h('a.button', {href: `/new?answers=${p.id}`}, 'Ответить') : null,
+            user ? h('a.button', {href: `/new?answers=${p.id}`}, icon('reply'), h('span.label', {}, 'Ответить')) : null,
             user?.id === p.author.id || user?.rights?.includes('delete_posts') ? h('button', {type: 'button', onclick: async () => {
                 if (!confirm('Удалить пост?')) return
                 await api(`posts/${p.id}`, {method: 'DELETE'})
                 history.back()
-            }}, 'Удалить') : null)))
+            }}, icon('trash'), h('span.label', {}, 'Удалить')) : null)))
     main.append(h('section', {}, h('h3', {}, v.answered.length ? `Ответы (${v.answered.length})` : 'Ответов пока нет'), h('div.cards', {}, ...v.answered.map(card))))
 }
 
@@ -184,7 +185,7 @@ export async function newPost(main) {
         h('label', {}, 'Ответ на (id постов через запятую)', h('input', {name: 'answers', value: q.get('answers') ?? ''})),
         h('label', {}, 'Картинки (или вставьте из буфера в текст)', picker),
         attached,
-        h('button', {type: 'submit'}, 'Опубликовать'),
+        h('button', {type: 'submit'}, icon('send'), h('span.label', {}, 'Опубликовать')),
         status)
     form.addEventListener('submit', async e => {
         e.preventDefault()

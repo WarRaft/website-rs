@@ -1,5 +1,6 @@
 // /files: the user's files (what they use of their limit), the tokens
 // VS Code signs in by; /link: VS Code asking for a token.
+import {icon} from '../icons.mjs'
 import {h, api, me} from '../dom.mjs'
 
 const MB = 1024 * 1024
@@ -40,7 +41,7 @@ export function fileRow(f, user, onGone) {
         await api(`files/${f.id}`, {method: 'DELETE'})
         row.remove()
         onGone?.()
-    }}, 'Удалить'))
+    }}, icon('trash'), h('span.label', {}, 'Удалить')))
     return row
 }
 
@@ -80,7 +81,7 @@ async function tokens(main) {
             h('button', {type: 'button', onclick: async () => {
                 await api(`tokens/${t.id}`, {method: 'DELETE'})
                 row.remove()
-            }}, 'Отключить'))
+            }}, icon('unlink'), h('span.label', {}, 'Отключить')))
         box.append(row)
     }
 }
@@ -101,7 +102,7 @@ export async function link(main) {
     }
     const user = await me()
     if (!user) {
-        main.append(h('p', {}, h('a.button', {href: `/api/auth/login?back=${encodeURIComponent(location.pathname + location.search)}`}, 'Войти через Discord')))
+        main.append(h('p', {}, h('a.button', {href: `/api/auth/login?back=${encodeURIComponent(location.pathname + location.search)}`}, icon('login'), h('span.label', {}, 'Войти через Discord'))))
         return
     }
     const status = h('p.text-muted')
@@ -115,6 +116,6 @@ export async function link(main) {
             } catch (e) {
                 status.textContent = e.message
             }
-        }}, 'Разрешить')),
+        }}, icon('save'), h('span.label', {}, 'Разрешить'))),
         status)
 }

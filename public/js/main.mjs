@@ -1,7 +1,8 @@
 // The site's pages in the browser (an SPA): a path a page, links followed
 // without reloading, the back button as usual. The server gives this
 // same index.html for every path that isn't a file or /api/.
-import './day-night.mjs'
+import './theme-switch.mjs'
+import {icon} from './icons.mjs'
 import {account} from './account.mjs'
 import {games} from './pages/games.mjs'
 import {settings} from './pages/settings.mjs'
@@ -60,5 +61,7 @@ addEventListener('click', e => {
     show()
 })
 addEventListener('popstate', show)
+// The top's icons (named in its HTML).
+for (const el of document.querySelectorAll('[data-icon]')) el.prepend(icon(el.dataset.icon))
 show()
 account(document.querySelector('.account'))
