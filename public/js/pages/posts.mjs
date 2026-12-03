@@ -1,6 +1,7 @@
 // Posts: lists by tags, a post with what it answers and its answers, a
 // new post, every tag.
 import {icon} from '../icons.mjs'
+import {confirmUnder} from '../confirm.mjs'
 import {h, api, me} from '../dom.mjs'
 import {size} from './files.mjs'
 import {t as tr, locale} from '../i18n.mjs'
@@ -142,13 +143,22 @@ const NEST = 8
 /** A post's actions: reply (a form under it), delete (its author's, or by the right). */
 function actions(p, user, {onReply, onDeleted}) {
     const button = (name, tip, onclick) => h('button.icon-button.small', {type: 'button', 'aria-label': tip, 'data-tip': tip, onclick}, icon(name))
+    const del = button('trash', tr('Удалить'), () => {
+        // What goes: its title, else its text's start.
+        const words = (p.title ?? p.text.replace(/<[^>]*>[^<]*<\/[^>]*>/g, '').replace(/\s+/g, ' ').trim())
+        const what = words.length > 120 ? `${words.slice(0, 120)}…` : words
+        confirmUnder(del.closest('.reply-body, article.post'), {
+            question: tr('Удалить пост?'),
+            details: [what && `«${what}»`, tr('Ответы на него останутся.')].filter(Boolean),
+            action: async () => {
+                await api(`posts/${p.id}`, {method: 'DELETE'})
+                onDeleted()
+            },
+        })
+    })
     return h('div.actions', {},
         user ? button('reply', tr('Ответить'), onReply) : null,
-        user?.id === p.author.id || user?.rights?.includes('delete_posts') ? button('trash', tr('Удалить'), async () => {
-            if (!confirm(tr('Удалить пост?'))) return
-            await api(`posts/${p.id}`, {method: 'DELETE'})
-            onDeleted()
-        }) : null)
+        user?.id === p.author.id || user?.rights?.includes('delete_posts') ? del : null)
 }
 
 /** The author's line, its actions (icons) at its right. */

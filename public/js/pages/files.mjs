@@ -1,6 +1,7 @@
 // /files: the user's files (what they use of their limit), the tokens
 // VS Code signs in by; /link: VS Code asking for a token.
 import {icon} from '../icons.mjs'
+import {confirmUnder} from '../confirm.mjs'
 import {h, api, me} from '../dom.mjs'
 import {t, locale} from '../i18n.mjs'
 
@@ -38,12 +39,16 @@ export function fileRow(f, user, onGone) {
         })
         row.append(h('label', {title: t('Не учитывать в лимите владельца')}, box, ' ', t('вне лимита')))
     }
-    row.append(h('button', {type: 'button', onclick: async () => {
-        if (!confirm(t('Удалить {name}?', {name: f.name}))) return
-        await api(`files/${f.id}`, {method: 'DELETE'})
-        row.remove()
-        onGone?.()
-    }}, icon('trash'), h('span.label', {}, t('Удалить'))))
+    row.append(h('button', {type: 'button', onclick: () => confirmUnder(row, {
+        question: t('Удалить {name}?', {name: f.name}),
+        details: [[size(f.size), f.version && t('версия {v}', {v: f.version}), f.created && when(f.created)].filter(Boolean).join(' · '),
+            t('Ссылки на него перестанут работать, посты его больше не покажут.')],
+        action: async () => {
+            await api(`files/${f.id}`, {method: 'DELETE'})
+            row.remove()
+            onGone?.()
+        },
+    })}, icon('trash'), h('span.label', {}, t('Удалить'))))
     return row
 }
 

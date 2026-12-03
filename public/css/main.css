@@ -1066,3 +1066,84 @@ lang-switch button {
 .reply-body > :last-child > :last-child {
     margin-bottom: 0;
 }
+
+/* Asking before deleting (confirm.mjs): slides out under what's to go,
+   in the "danger" colours, unlike any block whatever the page's colours:
+   its hue fixed (red), its lightness the theme's. */
+:root {
+    --danger: oklch(from var(--background) clamp(0.5, calc(1.15 - l), 0.72) 0.19 25);
+}
+
+.confirm {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition: grid-template-rows 0.2s ease, opacity 0.2s ease, margin 0.2s ease;
+}
+
+.confirm.shown {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    margin: 6px 0 8px;
+}
+
+.confirm-inner {
+    overflow: hidden;
+    display: grid;
+    gap: 6px;
+    padding: 0 14px;
+    border-left: 4px solid var(--danger);
+    border-radius: var(--radius);
+    background:
+        repeating-linear-gradient(-45deg, transparent 0 10px, color-mix(in oklch, var(--danger) 7%, transparent) 10px 20px),
+        color-mix(in oklch, var(--danger) 16%, var(--blockBackground));
+    box-shadow: 0 0 0 1px color-mix(in oklch, var(--danger) 55%, transparent);
+}
+
+.confirm.shown .confirm-inner {
+    padding: 10px 14px;
+}
+
+.confirm-question {
+    margin: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.confirm-details,
+.confirm-error {
+    margin: 0;
+    font-size: 0.9em;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+}
+
+.confirm-error {
+    color: var(--danger);
+}
+
+.confirm-buttons {
+    display: flex;
+    gap: 8px;
+}
+
+button.danger {
+    border-color: var(--danger);
+    background-color: var(--danger);
+    color: oklch(0.99 0 0);
+}
+
+button.danger:hover {
+    background-color: oklch(from var(--danger) calc(l - 0.06) c h);
+}
+
+/* What's asked about: outlined in the same colour meanwhile. */
+.confirming {
+    box-shadow: 0 0 0 1px var(--danger);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .confirm {
+        transition: none;
+    }
+}
