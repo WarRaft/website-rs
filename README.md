@@ -31,6 +31,15 @@ and the rest, and the games hosted for wc3-launcher's lobby.
   the site is found by them (a tag a query: models, a race, a map's
   author ...).
 
+## The Discord bot
+
+The same binary runs @Raft, the community's bot (by
+[discord-rs](https://github.com/WarRaft/discord-rs), `src/bot.rs`): its
+old commands (BLP, PNG, icons ...) answered with where they went, the
+WarRaft extension for VS Code. Only with `DISCORD_BOT_TOKEN` set (the
+server's service): run here without it, or the bot would answer twice.
+Its session is kept in Mongo (`discord_state`), so a restart resumes it.
+
 ## Working on it
 
 - `./run.sh`: built and run here, at http://127.0.0.1:3000 (stop with

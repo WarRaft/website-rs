@@ -1,3 +1,4 @@
+mod bot;
 mod public;
 
 use bytes::Bytes;
@@ -53,6 +54,17 @@ fn api_response(path: &str) -> Result<Response<Full<Bytes>>, hyper::http::Error>
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Only this machine: on the server nginx in front is what's reached
     // from outside.
+    // One TLS provider for reqwest, the gateway's WebSocket and Mongo.
+    rustls::crypto::aws_lc_rs::default_provider().install_default().expect("the TLS provider");
+
+    // Mongo (MONGO_URL, MONGO_DATABASE: the service's); the bot beside the site.
+    if let (Ok(url), Ok(name)) = (std::env::var("MONGO_URL"), std::env::var("MONGO_DATABASE")) {
+        let db = mongodb::Client::with_uri_str(&url).await?.database(&name);
+        tokio::spawn(bot::run(db));
+    } else {
+        println!("[mongo] off (no MONGO_URL, MONGO_DATABASE): the bot too");
+    }
+
     let addr: SocketAddr = ([127, 0, 0, 1], 3000).into();
     let listener = TcpListener::bind(addr).await?;
     println!("http://{addr}");

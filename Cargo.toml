@@ -4,8 +4,12 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+discord = { package = "discord-rs", path = "../discord-rs" }
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs"] }
 tokio = { version = "1.44.2", features = ["full"] }
 hyper = "1.6.0"
 hyper-util = { version = "0.1.11", features = ["tokio", "server", "http1"] }
 http-body-util = "0.1.5"
 bytes = "1.12.2"
+mongodb = "3.5"
+async-trait = "0.1.92"
