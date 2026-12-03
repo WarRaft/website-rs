@@ -45,6 +45,7 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
     let proposals = crate::proposals::of_answers(&post_ids).await;
     let proposed: Vec<&Document> = proposals.values().flatten().collect();
     let post_authors = crate::proposals::post_authors(proposed.iter().filter_map(|d| d.get_object_id("post").ok()).collect()).await;
+    let proposal_users = crate::proposals::users_of(&proposed.iter().map(|d| (*d).clone()).collect::<Vec<_>>()).await;
     let mut tag_ids: Vec<String> = list.iter().flat_map(|p| p.get_array("tags").into_iter().flatten().filter_map(Bson::as_str).map(String::from)).collect();
     tag_ids.extend(proposed.iter().filter(|d| d.get_str("what") == Ok("tags")).filter_map(|d| d.get_str("value").ok().map(String::from)));
     tag_ids.sort();
@@ -103,7 +104,7 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
                     "credit": p.get_str("credit").ok(),
                     "latest": latest,
                     "answers": p.get_array("answers").map(|a| a.iter().filter_map(|b| b.as_object_id().map(|o| o.to_hex())).collect::<Vec<_>>()).unwrap_or_default(),
-                    "proposals": p.get_object_id("_id").ok().and_then(|id| proposals.get(&id)).map(|l| l.iter().map(|d| crate::proposals::json(d, &tag_names, &post_authors)).collect::<Vec<_>>()).unwrap_or_default(),
+                    "proposals": p.get_object_id("_id").ok().and_then(|id| proposals.get(&id)).map(|l| l.iter().map(|d| crate::proposals::json(d, &tag_names, &post_authors, &proposal_users)).collect::<Vec<_>>()).unwrap_or_default(),
                 })
             })
             .collect(),
@@ -314,17 +315,13 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
         return Err(Reply::error(400, "the text: up to 100000 characters"));
     }
     let m = crate::meta::parse(&text).map_err(|e| Reply::error(400, &e))?;
-    // What it proposes to the post it answers (made once, with it).
-    let wanted = match was {
-        None => crate::proposals::wanted(&m, lang).await?,
-        Some(w) => {
-            let before = crate::meta::parse(w.get_str("text").unwrap_or("")).unwrap_or_default();
-            if (&before.tags_add, &before.tags_rm, &before.author_add, &before.author_rm) != (&m.tags_add, &m.tags_rm, &m.author_add, &m.author_rm) {
-                return Err(Reply::error(400, "what an answer proposes stays as it was (a new proposal: a new answer)"));
-            }
-            Vec::new()
-        }
+    // What it proposes to the post it answers: taken out of the text and
+    // kept apart (proposals.rs); in an edit, a line in their place.
+    let (wanted, text) = match was {
+        None => (crate::proposals::wanted(&m, lang).await?, crate::proposals::taken_out(&text)),
+        Some(_) => (Vec::new(), crate::proposals::moved_out(&text, lang)),
     };
+    let m = crate::meta::parse(&text).map_err(|e| Reply::error(400, &e))?;
     // Files: the new ones checked (there, the poster's); those it had pass.
     let had = was.and_then(|w| w.get_str("text").ok()).map(named_files).unwrap_or_default();
     let mut files: Vec<String> = m.files.clone();
@@ -344,7 +341,8 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
     }
     let title = m.title.filter(|t| !t.is_empty());
     // No text: a post of files (a map published) with a title.
-    let empty = m.body.trim().is_empty() && (files.is_empty() && pictures.is_empty() || title.is_none());
+    // An answer of proposals alone: those are its content.
+    let empty = m.body.trim().is_empty() && (files.is_empty() && pictures.is_empty() || title.is_none()) && wanted.is_empty();
     if empty || title.as_ref().is_some_and(|t| t.chars().count() > TITLE_MAX) {
         return Err(Reply::error(400, "a text (none only for files with a <title>), the title up to 200 characters"));
     }

@@ -187,9 +187,10 @@ function keepInPlace(el, top) {
 const credits = p => [tr('Автор: '), h('a.credit', {href: `/authors/${encodeURIComponent(p.credit)}`}, p.credit)]
 
 /**
- * What an answer proposes to the post it answers (`<tags add>` …): each
- * with its state; whoever decides it (the post's author, the right to)
- * accepts or rejects it there.
+ * What an answer proposes to the post it answers (`<tags add>` …, kept
+ * apart from its text), above it: each with its votes; anyone signed in
+ * votes, the vote of who decides it (the post's author, the right to)
+ * applies or rejects it; a decided one says who decided it.
  */
 function proposalsOf(p, user, onDecided) {
     if (!p.proposals?.length) return null
@@ -198,7 +199,8 @@ function proposalsOf(p, user, onDecided) {
         : [pr.op === 'add' ? tr('автор: ') : tr('убрать автора: '), h('b', {}, pr.name)]
     const row = pr => {
         const decides = user && (user.id === pr.post_author || user.rights?.includes(pr.what === 'tags' ? 'tags' : 'authors'))
-        const decide = accept => async () => {
+        const mine = user && (pr.for.includes(user.id) ? true : pr.against.includes(user.id) ? false : null)
+        const vote = accept => async () => {
             try {
                 await api(`proposals/${pr.id}`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({accept})})
                 onDecided()
@@ -206,12 +208,16 @@ function proposalsOf(p, user, onDecided) {
                 el.append(h('span.text-muted', {}, ` ${e.message}`))
             }
         }
-        const button = (name, tip, accept) => h('button.icon-button.small', {type: 'button', 'aria-label': tip, 'data-tip': tip, onclick: decide(accept)}, icon(name))
+        const button = (name, n, accept) => {
+            const tip = decides ? (accept ? tr('Применить') : tr('Отвергнуть')) : (accept ? tr('Голос за') : tr('Голос против'))
+            return h(`button.vote${mine === accept ? '.mine' : ''}`, {type: 'button', 'aria-label': tip, 'data-tip': tip, disabled: !user, onclick: vote(accept)}, icon(name), h('span', {}, String(n)))
+        }
+        const when = pr.decided ? new Date(pr.decided).toLocaleString(locale(), {dateStyle: 'medium', timeStyle: 'short'}) : ''
         const el = h(`div.proposal.${pr.state}`, {},
-            h('span', {}, ...says(pr)),
+            h('span.what', {}, ...says(pr)),
             pr.state === 'open'
-                ? (decides ? h('span.actions', {}, button('check', tr('Принять'), true), button('close', tr('Отклонить'), false)) : h('span.text-muted', {}, tr('ждёт решения')))
-                : h('span.text-muted', {}, pr.state === 'accepted' ? tr('принято') : tr('отклонено')))
+                ? h('span.votes', {}, button('check', pr.for.length, true), button('close', pr.against.length, false))
+                : h('span.text-muted', {'data-tip': when}, tr(pr.state === 'accepted' ? 'применил {name}' : 'отверг {name}', {name: pr.decided_by?.name ?? '?'})))
         return el
     }
     return h('div.proposals', {}, h('div.text-muted', {}, tr('Предлагает изменить пост:')), ...p.proposals.map(row))
@@ -280,9 +286,9 @@ export async function post(main, id) {
         p.title ? h('div.post-head', {}, h('h1', {}, p.title), versionBadge(p)) : null,
         metaRow(h('div.meta.text-muted', {}, byline(p.author), ' · ', when(p.created), edited(p), p.credit ? h('span', {}, ' · ', ...credits(p)) : ''),
             actions(p, user, {onReply: () => replyUnder(head, p.id, 0), onEdit: () => editIn(head, p), onDeleted: () => history.back()})),
+        proposalsOf(p, user, () => again()),
         pictures(p),
         p.text ? render(p.text) : null,
-        proposalsOf(p, user, () => again()),
         filesOf(p),
         p.tags.length ? h('div.tags', {}, ...p.tags.map(t => tagLink([t]))) : null)
     if (user && hasDraft(p.id)) replyUnder(head, p.id, 0, false)
@@ -305,9 +311,9 @@ export async function post(main, id) {
                 h('a.text-muted', {href: `/post/${t.id}`, 'data-tip': tr('Ссылка на этот ответ')}, when(t.created)), edited(t)),
                 actions(t, user, {onReply: () => replyUnder(body, t.id, depth), onEdit: () => editIn(body, t), onDeleted: () => again()})),
             t.title ? h('div.post-head', {}, h('h4', {}, t.title), versionBadge(t)) : null,
+            proposalsOf(t, user, () => again(`p-${t.id}`)),
             pictures(t),
             t.text ? render(t.text) : null,
-            proposalsOf(t, user, () => again(`p-${t.id}`)),
             filesOf(t),
             t.tags.length ? h('div.tags', {}, ...t.tags.map(tag => tagLink([tag]))) : null)
         if (user && hasDraft(t.id)) replyUnder(body, t.id, depth, false)
@@ -474,7 +480,7 @@ function composer(o) {
             code(`<reply>${tr('id поста')}</reply>`), ', ', code('<files>…</files>'), tr(' (файлы, перетащенные в текст, добавляются сюда сами), '),
             code(`<author>${tr('Имя')}</author>`), tr(' (кто сделал; известные авторы подсказываются). Ctrl+B, I, U; # и @ подсказывают. '),
             tr('В ответе можно предложить правку поста, на который отвечаете: '), code('<tags add>…</tags>'), ', ', code('<tags rm>…</tags>'), ', ', code(`<author add>${tr('Имя')}</author>`), ', ', code(`<author rm>${tr('Имя')}</author>`),
-            tr(' — решает автор поста или модератор.')),
+            tr(' — за них голосуют, решает автор поста или модератор.')),
         text.element,
         suggest,
         h('label', {}, o.compact ? tr('Файлы (или перетащите в текст)') : tr('Файлы и картинки (или перетащите и вставьте прямо в текст)'), picker),

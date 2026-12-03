@@ -20,6 +20,7 @@ export async function admin(main) {
         await users(main)
         await rightsLog(main)
     }
+    if (rights.includes('tags') || rights.includes('authors')) await changesLog(main)
     if (rights.includes('tags')) await tags(main)
 }
 
@@ -78,6 +79,21 @@ async function rightsLog(main) {
             e.given.length ? h('span', {}, `+ ${names(e.given)}`) : '',
             e.given.length && e.taken.length ? '; ' : '',
             e.taken.length ? h('span', {}, `− ${names(e.taken)}`) : '')))
+}
+
+/** Proposals decided: what, to which post, who proposed, who decided. */
+async function changesLog(main) {
+    const box = h('section', {}, h('h2', {}, tr('Журнал правок')))
+    main.append(box)
+    const list = await api('proposals/log')
+    if (!list.length) return box.append(h('p.text-muted', {}, tr('Пока пусто.')))
+    for (const pr of list) box.append(h('div.row.block', {},
+        h('span.text-muted', {}, new Date(pr.decided).toLocaleString(locale(), {dateStyle: 'medium', timeStyle: 'short'})),
+        h('span.grow', {},
+            h('b', {}, pr.decided_by?.name ?? '?'), ' ', tr(pr.state === 'accepted' ? 'применил' : 'отверг'), ': ',
+            pr.what === 'tags' ? `${pr.op === 'add' ? '+' : '−'} #${pr.name}` : `${pr.op === 'add' ? tr('автор: ') : tr('убрать автора: ')}${pr.name}`,
+            ' → ', h('a', {href: `/post/${pr.post}`}, tr('пост')),
+            h('span.text-muted', {}, ` (${tr('предложил {name}', {name: pr.by?.name ?? '?'})})`))))
 }
 
 async function tags(main) {

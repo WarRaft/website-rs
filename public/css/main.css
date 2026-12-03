@@ -1246,9 +1246,27 @@ a.credit {
     gap: 10px;
 }
 
-.proposal .actions {
+.proposal .what {
+    flex: 1;
+}
+
+.proposal .votes {
     display: inline-flex;
+    gap: 6px;
+}
+
+/* A vote: its icon and how many; the user's own marked. */
+.proposal .vote {
+    display: inline-flex;
+    align-items: center;
     gap: 4px;
+    padding: 2px 8px;
+    font-size: .9em;
+}
+
+.proposal .vote.mine {
+    border-color: var(--link);
+    color: var(--link);
 }
 
 .proposal.rejected > span:first-child {

@@ -84,6 +84,7 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::GET, p) if p.starts_with("authors/") => authors::one(req, &p["authors/".len()..]).await,
         (&Method::GET, "users") => roles::list(req).await,
         (&Method::GET, "rights/log") => roles::log(req).await,
+        (&Method::GET, "proposals/log") => proposals::log(req).await,
         (&Method::GET, "users/search") => roles::search(req).await,
         (&Method::GET, p) if p.starts_with("users/") => roles::one(req, &p["users/".len()..]).await,
         (&Method::GET, "notifications") => notify::list(req).await,

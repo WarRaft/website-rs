@@ -1,15 +1,23 @@
 //! Proposals: anyone signed in changes another's post by asking. An
-//! answer to a post proposes, to the post it answers, tags added
-//! (`<tags add>`), taken away (`<tags rm>`), its author (`<author add>`)
-//! or no author (`<author rm>`); its own `<tags>`, `<author>` stay its
-//! own. Each is decided by the post's author, or by the right of what it
-//! changes (`Tags`, `Authors`): accepted (the post's text changed by it,
-//! as if its author wrote it) or rejected. One made by someone who may
-//! decide it is accepted at once; one that changes nothing isn't made.
+//! answer proposes, to the post it answers directly (its `<reply>`s, not
+//! further up the thread), tags added (`<tags add>`), taken away (`<tags
+//! rm>`), its author (`<author add>`) or no author (`<author rm>`); its
+//! own `<tags>`, `<author>` stay its own. When the answer is published
+//! they're taken out of its text and kept here; one whose poster decides
+//! it is applied at once, one changing nothing isn't kept. Written in
+//! an answer's edit they're taken out too, a line in their place saying
+//! changes are proposed in an answer of their own (the reasons, proofs
+//! are edited in freely).
+//!
+//! Anyone signed in votes for or against an open one; the vote of who
+//! decides it (the post's author, the right of what it changes: `Tags`,
+//! `Authors`) decides it: accepted (the post's text changed by it, as if
+//! its author wrote it) or rejected, who and when kept (the log).
 //!
 //! `proposal`: `post` (the post changed), `from` (the answer), `by`,
 //! `what` (`tags`, `author`), `op` (`add`, `rm`), `value` (a tag's id, an
-//! author's name), `state` (`open`, `accepted`, `rejected`), `decided_by`.
+//! author's name), `state` (`open`, `accepted`, `rejected`), `votes`
+//! (`{user: true|false}`), `decided_by`, `decided`.
 
 use crate::http::{Reply, Req};
 use crate::meta::Meta;
@@ -149,6 +157,7 @@ async fn decide(id: ObjectId, user: &User, accept: bool) -> Result<(), Reply> {
     }
     let state = if accept { "accepted" } else { "rejected" };
     let _ = c.update_one(doc! { "_id": id, "state": "open" }, doc! { "$set": { "state": state, "decided_by": &user.id, "decided": mongodb::bson::DateTime::now() } }).await;
+    println!("[proposal] {} {state} {id}: {} {} {}", user.id, w.what, w.op, w.value);
     Ok(())
 }
 
@@ -157,15 +166,97 @@ struct Decision {
     accept: bool,
 }
 
-/// PUT /api/proposals/<id> (JSON `{accept}`): a proposal decided.
+/// PUT /api/proposals/<id> (JSON `{accept}`): a vote for or against an
+/// open proposal; who decides it, deciding it.
 pub async fn put(req: &Req, id: &str) -> Reply {
     let Some(user) = crate::roles::user(req).await else { return Reply::error(401, "sign in") };
     let Ok(id) = ObjectId::parse_str(id) else { return Reply::error(404, "no such proposal") };
     let Ok(d) = serde_json::from_slice::<Decision>(&req.body) else { return Reply::error(400, "{accept: true or false}") };
-    match decide(id, &user, d.accept).await {
-        Ok(()) => Reply::json(200, json!({ "state": if d.accept { "accepted" } else { "rejected" } }).to_string()),
-        Err(r) => r,
+    let (Some(c), Some(p)) = (proposals(), posts()) else { return Reply::error(503, "no database") };
+    let Ok(Some(pr)) = c.find_one(doc! { "_id": id }).await else { return Reply::error(404, "no such proposal") };
+    if pr.get_str("state") != Ok("open") {
+        return Reply::error(409, "decided already");
     }
+    let target = match pr.get_object_id("post") {
+        Ok(t) => p.find_one(doc! { "_id": t }).await.ok().flatten(),
+        Err(_) => None,
+    };
+    let Some(target) = target else { return Reply::error(404, "the post isn't there") };
+    if decides(&user, &target, pr.get_str("what").unwrap_or("")) {
+        return match decide(id, &user, d.accept).await {
+            Ok(()) => Reply::json(200, json!({ "state": if d.accept { "accepted" } else { "rejected" } }).to_string()),
+            Err(r) => r,
+        };
+    }
+    match c.update_one(doc! { "_id": id, "state": "open" }, doc! { "$set": { format!("votes.{}", user.id): d.accept } }).await {
+        Ok(_) => Reply::json(200, json!({ "state": "open" }).to_string()),
+        Err(_) => Reply::error(500, "the database"),
+    }
+}
+
+/// GET /api/proposals/log (who decides some: `Tags`, `Authors`): the
+/// decided ones, the newest first (200): what, to which post, who
+/// proposed, who decided.
+pub async fn log(req: &Req) -> Reply {
+    let Some(user) = crate::roles::user(req).await else { return Reply::error(401, "sign in") };
+    if !user.can(Right::Tags) && !user.can(Right::Authors) {
+        return Reply::error(403, "not allowed");
+    }
+    let Some(c) = proposals() else { return Reply::json(200, "[]".into()) };
+    let list: Vec<Document> = match c.find(doc! { "state": { "$ne": "open" } }).sort(doc! { "decided": -1 }).limit(200).await {
+        Ok(cur) => cur.try_collect().await.unwrap_or_default(),
+        Err(_) => return Reply::error(500, "the database"),
+    };
+    let mut tag_ids: Vec<String> = list.iter().filter(|d| d.get_str("what") == Ok("tags")).filter_map(|d| d.get_str("value").ok().map(String::from)).collect();
+    tag_ids.sort();
+    tag_ids.dedup();
+    let tag_names = crate::tags::names(&tag_ids, &crate::tags::lang(req)).await;
+    let users = users_of(&list).await;
+    let v: Vec<Value> = list.iter().map(|d| json(d, &tag_names, &HashMap::new(), &users)).collect();
+    Reply::json(200, Value::Array(v).to_string())
+}
+
+/// Who proposed and decided these (and voted), by id: as the pages show users.
+pub async fn users_of(list: &[Document]) -> HashMap<String, Value> {
+    let mut ids: Vec<String> = list.iter().flat_map(|d| [d.get_str("by").ok(), d.get_str("decided_by").ok()]).flatten().map(String::from).collect();
+    ids.sort();
+    ids.dedup();
+    let mut out = HashMap::new();
+    let Some(db) = crate::db() else { return out };
+    if let Ok(cur) = db.collection::<Document>("user").find(doc! { "_id": { "$in": &ids } }).await {
+        for u in cur.try_collect::<Vec<_>>().await.unwrap_or_default() {
+            if let Ok(id) = u.get_str("_id") {
+                out.insert(id.to_string(), crate::auth::user_json(id, &u));
+            }
+        }
+    }
+    out
+}
+
+/// `text` without the proposals in it (they're kept apart).
+pub fn taken_out(text: &str) -> String {
+    let mut out = text.to_string();
+    for e in crate::meta::spans(text).iter().rev().filter(|e| e.name.contains(' ')) {
+        out = crate::meta::without(&out, e);
+    }
+    out
+}
+
+/// `text` with the proposals in it (written in an edit) replaced by a
+/// line saying they're made in an answer of their own (in `lang`).
+pub fn moved_out(text: &str, lang: &str) -> String {
+    let spans: Vec<_> = crate::meta::spans(text).into_iter().filter(|e| e.name.contains(' ')).collect();
+    let Some(first) = spans.first().copied() else { return text.to_string() };
+    let line = match lang {
+        "ru" | "uk" | "be" => "-# Правки к посту предлагаются отдельным ответом.",
+        "zh" => "-# 对帖子的修改请在单独的回复中提出。",
+        _ => "-# Changes to a post are proposed in an answer of their own.",
+    };
+    let mut out = text.to_string();
+    for e in spans.iter().skip(1).rev() {
+        out = crate::meta::without(&out, e);
+    }
+    format!("{}{line}{}", &out[..first.start], &out[first.after..])
 }
 
 /// An answer gone: its open proposals with it (accepted ones stay done).
@@ -190,12 +281,21 @@ pub async fn of_answers(ids: &[ObjectId]) -> HashMap<ObjectId, Vec<Document>> {
 }
 
 /// A proposal as the pages show it: a tag by its name, the post's
-/// author (who decides it, with the rights).
-pub fn json(d: &Document, tag_names: &HashMap<String, String>, authors: &HashMap<ObjectId, String>) -> Value {
+/// author (who decides it, with the rights), the votes (whose), who
+/// proposed and decided it.
+pub fn json(d: &Document, tag_names: &HashMap<String, String>, authors: &HashMap<ObjectId, String>, users: &HashMap<String, Value>) -> Value {
     let what = d.get_str("what").unwrap_or("");
     let value = d.get_str("value").unwrap_or("");
     let post = d.get_object_id("post").ok();
+    let votes = d.get_document("votes").ok();
+    let voted = |yes: bool| votes.map(|v| v.iter().filter(|(_, b)| b.as_bool() == Some(yes)).map(|(k, _)| k.clone()).collect::<Vec<_>>()).unwrap_or_default();
+    let user = |k: &str| d.get_str(k).ok().map(|id| users.get(id).cloned().unwrap_or(json!({ "id": id, "name": "?" })));
     json!({
+        "for": voted(true),
+        "against": voted(false),
+        "by": user("by"),
+        "decided_by": user("decided_by"),
+        "decided": d.get_datetime("decided").ok().map(|t| t.timestamp_millis()),
         "id": d.get_object_id("_id").map(|o| o.to_hex()).unwrap_or_default(),
         "post": post.map(|o| o.to_hex()),
         "post_author": post.and_then(|p| authors.get(&p)),
@@ -212,6 +312,7 @@ pub async fn indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
     let c = db.collection::<Document>("proposal");
     c.create_index(mongodb::IndexModel::builder().keys(doc! { "from": 1 }).build()).await?;
     c.create_index(mongodb::IndexModel::builder().keys(doc! { "post": 1, "state": 1 }).build()).await?;
+    c.create_index(mongodb::IndexModel::builder().keys(doc! { "decided": -1 }).build()).await?;
     Ok(())
 }
 

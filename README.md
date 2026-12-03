@@ -123,14 +123,19 @@ the database by hand): no right by itself, but sure to give any rights
 to anyone at any time, its own too. Every right given or taken is
 logged (`rights_log`, shown at `/admin`).
 
-Proposals (`src/proposals.rs`): an answer proposes to the post it
-answers tags added `<tags add>`, taken away `<tags rm>`, its author
-`<author add>`, no author `<author rm>` (its own `<tags>`, `<author>`
-stay its own). The post's author decides each, or the right of what it
-changes (`tags`, `authors`): accepted, the post's text changes as if
-its author wrote it; rejected, it stays shown as rejected. One made by
-whoever may decide it is accepted at once; one changing nothing isn't
-made. `PUT /api/proposals/<id>` (`{accept}`).
+Proposals (`src/proposals.rs`): an answer proposes, to the post it
+answers directly (not further up the thread), tags added `<tags add>`,
+taken away `<tags rm>`, its author `<author add>`, no author `<author
+rm>` (its own `<tags>`, `<author>` stay its own). Published, they're
+taken out of its text and kept apart, shown above it; one its poster
+decides is applied at once, one changing nothing isn't kept. Written in
+an edit, a line says in their place that changes are proposed in an
+answer of their own (reasons and proofs are edited in freely). Anyone
+signed in votes for or against (`PUT /api/proposals/<id>`, `{accept}`);
+the vote of who decides (the post's author, the right `tags` or
+`authors`) applies it (the post's text changed as if its author wrote
+it) or rejects it, who and when shown on it and in the changes log
+(`GET /api/proposals/log`, at `/admin`).
 
 Signing in: `src/auth.rs` (Discord's OAuth2, `identify` only; the
 session a random key in an HttpOnly cookie, only its SHA-256 in

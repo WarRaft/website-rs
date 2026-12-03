@@ -168,7 +168,7 @@ fn insert_at(src: &str) -> usize {
 }
 
 /// `src` with the element `e` taken out (its line too, if nothing else is on it).
-fn without(src: &str, e: &Span) -> String {
+pub fn without(src: &str, e: &Span) -> String {
     let rest = &src[e.after..e.line_end];
     let end = if rest.trim().is_empty() { (e.line_end + 1).min(src.len()) } else { e.after };
     format!("{}{}", &src[..e.start], &src[end..])
