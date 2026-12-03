@@ -526,6 +526,10 @@ pub async fn delete(req: &Req, id: &str) -> Reply {
     if let Ok(sha) = f.get_str("sha256") {
         release(id, sha).await;
     }
+    // Cloudflare's copy of it gone too (an image's kept a year).
+    if let (Some(host), Some(url)) = (req.header("host"), json(&f)["url"].as_str()) {
+        tokio::spawn(purge(vec![format!("https://{host}{url}")]));
+    }
     if let Some(m) = &map {
         settle(&owner, m).await;
     }
@@ -654,6 +658,24 @@ pub async fn json_of(ids: &[Bson]) -> Vec<Value> {
         out.push(j);
     }
     out
+}
+
+/// Cloudflare's copies of these URLs dropped: `CLOUDFLARE_ZONE_ID`, and
+/// `CLOUDFLARE_TOKEN` a token that may purge that zone's cache (without
+/// them nothing: no Cloudflare in front).
+async fn purge(urls: Vec<String>) {
+    let (Ok(zone), Ok(token)) = (std::env::var("CLOUDFLARE_ZONE_ID"), std::env::var("CLOUDFLARE_TOKEN")) else { return };
+    let sent = reqwest::Client::new()
+        .post(format!("https://api.cloudflare.com/client/v4/zones/{zone}/purge_cache"))
+        .bearer_auth(token)
+        .json(&json!({ "files": &urls }))
+        .send()
+        .await;
+    match sent {
+        Ok(r) if r.status().is_success() => println!("[files] Cloudflare's copies dropped: {}", urls.join(" ")),
+        Ok(r) => eprintln!("[files] Cloudflare's copies not dropped ({}): {}", r.status(), r.text().await.unwrap_or_default().chars().take(300).collect::<String>()),
+        Err(e) => eprintln!("[files] Cloudflare's copies not dropped: {e}"),
+    }
 }
 
 /// At start, then every hour: what a reboot left half done finished

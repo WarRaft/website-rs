@@ -517,6 +517,11 @@ a.mention:hover {
     margin-top: 8px;
 }
 
+/* Folded (its own display would show it anyway). */
+.replies[hidden] {
+    display: none;
+}
+
 .replies:hover {
     border-left-color: var(--muted);
 }
@@ -525,7 +530,8 @@ a.mention:hover {
 .reply-fold {
     width: auto;
     min-width: 28px;
-    gap: 2px;
+    gap: 3px;
+    padding: 0 6px;
     font-size: 0.85em;
 }
 
@@ -1053,4 +1059,10 @@ lang-switch button {
     .top-right .icon-button {
         width: 30px;
     }
+}
+
+/* A reply ends with its text: no margin under its last paragraph. */
+.reply-body > :last-child,
+.reply-body > :last-child > :last-child {
+    margin-bottom: 0;
 }

@@ -135,6 +135,13 @@ the most used first (`GET /api/tags/search?q=`), users by name
 words are typed. A shown `#tag` is a link to its
 posts (`/t/<as written>`: any spelling finds the tag).
 
+## Cloudflare
+
+A file deleted is dropped from Cloudflare's cache too (images are kept
+there a year): with `CLOUDFLARE_ZONE_ID` and `CLOUDFLARE_TOKEN` (an API
+token with only Zone · Cache Purge · Purge for the site's zone) in the
+service's environment; without them nothing is asked.
+
 ## Map versions
 
 A map's versions are semver: a major (2.0.0 after 1.x) is a remade map,
