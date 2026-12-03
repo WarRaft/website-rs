@@ -18,9 +18,10 @@ export const userHref = u => `/u/${encodeURIComponent(u.username || u.id)}`
 /** Who wrote it: the avatar and the name, a link to their page. */
 export const byline = u => h('a.byline', {href: userHref(u)}, h('img.avatar', {src: u.avatar, alt: '', width: 20, height: 20}), ' ', u.name)
 
-/** The newest version among a post's files (a map's), or null. */
+/** The newest version among a post's files (a map's; a replaced one's
+ * newest), or null. */
 function version(p) {
-    const vs = (p.files ?? []).map(f => f.version).filter(Boolean)
+    const vs = (p.files ?? []).map(f => f.latest?.version ?? f.version).filter(Boolean)
     return vs.length ? vs.at(-1) : null
 }
 
