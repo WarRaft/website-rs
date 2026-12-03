@@ -137,14 +137,18 @@ const NEST = 8
 
 /** A post's actions: reply (a form under it), delete (its author's, or by the right). */
 function actions(p, user, {onReply, onDeleted}) {
+    const button = (name, tip, onclick) => h('button.icon-button.small', {type: 'button', 'aria-label': tip, 'data-tip': tip, onclick}, icon(name))
     return h('div.actions', {},
-        user ? h('button', {type: 'button', onclick: onReply}, icon('reply'), h('span.label', {}, tr('Ответить'))) : null,
-        user?.id === p.author.id || user?.rights?.includes('delete_posts') ? h('button', {type: 'button', onclick: async () => {
+        user ? button('reply', tr('Ответить'), onReply) : null,
+        user?.id === p.author.id || user?.rights?.includes('delete_posts') ? button('trash', tr('Удалить'), async () => {
             if (!confirm(tr('Удалить пост?'))) return
             await api(`posts/${p.id}`, {method: 'DELETE'})
             onDeleted()
-        }}, icon('trash'), h('span.label', {}, tr('Удалить'))) : null)
+        }) : null)
 }
+
+/** The author's line, its actions (icons) at its right. */
+const metaRow = (meta, acts) => h('div.meta-row', {}, meta, acts)
 
 /**
  * /post/<id>: the post, what it answers, and its thread: answers of
@@ -192,12 +196,12 @@ export async function post(main, id) {
     if (v.answers.length) main.append(h('section.answers-to', {}, h('h3.text-muted', {}, tr('Ответ на')), h('div.cards', {}, ...v.answers.map(card))))
     const head = h('article.post.block', {},
         p.title ? h('div.post-head', {}, h('h1', {}, p.title), version(p) && !p.title.endsWith(version(p)) ? h('span.version', {}, version(p)) : null) : null,
-        h('div.meta.text-muted', {}, byline(p.author), ' · ', when(p.created)),
+        metaRow(h('div.meta.text-muted', {}, byline(p.author), ' · ', when(p.created)),
+            actions(p, user, {onReply: () => replyUnder(head, p.id, 0), onDeleted: () => history.back()})),
         pictures(p),
         p.text ? render(p.text) : null,
         filesOf(p),
         p.tags.length ? h('div.tags', {}, ...p.tags.map(t => tagLink([t]))) : null)
-    head.append(actions(p, user, {onReply: () => replyUnder(head, p.id, 0), onDeleted: () => history.back()}))
     if (user && hasDraft(p.id)) replyUnder(head, p.id, 0, false)
     main.append(head)
 
@@ -213,29 +217,33 @@ export async function post(main, id) {
     const node = (t, depth) => {
         const kids = children.get(t.id) ?? []
         const body = h('div.reply-body', {},
-            h('div.meta.text-muted', {},
+            metaRow(h('div.meta.text-muted', {},
                 byline(t.author), ' · ',
                 h('a.text-muted', {href: `/post/${t.id}`, 'data-tip': tr('Ссылка на этот ответ')}, when(t.created))),
+                actions(t, user, {onReply: () => replyUnder(body, t.id, depth), onDeleted: () => again()})),
             t.title ? h('h4', {}, t.title) : null,
             pictures(t),
             t.text ? render(t.text) : null,
             filesOf(t),
             t.tags.length ? h('div.tags', {}, ...t.tags.map(tag => tagLink([tag]))) : null)
-        body.append(actions(t, user, {onReply: () => replyUnder(body, t.id, depth), onDeleted: () => again()}))
         if (user && hasDraft(t.id)) replyUnder(body, t.id, depth, false)
         const el = h('div.reply', {id: `p-${t.id}`}, body)
         if (kids.length && depth >= NEST) {
             el.append(h('a.reply-more', {href: `/post/${t.id}`}, tr('Продолжить ветку ({n}) →', {n: count(t.id)})))
         } else if (kids.length) {
             const replies = h('div.replies', {}, ...kids.map(k => node(k, depth + 1)))
-            // Folded by the button beside its actions.
-            const fold = h('button.reply-fold', {type: 'button', 'aria-expanded': 'true'}, tr('Свернуть'))
+            // Folded by the chevron beside its actions (folded: how many).
+            const hidden = h('span.reply-hidden', {hidden: true}, String(count(t.id)))
+            const fold = h('button.icon-button.small.reply-fold', {type: 'button', 'aria-expanded': 'true', 'aria-label': tr('Свернуть'), 'data-tip': tr('Свернуть')}, hidden, icon('more'))
             fold.addEventListener('click', () => {
                 const shut = replies.hidden = !replies.hidden
-                fold.textContent = shut ? tr('Развернуть ({n})', {n: count(t.id)}) : tr('Свернуть')
+                const tip = shut ? tr('Развернуть ({n})', {n: count(t.id)}) : tr('Свернуть')
+                hidden.hidden = !shut
+                fold.dataset.tip = tip
+                fold.setAttribute('aria-label', tip)
                 fold.setAttribute('aria-expanded', String(!shut))
             })
-            body.querySelector(':scope > .actions').append(fold)
+            body.querySelector('.meta-row > .actions').append(fold)
             el.append(replies)
         }
         return el

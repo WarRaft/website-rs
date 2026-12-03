@@ -448,10 +448,33 @@ a.mention:hover {
     gap: 4px 12px;
 }
 
+/* The author's line with the post's actions at its right, as icons. */
+.meta-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.meta-row > .meta {
+    flex: 1;
+    min-width: 0;
+}
+
 .actions {
     display: flex;
-    gap: 8px;
-    margin-top: var(--gap);
+    align-items: center;
+    gap: 2px;
+    margin-left: auto;
+}
+
+.icon-button.small {
+    width: 28px;
+    height: 28px;
+}
+
+.icon-button.small .icon {
+    width: 16px;
+    height: 16px;
 }
 
 .post-form {
@@ -481,15 +504,6 @@ a.mention:hover {
     overflow-wrap: anywhere;
 }
 
-.reply-body .actions {
-    margin-top: 6px;
-}
-
-.reply-body .actions button {
-    padding: 2px 8px;
-    font-size: 0.9em;
-}
-
 .reply-body h4 {
     margin: 4px 0;
 }
@@ -507,10 +521,16 @@ a.mention:hover {
     border-left-color: var(--muted);
 }
 
-.reply-body .actions .reply-fold {
-    margin-left: auto;
-    border-color: transparent;
-    color: var(--muted);
+/* Folded: the chevron turned, how many beside it. */
+.reply-fold {
+    width: auto;
+    min-width: 28px;
+    gap: 2px;
+    font-size: 0.85em;
+}
+
+.reply-fold[aria-expanded="false"] .icon {
+    transform: rotate(-90deg);
 }
 
 .reply-more {
