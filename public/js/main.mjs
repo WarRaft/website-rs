@@ -48,6 +48,8 @@ function show() {
         a.toggleAttribute('aria-current', a.getAttribute('href') === path)
     }
     main.replaceChildren()
+    // Kept long by folding (posts.mjs keepInPlace): a new page its own length.
+    main.style.minHeight = ''
     const prefix = Object.keys(prefixed).find(p => path.startsWith(p))
     if (prefix) prefixed[prefix](main, path.slice(prefix.length))
     else (routes[path] ?? notFound)(main)

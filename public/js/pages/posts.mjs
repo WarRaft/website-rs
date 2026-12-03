@@ -163,6 +163,18 @@ function actions(p, user, {onReply, onDeleted}) {
         user?.id === p.author.id || user?.rights?.includes('delete_posts') ? del : null)
 }
 
+/**
+ * `el` back where it was (`top`, its top on screen before a change):
+ * the page scrolled by what moved it; the page kept long enough for
+ * that (what's gone under it would otherwise pull it down).
+ */
+function keepInPlace(el, top) {
+    const page = document.getElementById('page')
+    const need = scrollY + el.getBoundingClientRect().top - top + innerHeight
+    if (document.documentElement.scrollHeight < need) page.style.minHeight = `${need - page.getBoundingClientRect().top - scrollY}px`
+    scrollBy({top: el.getBoundingClientRect().top - top, behavior: 'instant'})
+}
+
 /** The author's line, its actions (icons) at its right. */
 const metaRow = (meta, acts) => h('div.meta-row', {}, meta, acts)
 
@@ -248,16 +260,17 @@ export async function post(main, id) {
             el.append(h('a.reply-more', {href: `/post/${t.id}`}, tr('Продолжить ветку ({n}) →', {n: count(t.id)})))
         } else if (kids.length) {
             const replies = h('div.replies', {}, ...kids.map(k => node(k, depth + 1)))
-            // Folded by the chevron beside its actions (folded: how many).
-            const hidden = h('span.reply-hidden', {hidden: true}, String(count(t.id)))
-            const fold = h('button.icon-button.small.reply-fold', {type: 'button', 'aria-expanded': 'true', 'aria-label': tr('Свернуть'), 'data-tip': tr('Свернуть')}, hidden, icon('more'))
+            // Folded by the chevron beside its actions, how many beside it.
+            const fold = h('button.icon-button.small.reply-fold', {type: 'button', 'aria-expanded': 'true', 'aria-label': tr('Свернуть'), 'data-tip': tr('Свернуть')}, h('span.reply-count', {}, String(count(t.id))), icon('more'))
             fold.addEventListener('click', () => {
+                // The post folded or unfolded stays where it is on screen.
+                const before = body.getBoundingClientRect().top
                 const shut = replies.hidden = !replies.hidden
                 const tip = shut ? tr('Развернуть ({n})', {n: count(t.id)}) : tr('Свернуть')
-                hidden.hidden = !shut
                 fold.dataset.tip = tip
                 fold.setAttribute('aria-label', tip)
                 fold.setAttribute('aria-expanded', String(!shut))
+                keepInPlace(body, before)
             })
             body.querySelector('.meta-row > .actions').append(fold)
             el.append(replies)

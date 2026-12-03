@@ -485,8 +485,11 @@ a.mention:hover {
 
 /* A thread: answers of answers, each level a line to its left (a click
    on the fold hides a branch). */
+/* Folding keeps the post in place itself (keepInPlace): the browser's
+   own scroll anchoring off here, so the two don't fight. */
 .thread {
     margin-top: var(--gap);
+    overflow-anchor: none;
 }
 
 .thread > .reply {
@@ -527,7 +530,7 @@ a.mention:hover {
 }
 
 /* Folded: the chevron turned, how many beside it. */
-.reply-fold {
+.icon-button.small.reply-fold {
     width: auto;
     min-width: 28px;
     gap: 3px;
