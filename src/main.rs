@@ -93,6 +93,7 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::GET, "tokens") => auth::tokens(req).await,
         (&Method::POST, "tokens") if json => auth::token_new(req).await,
         (&Method::DELETE, p) if p.starts_with("tokens/") => auth::token_delete(req, &p["tokens/".len()..]).await,
+        (&Method::PUT, p) if p.starts_with("authors/") && json => authors::edit(req, &p["authors/".len()..]).await,
         (&Method::PUT, p) if p.starts_with("users/") && p.ends_with("/roles") && json => roles::set(req, &p["users/".len()..p.len() - "/roles".len()]).await,
         (&Method::GET, p) if p.starts_with("tags/") && p.ends_with("/edit") => tags::get_full(req, &p["tags/".len()..p.len() - "/edit".len()]).await,
         (&Method::GET, p) if p.starts_with("tags/") => tags::one(req, &p["tags/".len()..]).await,

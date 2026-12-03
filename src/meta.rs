@@ -15,8 +15,8 @@ pub struct Meta {
     pub files: Vec<String>,
     pub preview: Option<String>,
     pub minimap: Option<String>,
-    /// `<author>`s: each whole (authors.rs reads them).
-    pub authors: Vec<String>,
+    /// `<author>`: who made it, as written (one).
+    pub author: Option<String>,
     /// The text without them (whether there's any is what counts).
     pub body: String,
 }
@@ -76,11 +76,7 @@ pub fn parse(src: &str) -> Result<Meta, String> {
                 "minimap" => one(&mut m.minimap)?,
                 "tags" => list(&mut m.tags),
                 "reply" => list(&mut m.reply),
-                "author" => {
-                    if !value.is_empty() {
-                        m.authors.push(value.to_string())
-                    }
-                }
+                "author" => one(&mut m.author)?,
                 _ => list(&mut m.files),
             }
             let e = line_end(src, after);

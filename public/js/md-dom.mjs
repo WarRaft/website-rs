@@ -152,7 +152,7 @@ function pointAt(root, n) {
  * mark: the text typed after it → items, each `{label, insert, hint?,
  * image?, after?}` (`insert` written after the mark, `after` after it: a
  * space if not given); by `<name>`: inside that element, its word being
- * typed; `<author>`'s name: all its first line typed (a name has spaces).
+ * typed; `<author>`: all of it typed (a name has spaces).
  * Taking one replaces what was typed.
  * @param {{value?: string, placeholder?: string, onInput?: (text: string) => void, onPasteFiles?: (files: File[]) => void, // pasted or dropped
  *   complete?: Record<string, (q: string) => Promise<{label: string, insert: string, hint?: string, image?: string}[]>>}} o
@@ -278,7 +278,7 @@ export function editor(o = {}) {
         const inside = parse(value).parts.find(p => p.type === 'meta' && p.parts[0].mark[1] <= b && b <= p.parts.at(-1).mark[0])
         if (inside) {
             const typedIn = value.slice(inside.parts[0].mark[1], b)
-            // An author's name: their whole first line (up to 100).
+            // An author's name: all of it (up to 100).
             const w = inside.name === 'author' ? (typedIn.includes('\n') ? null : typedIn.slice(-100)) : /[^\s]{0,32}$/u.exec(typedIn)[0]
             if (w === null) return null
             const key = `<${inside.name}>`

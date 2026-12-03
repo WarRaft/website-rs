@@ -92,8 +92,8 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
                     "files": files,
                     "preview": preview,
                     "minimap": minimap,
-                    // Who made it (`<author>`): the record, the name as written.
-                    "authors": p.get_array("authors").map(|a| a.iter().filter_map(Bson::as_document).map(|c| json!({ "id": c.get_object_id("id").map(|o| o.to_hex()).unwrap_or_default(), "name": c.get_str("name").unwrap_or("?") })).collect::<Vec<_>>()).unwrap_or_default(),
+                    // Who made it (`<author>`), as written.
+                    "credit": p.get_str("credit").ok(),
                     "latest": latest,
                     "answers": p.get_array("answers").map(|a| a.iter().filter_map(|b| b.as_object_id().map(|o| o.to_hex())).collect::<Vec<_>>()).unwrap_or_default(),
                 })
@@ -108,9 +108,9 @@ async fn find(filter: Document, newest_first: bool) -> Result<Vec<Document>, mon
     c.find(filter).with_options(options).await?.try_collect().await
 }
 
-/// GET /api/posts?tags=a,b&author=<id>&by=<id>&before=<id>: the newest
-/// posts with all those tags (posted by that user; made by that author,
-/// `<author>`; 50 a page; `before` the last one seen).
+/// GET /api/posts?tags=a,b&author=<id>&credit=<name>&before=<id>: the
+/// newest posts with all those tags (posted by that user; made by that
+/// author, by any of their names; 50 a page; `before` the last one seen).
 pub async fn list(req: &Req) -> Reply {
     let mut filter = doc! {};
     let mut tags = Vec::new();
@@ -126,9 +126,9 @@ pub async fn list(req: &Req) -> Reply {
     if let Some(author) = req.query("author").filter(|a| !a.is_empty() && a.bytes().all(|b| b.is_ascii_digit())) {
         filter.insert("author", author);
     }
-    // An author's posts (`<author>`).
-    if let Some(by) = req.query("by").as_deref().and_then(oid) {
-        filter.insert("authors.id", by);
+    // An author's works (`<author>`: any of their names).
+    if let Some(name) = req.query("credit").filter(|n| !n.trim().is_empty()) {
+        filter.insert("credit_key", doc! { "$in": crate::authors::keys_of(&name).await });
     }
     if let Some(before) = req.query("before").as_deref().and_then(oid) {
         filter.insert("_id", doc! { "$lt": before });
@@ -227,17 +227,10 @@ pub async fn create(req: &Req) -> Reply {
     if empty || title.as_ref().is_some_and(|t| t.chars().count() > TITLE_MAX) {
         return Reply::error(400, "a text (none only for files with a <title>), the title up to 200 characters");
     }
-    if m.authors.len() > crate::authors::MAX {
-        return Reply::error(400, "up to 20 authors");
-    }
-    // Its authors: each a record (the same one in every post), the name as
-    // this post writes it.
-    let mut credits = Vec::new();
-    for text in &m.authors {
-        let a = crate::authors::parse(text);
-        if let Some((id, name)) = crate::authors::record(&a).await {
-            credits.push(doc! { "id": id, "name": name });
-        }
+    // Who made it, as written (one line; who that is: authors.rs's table).
+    let credit = m.author.map(|a| a.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|a| !a.is_empty());
+    if credit.as_ref().is_some_and(|a| a.chars().count() > 100) {
+        return Reply::error(400, "<author>: up to 100 characters");
     }
     if m.tags.len() > TAGS_MAX {
         return Reply::error(400, "up to 10 tags and 10 answered posts");
@@ -268,7 +261,11 @@ pub async fn create(req: &Req) -> Reply {
     }
     // The text kept whole (its elements in it); what they say beside it,
     // for finding and showing.
-    let mut post = doc! { "author": &user.id, "text": text, "tags": tags, "answers": &answers, "files": files, "authors": credits };
+    let mut post = doc! { "author": &user.id, "text": text, "tags": tags, "answers": &answers, "files": files };
+    if let Some(a) = credit {
+        post.insert("credit_key", crate::authors::key(&a));
+        post.insert("credit", a);
+    }
     if let Some(t) = title {
         post.insert("title", t);
     }

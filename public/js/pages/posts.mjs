@@ -73,7 +73,7 @@ export function card(p) {
         h('div.card-head', {}, h('a.card-title', {href: `/post/${p.id}`}, head), versionBadge(p)),
         h('div.meta.text-muted', {},
             byline(p.author), ' · ', when(p.created),
-            p.authors?.length ? h('span', {}, ' · ', ...credits(p)) : '',
+            p.credit ? h('span', {}, ' · ', ...credits(p)) : '',
             p.answers.length ? ` · ${tr('ответ на {n}', {n: p.answers.length})}` : '',
             p.files?.length ? ` · ${tr('файлов: {n}', {n: p.files.length})}` : ''),
         p.tags.length ? h('div.tags', {}, ...p.tags.map(t => tagLink([t]))) : null)
@@ -82,10 +82,10 @@ export function card(p) {
 /** Posts with all `tags` (none: all; by `author` if given), newest first, more on asking. */
 /**
  * Posts as cards, 50 at a time: `tags` all of them, `author` posted by
- * that user, `by` made by that author (`<author>`).
- * @param {{tags?: string[], author?: string, by?: string}} o
+ * that user, `credit` made by that author (`<author>`: any of their names).
+ * @param {{tags?: string[], author?: string, credit?: string}} o
  */
-export async function postList(box, {tags = [], author, by} = {}) {
+export async function postList(box, {tags = [], author, credit} = {}) {
     const list = h('div.cards')
     const more = h('button', {type: 'button'}, icon('more'), h('span.label', {}, tr('Ещё')))
     box.append(list)
@@ -94,7 +94,7 @@ export async function postList(box, {tags = [], author, by} = {}) {
         const q = new URLSearchParams()
         if (tags.length) q.set('tags', tags.join(','))
         if (author) q.set('author', author)
-        if (by) q.set('by', by)
+        if (credit) q.set('credit', credit)
         if (last) q.set('before', last)
         let items
         try {
@@ -182,11 +182,8 @@ function keepInPlace(el, top) {
     scrollBy({top: el.getBoundingClientRect().top - top, behavior: 'instant'})
 }
 
-/** Who made it (`<author>`): "Авторы: A, B", each to their page. */
-function credits(p) {
-    const links = p.authors.flatMap((a, i) => [i ? ', ' : '', h('a.credit', {href: `/authors/${a.id}`}, a.name ?? '?')])
-    return [p.authors.length > 1 ? tr('Авторы: ') : tr('Автор: '), ...links]
-}
+/** Who made it (`<author>`, as written): to the author's page. */
+const credits = p => [tr('Автор: '), h('a.credit', {href: `/authors/${encodeURIComponent(p.credit)}`}, p.credit)]
 
 /** The author's line, its actions (icons) at its right. */
 const metaRow = (meta, acts) => h('div.meta-row', {}, meta, acts)
@@ -237,7 +234,7 @@ export async function post(main, id) {
     if (v.answers.length) main.append(h('section.answers-to', {}, h('h3.text-muted', {}, tr('Ответ на')), h('div.cards', {}, ...v.answers.map(card))))
     const head = h('article.post.block', {},
         p.title ? h('div.post-head', {}, h('h1', {}, p.title), versionBadge(p)) : null,
-        metaRow(h('div.meta.text-muted', {}, byline(p.author), ' · ', when(p.created), p.authors?.length ? h('span', {}, ' · ', ...credits(p)) : ''),
+        metaRow(h('div.meta.text-muted', {}, byline(p.author), ' · ', when(p.created), p.credit ? h('span', {}, ' · ', ...credits(p)) : ''),
             actions(p, user, {onReply: () => replyUnder(head, p.id, 0), onDeleted: () => history.back()})),
         pictures(p),
         p.text ? render(p.text) : null,
@@ -393,12 +390,11 @@ function composer(o) {
         complete: {
             '#': tagItems,
             '<tags>': tagItems,
-            // Known authors: the name and their profiles written in, so the
-            // post credits the same one.
+            // Known authors (any of their names): the name written in.
             '<author>': async q => (await api(`authors?${new URLSearchParams(q.trim() ? {q: q.trim()} : {})}`)).slice(0, 10).map(a => ({
                 label: a.name,
-                hint: [a.user && tr('этот сайт'), a.hive && 'Hive', a.xgm && 'XGM', a.email && 'e-mail', tr('постов: {n}', {n: a.posts})].filter(Boolean).join(' · '),
-                insert: [a.name, a.user && `<@${a.user}>`, a.hive, a.xgm, a.email].filter(Boolean).join('\n'),
+                hint: [a.linked && [a.user && tr('этот сайт'), a.hive && 'Hive', a.xgm && 'XGM', a.email && 'e-mail'].filter(Boolean).join(', '), tr('постов: {n}', {n: a.posts})].filter(Boolean).join(' · '),
+                insert: a.name,
                 after: '',
             })),
             '@': async q => (await api(`users/search?q=${encodeURIComponent(q)}`)).filter(u => u.username).map(u => ({

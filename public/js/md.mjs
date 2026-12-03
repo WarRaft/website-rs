@@ -334,16 +334,15 @@ export const BLOCKS = new Set(['meta', 'heading', 'subtext', 'quote', 'list', 'i
 /**
  * A post's elements read: `{title, tags, reply, files, preview,
  * minimap, author}` (lists split at whitespace, those given more than
- * once together; an author each whole; a title, a preview, a minimap the
- * last given).
+ * once together; a title, a preview, a minimap, an author the last
+ * given).
  */
 export function meta(src) {
-    const out = {title: null, tags: [], reply: [], files: [], preview: null, minimap: null, author: []}
+    const out = {title: null, tags: [], reply: [], files: [], preview: null, minimap: null, author: null}
     for (const p of parse(src).parts) {
         if (p.type !== 'meta') continue
         const value = p.parts.find(x => x.text) ? src.slice(...p.parts.find(x => x.text).text).trim() : ''
-        if (p.name === 'author') value && out.author.push(value)
-        else if (Array.isArray(out[p.name])) out[p.name].push(...value.split(/\s+/).filter(Boolean))
+        if (Array.isArray(out[p.name])) out[p.name].push(...value.split(/\s+/).filter(Boolean))
         else out[p.name] = value
     }
     return out

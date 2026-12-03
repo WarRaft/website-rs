@@ -1,15 +1,18 @@
-// Authors (`<author>` in posts: who made a thing, not who posted it):
-// /authors finds them by any of their names, /authors/<id> is one, with
-// their profiles (Hive Workshop, XGM, this site, an e-mail to write to)
-// and what they made.
+// Authors: a post's `<author>` is who made it, as written. Who that is
+// lives in the authors' table: /authors finds them by any of their names,
+// /authors/<name> is one, with their profiles (Hive Workshop, XGM, this
+// site, an e-mail to write to) and works; whoever may (an admin, the
+// author themselves) links the names and profiles there.
 import {h, api} from '../dom.mjs'
 import {icon} from '../icons.mjs'
 import {postList} from './posts.mjs'
 import {t} from '../i18n.mjs'
 
+const href = name => `/authors/${encodeURIComponent(name)}`
+
 /** An author's profiles as links. */
 function profiles(a) {
-    const link = (href, label, ico = 'external') => h('a.button', {href, target: href.startsWith('/') ? null : '_blank', rel: 'noopener noreferrer'}, icon(ico), h('span.label', {}, label))
+    const link = (to, label, ico = 'external') => h('a.button', {href: to, target: to.startsWith('/') ? null : '_blank', rel: 'noopener noreferrer'}, icon(ico), h('span.label', {}, label))
     return [
         a.user ? link(`/u/${a.user}`, t('На этом сайте'), 'user') : null,
         a.hive ? link(a.hive, 'Hive Workshop') : null,
@@ -24,7 +27,7 @@ export async function authorsPage(main) {
     const q = h('input', {type: 'search', placeholder: t('Имя автора'), 'aria-label': t('Имя автора')})
     const list = h('div.cards')
     main.append(h('h1', {}, t('Авторы')),
-        h('p.text-muted', {}, t('Кто сделал то, что выложено (не обязательно тот, кто выложил). В посте: <author>, первая строка — имя, дальше по строке — профили: ссылка на Hive Workshop, XGM, @имя на этом сайте или e-mail.')),
+        h('p.text-muted', {}, t('Кто сделал то, что выложено (не обязательно тот, кто выложил): в посте <author>Имя</author>. Кто это и где его найти (Hive Workshop, XGM, этот сайт, e-mail), указывается на странице автора.')),
         q, list)
     let asked = 0
     const find = async () => {
@@ -38,7 +41,7 @@ export async function authorsPage(main) {
         }
         if (n !== asked) return
         list.replaceChildren(...(items.length ? items.map(a => h('article.card.block', {},
-            h('div.card-head', {}, h('a.card-title', {href: `/authors/${a.id}`}, a.name)),
+            h('div.card-head', {}, h('a.card-title', {href: href(a.name)}, a.name)),
             h('div.meta.text-muted', {},
                 t('постов: {n}', {n: a.posts}),
                 a.names.length > 1 ? ` · ${t('ещё: {names}', {names: a.names.filter(n => n !== a.name).join(', ')})}` : '',
@@ -52,11 +55,43 @@ export async function authorsPage(main) {
     await find()
 }
 
-/** /authors/<id>: one author and what they made. */
-export async function author(main, id) {
+/** Who may: the author's names and profiles, as links or as themselves. */
+function editor(a, onSaved) {
+    const field = (label, value, placeholder, area) => {
+        const input = area ? h('textarea', {rows: 3, placeholder}, value) : h('input', {type: 'text', value: value ?? '', placeholder})
+        return [h('label', {}, h('span', {}, label), input), input]
+    }
+    const [nameRow, name] = field(t('Имя'), a.name, '')
+    const [namesRow, names] = field(t('Другие имена (по одному в строке): как его пишут в постах'), a.names.filter(n => n !== a.name).join('\n'), '', true)
+    const [hiveRow, hive] = field('Hive Workshop', a.hive ?? '', 'https://www.hiveworkshop.com/members/264426/')
+    const [xgmRow, xgm] = field('XGM', a.xgm ?? '', 'https://xgm.guru/user/…')
+    const [emailRow, email] = field(t('E-mail для связи'), a.email ?? '', 'name@example.com')
+    const [userRow, user] = field(t('Пользователь сайта (только администратор)'), a.user ? `<@${a.user}>` : '', '@name')
+    const status = h('p.text-muted')
+    const form = h('form.author-edit.block', {},
+        h('h3', {}, t('Кто это')), nameRow, namesRow, hiveRow, xgmRow, emailRow, userRow,
+        h('button', {type: 'submit'}, icon('save'), h('span.label', {}, t('Сохранить'))), status)
+    form.addEventListener('submit', async e => {
+        e.preventDefault()
+        status.textContent = ''
+        try {
+            await api(`authors/${encodeURIComponent(a.name)}`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({
+                name: name.value, names: names.value.split('\n'), hive: hive.value, xgm: xgm.value, email: email.value, user: user.value,
+            })})
+            onSaved(name.value.trim())
+        } catch (err) {
+            status.textContent = err.message
+        }
+    })
+    return form
+}
+
+/** /authors/<name>: one author (by any of their names) and their works. */
+export async function author(main, key) {
+    const asked = decodeURIComponent(key)
     let a
     try {
-        a = await api(`authors/${encodeURIComponent(id)}`)
+        a = await api(`authors/${encodeURIComponent(asked)}`)
     } catch (_) {
         document.title = `${t('Не найдено')} · WarRaft`
         main.append(h('h1', {}, t('Нет такого автора')), h('p', {}, h('a', {href: '/authors'}, t('Все авторы'))))
@@ -64,10 +99,20 @@ export async function author(main, id) {
     }
     document.title = `${a.name} · WarRaft`
     const others = a.names.filter(n => n !== a.name)
-    main.append(h('section.block.author', {},
+    const edit = a.can_edit ? h('button', {type: 'button'}, icon('palette'), h('span.label', {}, a.linked ? t('Изменить') : t('Указать, кто это'))) : null
+    const head = h('section.block.author', {},
         h('h1', {}, a.name),
         others.length ? h('p.text-muted', {}, t('Также: {names}', {names: others.join(', ')})) : null,
-        h('div.actions.profiles', {}, ...profiles(a))))
+        h('div.actions.profiles', {}, ...profiles(a), edit))
+    main.append(head)
+    edit?.addEventListener('click', () => {
+        const open = head.nextElementSibling?.classList.contains('author-edit')
+        if (open) return head.nextElementSibling.remove()
+        head.after(editor(a, saved => {
+            history.replaceState(null, '', href(saved))
+            dispatchEvent(new PopStateEvent('popstate'))
+        }))
+    })
     main.append(h('h2', {}, t('Работы')))
-    await postList(main, {by: a.id})
+    await postList(main, {credit: asked})
 }

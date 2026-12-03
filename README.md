@@ -137,18 +137,22 @@ posts (`/t/<as written>`: any spelling finds the tag).
 
 ## Authors
 
-Who made a thing, not who posted it: `<author>` in a post, one each.
-Its first line the name, anything (`<author>Мой кот Василий</author>`);
-then, a line each, their profiles, known by their links: a Hive
-Workshop member's page (any form; its number is what's kept), XGM's
-`xgm.guru/user/<name>`, this site's user (`@name`, `<@id>`, `/u/…`:
-their Discord id is kept), an e-mail (to write to them, no sign-up).
-What's kept names them, never a link: links are made from it when shown,
-so a site changing its links changes nothing. One record an author
-(`author`): the same profile is the same author whatever the post calls
-them (each name kept, all searched); without one the same name is.
-`/authors` finds them by any name, `/authors/<id>` shows one with their
-profiles and works (`GET /api/posts?by=<id>`).
+Who made a thing, not who posted it: one `<author>` in a post, any text,
+kept as written (`<author>Мой кот Василий</author>`; the post's
+`credit`, its key `credit_key`: trimmed, spaces one, lowercase).
+
+Who that is lives apart, in the authors' table (`author`): a person,
+the names posts give them (an alias is one person's) and their
+profiles. Kept is what names them, never a link: a Hive Workshop
+member's number (any of its link forms), XGM's name, an e-mail (to
+write to them, no sign-up), this site's user (their Discord id). Links
+are made from it when shown, so a site changing its links changes
+nothing. Edited on the author's page (`PUT /api/authors/<name>`) by the
+right `Authors` (admins), and by the site's user a record names (theirs,
+all but who they are). A name nobody linked is an author all the same.
+`/authors` finds them by any name, `/authors/<name>` shows one with
+their profiles and works (`GET /api/posts?credit=<name>`: all their
+names'); the editor suggests known names in `<author>`.
 
 ## Cloudflare
 
