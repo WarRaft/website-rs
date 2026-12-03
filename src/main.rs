@@ -1,70 +1,81 @@
+mod auth;
 mod bot;
+mod http;
 mod public;
 
 use bytes::Bytes;
+use http::{Reply, Req};
 use http_body_util::Full;
-use hyper::{Method, Request, Response, StatusCode, server::conn::http1, service::service_fn};
+use hyper::{Method, Response, server::conn::http1, service::service_fn};
 use hyper_util::rt::TokioIo;
+use mongodb::Database;
 use std::net::SocketAddr;
+use std::sync::OnceLock;
 use tokio::net::TcpListener;
 
-/// No HTML made here: `/api/` is JSON, a file of `public/` is itself,
-/// every other path the SPA's index.html.
-async fn request_callback(req: Request<hyper::body::Incoming>) -> Result<Response<Full<Bytes>>, hyper::http::Error> {
-    if req.method() != Method::GET && req.method() != Method::HEAD {
-        return Response::builder().status(StatusCode::METHOD_NOT_ALLOWED).body(Full::default());
-    }
-    let path = req.uri().path();
-    if let Some(api) = path.strip_prefix("/api/") {
-        return api_response(api);
-    }
-    let Some(f) = public::file(path).or_else(public::index) else {
-        return Response::builder().status(StatusCode::NOT_FOUND).body(Full::default());
-    };
-    let mut r = Response::builder()
-        .header("Content-Type", f.kind)
-        .header("Cache-Control", "no-cache")
-        .header("X-Content-Type-Options", "nosniff");
-    if f.kind.starts_with("text/html") {
-        r = r
-            .header(
-                "Content-Security-Policy",
-                "default-src 'self'; img-src 'self' data: https://cdn.discordapp.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
-            )
-            .header("Referrer-Policy", "strict-origin-when-cross-origin");
-    }
-    r.body(Full::new(Bytes::from(f.bytes)))
+static DB: OnceLock<Database> = OnceLock::new();
+
+/// The site's database (MONGO_URL, MONGO_DATABASE), if it has one.
+pub fn db() -> Option<&'static Database> {
+    DB.get()
 }
 
-/// The API: JSON only.
-fn api_response(path: &str) -> Result<Response<Full<Bytes>>, hyper::http::Error> {
-    let (status, body) = match path {
-        // The games hosted now: none till wc3-launcher hosts them.
-        "games" => (StatusCode::OK, "[]"),
-        _ => (StatusCode::NOT_FOUND, r#"{"error":"not found"}"#),
+const CSP: &str = "default-src 'self'; img-src 'self' data: https://cdn.discordapp.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+
+/// No HTML made here: `/api/` is JSON (and the sign-in's redirects), a
+/// file of `public/` is itself, every other path the SPA's index.html.
+async fn handle(req: hyper::Request<hyper::body::Incoming>) -> Result<Response<Full<Bytes>>, hyper::http::Error> {
+    let req = Req::new(&req);
+    let reply = if let Some(api) = req.path.strip_prefix("/api/") {
+        api_reply(api, &req).await
+    } else if req.method != Method::GET && req.method != Method::HEAD {
+        Reply::new(405, "text/plain", "")
+    } else {
+        match public::file(&req.path).or_else(public::index) {
+            Some(f) if f.kind.starts_with("text/html") => Reply::new(200, f.kind, f.bytes)
+                .header("Cache-Control", "no-cache".into())
+                .header("Content-Security-Policy", CSP.into())
+                .header("Referrer-Policy", "strict-origin-when-cross-origin".into()),
+            Some(f) => Reply::new(200, f.kind, f.bytes).header("Cache-Control", "no-cache".into()),
+            None => Reply::new(404, "text/plain", ""),
+        }
     };
-    Response::builder()
-        .status(status)
-        .header("Content-Type", "application/json")
-        .header("Cache-Control", "no-store")
-        .body(Full::new(Bytes::from_static(body.as_bytes())))
+    Ok(reply.into_response())
+}
+
+async fn api_reply(path: &str, req: &Req) -> Reply {
+    match (&req.method, path) {
+        (&Method::GET, "games") => Reply::json(200, "[]".into()),
+        (&Method::GET, "me") => auth::me(req).await,
+        (&Method::GET, "auth/login") => auth::login(req),
+        (&Method::GET, "auth/discord") => auth::callback(req).await,
+        (&Method::POST, "auth/logout") => auth::logout(req).await,
+        _ => Reply::error(404, "not found"),
+    }
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    // Only this machine: on the server nginx in front is what's reached
-    // from outside.
     // One TLS provider for reqwest, the gateway's WebSocket and Mongo.
     rustls::crypto::aws_lc_rs::default_provider().install_default().expect("the TLS provider");
 
     // Mongo (MONGO_URL, MONGO_DATABASE: the service's); the bot beside the site.
     if let (Ok(url), Ok(name)) = (std::env::var("MONGO_URL"), std::env::var("MONGO_DATABASE")) {
         let db = mongodb::Client::with_uri_str(&url).await?.database(&name);
+        // Sessions gone once expired (Mongo's TTL index).
+        let ttl = mongodb::IndexModel::builder()
+            .keys(mongodb::bson::doc! { "expires": 1 })
+            .options(mongodb::options::IndexOptions::builder().expire_after(std::time::Duration::ZERO).build())
+            .build();
+        db.collection::<mongodb::bson::Document>("session").create_index(ttl).await?;
+        let _ = DB.set(db.clone());
         tokio::spawn(bot::run(db));
     } else {
-        println!("[mongo] off (no MONGO_URL, MONGO_DATABASE): the bot too");
+        println!("[mongo] off (no MONGO_URL, MONGO_DATABASE): sign-in and the bot too");
     }
 
+    // Only this machine: on the server nginx in front is what's reached
+    // from outside.
     let addr: SocketAddr = ([127, 0, 0, 1], 3000).into();
     let listener = TcpListener::bind(addr).await?;
     println!("http://{addr}");
@@ -73,7 +84,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let (stream, _) = listener.accept().await?;
         let io = TokioIo::new(stream);
         tokio::task::spawn(async move {
-            if let Err(err) = http1::Builder::new().serve_connection(io, service_fn(request_callback)).await {
+            if let Err(err) = http1::Builder::new().serve_connection(io, service_fn(handle)).await {
                 eprintln!("Error serving connection: {err}");
             }
         });

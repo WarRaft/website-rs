@@ -3,3 +3,4 @@ target/
 .[Dd][Ss]_[Ss][Tt][Oo][Rr][Ee]
 .idea/
 bin/
+.env

@@ -148,3 +148,25 @@ button:disabled {
     display: grid;
     gap: 4px;
 }
+
+.account {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.avatar {
+    border-radius: 50%;
+}
+
+.button {
+    color: inherit;
+    border: 1px solid var(--muted);
+    border-radius: var(--radius);
+    padding: 4px 12px;
+}
+
+.button:hover {
+    text-decoration: none;
+    background-color: var(--background);
+}

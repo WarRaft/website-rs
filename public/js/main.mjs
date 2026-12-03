@@ -2,6 +2,7 @@
 // without reloading, the back button as usual. The server gives this
 // same index.html for every path that isn't a file or /api/.
 import './day-night.mjs'
+import {account} from './account.mjs'
 import {games} from './pages/games.mjs'
 import {settings} from './pages/settings.mjs'
 import {stub, notFound} from './pages/stub.mjs'
@@ -31,6 +32,8 @@ function show() {
 addEventListener('click', e => {
     const a = e.target.closest('a')
     if (!a || a.target || a.origin !== location.origin || e.button !== 0) return
+    // The server's (the sign-in): a real visit.
+    if (a.pathname.startsWith('/api/')) return
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
     e.preventDefault()
     if (a.pathname !== location.pathname) history.pushState(null, '', a.pathname)
@@ -38,3 +41,4 @@ addEventListener('click', e => {
 })
 addEventListener('popstate', show)
 show()
+account(document.querySelector('.account'))
