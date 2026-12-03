@@ -1,10 +1,13 @@
 use crate::token::token_gen;
 use maud::{DOCTYPE, Markup, PreEscaped, html};
-use std::{env, fs};
+use std::fs;
 
 pub fn render() -> Markup {
     let nonce = token_gen(16);
-    let cache = token_gen(10);
+    // The files' names change once a start (a deploy restarts): kept by
+    // browsers till then.
+    static CACHE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let cache = CACHE.get_or_init(|| token_gen(10));
 
     /*
         title: 'WarRaft',
@@ -43,17 +46,7 @@ pub fn render() -> Markup {
 }
 
 fn script_inline(rel_path: &str, nonce: &str) -> Markup {
-    let path = env::current_exe()
-        .expect("Failed to get current executable path")
-        .parent()
-        .expect("Executable must be in a directory")
-        .to_path_buf()
-        .parent()
-        .unwrap()
-        .join("public")
-        .join("js")
-        .join("inline")
-        .join(rel_path);
+    let path = crate::public::dir().join("js").join("inline").join(rel_path);
 
     let content = fs::read_to_string(&path)
         .unwrap_or_else(|_| format!("console.error('Failed to read {}');", path.display()));

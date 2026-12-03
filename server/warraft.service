@@ -1,0 +1,18 @@
+# /etc/systemd/system/warraft.service: the site, as the deploy user, from
+# the release deploy.sh switched to last.
+[Unit]
+Description=warraft.org
+After=network.target
+
+[Service]
+User=warraft
+ExecStart=/srv/warraft/current/bin/warraft
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
