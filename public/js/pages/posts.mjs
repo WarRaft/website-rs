@@ -73,13 +73,19 @@ export function card(p) {
         h('div.card-head', {}, h('a.card-title', {href: `/post/${p.id}`}, head), versionBadge(p)),
         h('div.meta.text-muted', {},
             byline(p.author), ' · ', when(p.created),
+            p.authors?.length ? h('span', {}, ' · ', ...credits(p)) : '',
             p.answers.length ? ` · ${tr('ответ на {n}', {n: p.answers.length})}` : '',
             p.files?.length ? ` · ${tr('файлов: {n}', {n: p.files.length})}` : ''),
         p.tags.length ? h('div.tags', {}, ...p.tags.map(t => tagLink([t]))) : null)
 }
 
 /** Posts with all `tags` (none: all; by `author` if given), newest first, more on asking. */
-export async function postList(box, tags, author) {
+/**
+ * Posts as cards, 50 at a time: `tags` all of them, `author` posted by
+ * that user, `by` made by that author (`<author>`).
+ * @param {{tags?: string[], author?: string, by?: string}} o
+ */
+export async function postList(box, {tags = [], author, by} = {}) {
     const list = h('div.cards')
     const more = h('button', {type: 'button'}, icon('more'), h('span.label', {}, tr('Ещё')))
     box.append(list)
@@ -88,6 +94,7 @@ export async function postList(box, tags, author) {
         const q = new URLSearchParams()
         if (tags.length) q.set('tags', tags.join(','))
         if (author) q.set('author', author)
+        if (by) q.set('by', by)
         if (last) q.set('before', last)
         let items
         try {
@@ -122,7 +129,7 @@ export async function tagged(main, title, ids, about, narrow = ['asset', 'articl
     if (about) main.append(h('p.text-muted', {}, about))
     const more = await tagsOf(narrow.filter(n => !tags.some(t => t.id === n)))
     if (tags.length && more.length) main.append(h('div.tags.narrow', {}, ...more.map(t => tagLink([...tags, t]))))
-    await postList(main, tags.map(t => t.id))
+    await postList(main, {tags: tags.map(t => t.id)})
 }
 
 /** /t/a+b: posts with all those tags. */
@@ -175,6 +182,12 @@ function keepInPlace(el, top) {
     scrollBy({top: el.getBoundingClientRect().top - top, behavior: 'instant'})
 }
 
+/** Who made it (`<author>`): "Авторы: A, B", each to their page. */
+function credits(p) {
+    const links = p.authors.flatMap((a, i) => [i ? ', ' : '', h('a.credit', {href: `/authors/${a.id}`}, a.name ?? '?')])
+    return [p.authors.length > 1 ? tr('Авторы: ') : tr('Автор: '), ...links]
+}
+
 /** The author's line, its actions (icons) at its right. */
 const metaRow = (meta, acts) => h('div.meta-row', {}, meta, acts)
 
@@ -224,7 +237,7 @@ export async function post(main, id) {
     if (v.answers.length) main.append(h('section.answers-to', {}, h('h3.text-muted', {}, tr('Ответ на')), h('div.cards', {}, ...v.answers.map(card))))
     const head = h('article.post.block', {},
         p.title ? h('div.post-head', {}, h('h1', {}, p.title), versionBadge(p)) : null,
-        metaRow(h('div.meta.text-muted', {}, byline(p.author), ' · ', when(p.created)),
+        metaRow(h('div.meta.text-muted', {}, byline(p.author), ' · ', when(p.created), p.authors?.length ? h('span', {}, ' · ', ...credits(p)) : ''),
             actions(p, user, {onReply: () => replyUnder(head, p.id, 0), onDeleted: () => history.back()})),
         pictures(p),
         p.text ? render(p.text) : null,

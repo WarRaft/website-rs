@@ -212,7 +212,7 @@ function lineBlock(src, a, b) {
  * after it on its line is text. The server reads them by the same
  * rules (website-rs src/meta.rs).
  */
-export const META = ['title', 'tags', 'reply', 'files', 'preview', 'minimap']
+export const META = ['title', 'tags', 'reply', 'files', 'preview', 'minimap', 'author']
 
 /** The element starting at `a` (a line's start): its name and end, or null. */
 function metaAt(src, a, to) {
@@ -333,15 +333,17 @@ export const BLOCKS = new Set(['meta', 'heading', 'subtext', 'quote', 'list', 'i
 
 /**
  * A post's elements read: `{title, tags, reply, files, preview,
- * minimap}` (lists split at whitespace, those given more than once
- * together; a title, a preview, a minimap the last given).
+ * minimap, author}` (lists split at whitespace, those given more than
+ * once together; an author each whole; a title, a preview, a minimap the
+ * last given).
  */
 export function meta(src) {
-    const out = {title: null, tags: [], reply: [], files: [], preview: null, minimap: null}
+    const out = {title: null, tags: [], reply: [], files: [], preview: null, minimap: null, author: []}
     for (const p of parse(src).parts) {
         if (p.type !== 'meta') continue
         const value = p.parts.find(x => x.text) ? src.slice(...p.parts.find(x => x.text).text).trim() : ''
-        if (Array.isArray(out[p.name])) out[p.name].push(...value.split(/\s+/).filter(Boolean))
+        if (p.name === 'author') value && out.author.push(value)
+        else if (Array.isArray(out[p.name])) out[p.name].push(...value.split(/\s+/).filter(Boolean))
         else out[p.name] = value
     }
     return out

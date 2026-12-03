@@ -1,5 +1,5 @@
 //! A post's own elements in its text: `<title>`, `<tags>`, `<reply>`,
-//! `<files>`, `<preview>`, `<minimap>` (HTML-like, as GitHub's markdown
+//! `<files>`, `<preview>`, `<minimap>`, `<author>` (HTML-like, as GitHub's markdown
 //! takes HTML: a post is one text, a file's too, a map's README.md).
 //! Read by the rules of the page's parser (public/js/md.mjs `META`): at a
 //! line's start, outside code blocks and a `>>> ` quote; `<name>` to
@@ -15,11 +15,13 @@ pub struct Meta {
     pub files: Vec<String>,
     pub preview: Option<String>,
     pub minimap: Option<String>,
+    /// `<author>`s: each whole (authors.rs reads them).
+    pub authors: Vec<String>,
     /// The text without them (whether there's any is what counts).
     pub body: String,
 }
 
-const NAMES: [&str; 6] = ["title", "tags", "reply", "files", "preview", "minimap"];
+const NAMES: [&str; 7] = ["title", "tags", "reply", "files", "preview", "minimap", "author"];
 
 /// The element at `at` (a line's start): its name, its content's range,
 /// its end.
@@ -74,6 +76,11 @@ pub fn parse(src: &str) -> Result<Meta, String> {
                 "minimap" => one(&mut m.minimap)?,
                 "tags" => list(&mut m.tags),
                 "reply" => list(&mut m.reply),
+                "author" => {
+                    if !value.is_empty() {
+                        m.authors.push(value.to_string())
+                    }
+                }
                 _ => list(&mut m.files),
             }
             let e = line_end(src, after);

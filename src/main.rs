@@ -1,4 +1,5 @@
 mod auth;
+mod authors;
 mod bot;
 mod files;
 mod http;
@@ -75,6 +76,8 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::POST, "auth/logout") => auth::logout(req).await,
         (&Method::GET, "posts") => posts::list(req).await,
         (&Method::GET, "tags") => tags::list(req).await,
+        (&Method::GET, "authors") => authors::search(req).await,
+        (&Method::GET, p) if p.starts_with("authors/") => authors::one(req, &p["authors/".len()..]).await,
         (&Method::GET, "users") => roles::list(req).await,
         (&Method::GET, "users/search") => roles::search(req).await,
         (&Method::GET, p) if p.starts_with("users/") => roles::one(req, &p["users/".len()..]).await,
@@ -125,6 +128,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         tags::canonical(&db).await?;
         files::indexes(&db).await?;
         notify::indexes(&db).await?;
+        authors::indexes(&db).await?;
         let _ = DB.set(db.clone());
         tokio::spawn(files::repair());
         tokio::spawn(bot::run(db));

@@ -22,5 +22,5 @@ export async function user(main, key) {
             h('p.text-muted', {}, u.username ? `@${u.username}` : '', u.joined ? ` · ${t('на сайте с {date}', {date: new Date(u.joined).toLocaleDateString(locale(), {dateStyle: 'long'})})}` : ''),
             h('a.button', {href: u.discord, target: '_blank', rel: 'noopener noreferrer'}, icon('external'), h('span.label', {}, t('Профиль в Discord'))))))
     main.append(h('h2', {}, t('Посты')))
-    await postList(main, [], u.id)
+    await postList(main, {author: u.id})
 }

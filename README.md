@@ -135,6 +135,21 @@ the most used first (`GET /api/tags/search?q=`), users by name
 words are typed. A shown `#tag` is a link to its
 posts (`/t/<as written>`: any spelling finds the tag).
 
+## Authors
+
+Who made a thing, not who posted it: `<author>` in a post, one each.
+Its first line the name, anything (`<author>Мой кот Василий</author>`);
+then, a line each, their profiles, known by their links: a Hive
+Workshop member's page (any form; its number is what's kept), XGM's
+`xgm.guru/user/<name>`, this site's user (`@name`, `<@id>`, `/u/…`:
+their Discord id is kept), an e-mail (to write to them, no sign-up).
+What's kept names them, never a link: links are made from it when shown,
+so a site changing its links changes nothing. One record an author
+(`author`): the same profile is the same author whatever the post calls
+them (each name kept, all searched); without one the same name is.
+`/authors` finds them by any name, `/authors/<id>` shows one with their
+profiles and works (`GET /api/posts?by=<id>`).
+
 ## Cloudflare
 
 A file deleted is dropped from Cloudflare's cache too (images are kept

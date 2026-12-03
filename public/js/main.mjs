@@ -14,18 +14,20 @@ import {h} from './dom.mjs'
 import {admin} from './pages/admin.mjs'
 import {files, link} from './pages/files.mjs'
 import {user} from './pages/user.mjs'
+import {authorsPage, author} from './pages/authors.mjs'
 
 /** @type {Record<string, (main: HTMLElement) => void>} */
 const routes = {
     '/': async main => {
         await games(main)
         main.append(h('h2', {}, t('Новое')))
-        await postList(main, [])
+        await postList(main)
     },
     '/maps': main => tagged(main, t('Карты'), ['map']),
     '/models': main => tagged(main, t('Модели'), ['model']),
     '/textures': main => tagged(main, t('Текстуры'), ['texture']),
     '/tags': allTags,
+    '/authors': authorsPage,
     '/new': newPost,
     '/settings': settings,
     '/admin': admin,
@@ -38,6 +40,7 @@ const prefixed = {
     '/t/': byTags,
     '/post/': post,
     '/u/': user,
+    '/authors/': author,
 }
 
 const main = document.getElementById('page')
