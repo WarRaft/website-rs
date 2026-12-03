@@ -18,7 +18,7 @@ export class DayNight extends HTMLElement {
 
         container.innerHTML = '<div class="slider round"><div class="background"></div><div class="star"></div><div class="star"></div></div>'
 
-        this.shadowRoot.addEventListener('click', window.PrefersColorScheme.toggle)
+        this.shadowRoot.addEventListener('click', () => window.Theme.toggle())
 
 
         const redraw = () => container.classList.toggle('dark', document.documentElement.classList.contains('dark'))

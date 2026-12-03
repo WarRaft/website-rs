@@ -40,7 +40,36 @@ pub fn render() -> Markup {
                 link rel="stylesheet" href=(format!("/cache-{cache}/css/main.css"));
                 script type="module" defer src=(format!("/cache-{cache}/js/main.mjs")) {}
             }
-            body {}
+            body {
+                header class="main-header block" {
+                    day-night {}
+                }
+                main class="main-content" {
+                    (theme_form())
+                }
+            }
+        }
+    }
+}
+
+/// The theme's settings: light, dark or the system's; each theme's
+/// background (the page's other colours are made of it, main.css); back
+/// to the defaults. main.mjs makes it work.
+fn theme_form() -> Markup {
+    html! {
+        form class="theme-form block" {
+            fieldset {
+                legend { "Тема" }
+                label { input type="radio" name="theme-mode" value="light" autocomplete="off"; " Светлая" }
+                label { input type="radio" name="theme-mode" value="dark" autocomplete="off"; " Тёмная" }
+                label { input type="radio" name="theme-mode" value="auto" autocomplete="off"; " Как в системе" }
+            }
+            fieldset {
+                legend { "Фон" }
+                label { input type="color" name="base-light"; " Светлой темы" }
+                label { input type="color" name="base-dark"; " Тёмной темы" }
+            }
+            button type="reset" { "Цвета по умолчанию" }
         }
     }
 }
