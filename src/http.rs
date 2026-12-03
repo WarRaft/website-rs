@@ -29,6 +29,17 @@ impl Req {
         Self { method: parts.method.clone(), path: parts.uri.path().to_string(), query, headers: parts.headers.clone(), body: Bytes::new() }
     }
 
+    /// A request made here (the MCP server's to the API): GET, nobody
+    /// signed in, the language given.
+    pub fn internal(path: &str, query: &[(&str, String)], lang: &str) -> Self {
+        let mut headers = HeaderMap::new();
+        if let Ok(l) = HeaderValue::from_str(lang) {
+            headers.insert("x-lang", l);
+        }
+        let query = query.iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| (k.to_string(), v.clone())).collect();
+        Self { method: hyper::Method::GET, path: format!("/api/{path}"), query, headers, body: Bytes::new() }
+    }
+
     /// Its body read, if it's at most [`BODY_MAX`] (else false).
     pub async fn read_body(&mut self, body: hyper::body::Incoming) -> bool {
         match http_body_util::Limited::new(body, BODY_MAX).collect().await {
@@ -76,6 +87,11 @@ impl Reply {
         let stream = tokio_util::io::ReaderStream::new(file);
         let body = StreamBody::new(futures_util::StreamExt::map(stream, |r| r.map(Frame::data))).boxed();
         Self { status: 200, kind: kind.to_string(), body, headers: vec![("Content-Length", len.to_string())] }
+    }
+
+    /// Its status and body (a JSON reply's: read whole).
+    pub async fn read(self) -> (u16, Bytes) {
+        (self.status, self.body.collect().await.map(|b| b.to_bytes()).unwrap_or_default())
     }
 
     pub fn json(status: u16, body: String) -> Self {

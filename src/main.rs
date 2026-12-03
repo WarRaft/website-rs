@@ -3,6 +3,7 @@ mod authors;
 mod bot;
 mod files;
 mod http;
+mod mcp;
 mod meta;
 mod notify;
 mod posts;
@@ -49,6 +50,8 @@ async fn handle(req: hyper::Request<hyper::body::Incoming>) -> Result<Response<h
         files::serve(path).await
     } else if let Some(api) = req.path.strip_prefix("/api/") {
         api_reply(api, &req).await
+    } else if req.path == "/mcp" {
+        mcp::handle(&req).await
     } else if req.method != Method::GET && req.method != Method::HEAD {
         Reply::new(405, "text/plain", "")
     } else {

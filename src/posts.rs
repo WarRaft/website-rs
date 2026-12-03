@@ -108,9 +108,10 @@ async fn find(filter: Document, newest_first: bool) -> Result<Vec<Document>, mon
     c.find(filter).with_options(options).await?.try_collect().await
 }
 
-/// GET /api/posts?tags=a,b&author=<id>&credit=<name>&before=<id>: the
-/// newest posts with all those tags (posted by that user; made by that
-/// author, by any of their names; 50 a page; `before` the last one seen).
+/// GET /api/posts?tags=a,b&q=<words>&author=<id>&credit=<name>&before=<id>:
+/// the newest posts with all those tags (the words in the title, text or
+/// author; posted by that user; made by that author, by any of their
+/// names; 50 a page; `before` the last one seen).
 pub async fn list(req: &Req) -> Reply {
     let mut filter = doc! {};
     let mut tags = Vec::new();
@@ -125,6 +126,12 @@ pub async fn list(req: &Req) -> Reply {
     // A user's posts (their page).
     if let Some(author) = req.query("author").filter(|a| !a.is_empty() && a.bytes().all(|b| b.is_ascii_digit())) {
         filter.insert("author", author);
+    }
+    // Words in the title, the text or the author (any case).
+    if let Some(q) = req.query("q").map(|q| q.trim().to_string()).filter(|q| !q.is_empty() && q.chars().count() <= 100) {
+        let escaped: String = q.chars().flat_map(|ch| if "\\^$.|?*+()[]{}".contains(ch) { vec!['\\', ch] } else { vec![ch] }).collect();
+        let like = doc! { "$regex": escaped, "$options": "i" };
+        filter.insert("$or", vec![doc! { "title": like.clone() }, doc! { "text": like.clone() }, doc! { "credit": like }]);
     }
     // An author's works (`<author>`: any of their names).
     if let Some(name) = req.query("credit").filter(|n| !n.trim().is_empty()) {

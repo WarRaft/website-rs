@@ -154,6 +154,27 @@ all but who they are). A name nobody linked is an author all the same.
 their profiles and works (`GET /api/posts?credit=<name>`: all their
 names'); the editor suggests known names in `<author>`.
 
+## MCP
+
+`https://warraft.org/mcp` is the site's MCP server (Model Context
+Protocol, Streamable HTTP; `src/mcp.rs`): an AI assistant given it
+finds and reads what the site shows anyone. Read-only, nobody signed
+in: the pages' API asked as a visitor. JSON-RPC answered as one JSON
+body, no streams, no sessions.
+
+| Tool | What |
+| --- | --- |
+| `search_posts` | posts by words (title, text, author), tags, author; 50 a page |
+| `get_post` | a post: text, tags, author, files (versions, downloads), its thread |
+| `list_tags` | the tags and their counts |
+| `search_authors` | authors by any of their names |
+| `get_author` | an author's names, profiles, newest works |
+
+What users wrote is handed on as data, said so in the server's
+instructions and beside every answer. Connecting: Claude Code
+`claude mcp add --transport http warraft https://warraft.org/mcp`;
+claude.ai and others: a custom connector with that URL.
+
 ## Cloudflare
 
 A file deleted is dropped from Cloudflare's cache too (images are kept
