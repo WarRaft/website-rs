@@ -63,7 +63,15 @@ pub async fn canonical(db: &Database) -> mongodb::error::Result<()> {
                 merge(db, old, id).await?;
             }
         }
-        c.update_one(doc! { "_id": id }, doc! { "$setOnInsert": { "names": names }, "$addToSet": { "keys": { "$each": keys } } }).upsert(true).await?;
+        c.update_one(doc! { "_id": id }, doc! { "$setOnInsert": { "names": &names }, "$addToSet": { "keys": { "$each": keys } } }).upsert(true).await?;
+        // A language tags.json has that the tag lacks (one added since):
+        // set; the others as they are (an admin may have changed them).
+        if let Some(have) = c.find_one(doc! { "_id": id }).await?.and_then(|t| t.get_document("names").ok().cloned()) {
+            let missing: Document = names.iter().filter(|(k, _)| !have.contains_key(*k)).map(|(k, v)| (format!("names.{k}"), v.clone())).collect();
+            if !missing.is_empty() {
+                c.update_one(doc! { "_id": id }, doc! { "$set": missing }).await?;
+            }
+        }
     }
     c.create_index(mongodb::IndexModel::builder().keys(doc! { "keys": 1 }).options(mongodb::options::IndexOptions::builder().unique(true).build()).build()).await?;
     Ok(())

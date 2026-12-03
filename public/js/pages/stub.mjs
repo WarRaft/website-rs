@@ -1,4 +1,6 @@
+import {t} from '../i18n.mjs'
+
 export function notFound(main) {
-    document.title = 'Не найдено · WarRaft'
-    main.innerHTML = '<h1>Нет такой страницы</h1><p><a href="/">На главную</a></p>'
+    document.title = `${t('Не найдено')} · WarRaft`
+    main.innerHTML = `<h1>${t('Нет такой страницы')}</h1><p><a href="/">${t('На главную')}</a></p>`
 }

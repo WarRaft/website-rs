@@ -155,8 +155,10 @@ button,
     background-color: var(--background);
 }
 
-/* The theme's switch: three buttons together, the one in use pressed. */
-theme-switch {
+/* The theme's and the language's switches: three buttons together, the
+   one in use pressed. */
+theme-switch,
+lang-switch {
     display: inline-flex;
     justify-self: start;
     padding: 2px;
@@ -166,7 +168,8 @@ theme-switch {
     background-color: var(--background);
 }
 
-theme-switch button {
+theme-switch button,
+lang-switch button {
     width: 30px;
     height: 28px;
     padding: 0;
@@ -176,11 +179,13 @@ theme-switch button {
     color: var(--muted);
 }
 
-theme-switch button:hover {
+theme-switch button:hover,
+lang-switch button:hover {
     color: var(--color);
 }
 
-theme-switch button[aria-pressed="true"] {
+theme-switch button[aria-pressed="true"],
+lang-switch button[aria-pressed="true"] {
     color: var(--color);
     background-color: var(--blockBackground);
     box-shadow: 0 1px 2px oklch(0 0 0 / 0.25);
@@ -838,6 +843,16 @@ button.tag {
 /* Phones and narrow windows. */
 
 @media (max-width: 860px) {
+    /* The top's right on one line: the switches and gaps narrower. */
+    .top-right {
+        gap: 2px;
+    }
+
+    theme-switch button,
+    lang-switch button {
+        width: 26px;
+    }
+
     .profile {
         flex-direction: column;
         align-items: flex-start;
@@ -1006,4 +1021,16 @@ button.tag {
     border-style: dashed;
     border-color: var(--link);
     background-color: oklch(from var(--link) l c h / 0.08);
+}
+
+lang-switch button {
+    font-size: 12px;
+    font-weight: 600;
+}
+
+/* The narrowest phones (360 px): the top's icons narrower too. */
+@media (max-width: 380px) {
+    .top-right .icon-button {
+        width: 30px;
+    }
 }

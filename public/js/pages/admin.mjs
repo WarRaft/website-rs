@@ -2,15 +2,16 @@
 // right `roles`), tags' names, spellings and merging (`tags`).
 import {icon} from '../icons.mjs'
 import {h, api, me} from '../dom.mjs'
+import {t as tr} from '../i18n.mjs'
 import {meter} from './files.mjs'
 
 export async function admin(main) {
-    document.title = 'Управление · WarRaft'
-    main.append(h('h1', {}, 'Управление'))
+    document.title = `${tr('Управление')} · WarRaft`
+    main.append(h('h1', {}, tr('Управление')))
     const user = await me()
     const rights = user?.rights ?? []
     if (!rights.length) {
-        main.append(h('p.text-muted', {}, 'Здесь ничего нет для вас.'))
+        main.append(h('p.text-muted', {}, tr('Здесь ничего нет для вас.')))
         return
     }
     if (rights.includes('limits')) await limits(main)
@@ -19,7 +20,7 @@ export async function admin(main) {
 }
 
 async function users(main) {
-    const box = h('section', {}, h('h2', {}, 'Пользователи'))
+    const box = h('section', {}, h('h2', {}, tr('Пользователи')))
     main.append(box)
     const {users, given} = await api('users')
     for (const u of users) {
@@ -45,8 +46,8 @@ async function users(main) {
 }
 
 async function tags(main) {
-    const box = h('section', {}, h('h2', {}, 'Теги'),
-        h('p.text-muted', {}, 'Названия по языкам (ru, en, uk ...), другие написания через запятую. Тег, который пишут иначе, объединяется с основным: его посты переходят к основному.'))
+    const box = h('section', {}, h('h2', {}, tr('Теги')),
+        h('p.text-muted', {}, tr('Названия по языкам (ru, en, uk ...), другие написания через запятую. Тег, который пишут иначе, объединяется с основным: его посты переходят к основному.')))
     main.append(box)
     const list = await api('tags')
     for (const t of list) box.append(await tagRow(t))
@@ -59,11 +60,11 @@ async function tagRow(t) {
     const also = (full.keys ?? []).filter(k => !own.has(k)).join(', ')
     const status = h('span.text-muted')
     const form = h('form.tag-edit.block', {},
-        h('a.tag', {href: `/t/${encodeURIComponent(t.id)}`}, `#${t.id}`), h('span.text-muted', {}, ` ${t.count} · `, full.lang ? `создан постом (${full.lang})` : 'тег сайта'),
-        h('label', {}, 'Названия', h('input', {name: 'names', value: names})),
-        h('label', {}, 'Написания', h('input', {name: 'also', value: also})),
-        h('label', {}, 'Объединить с', h('input', {name: 'into', placeholder: 'тег'})),
-        h('div.actions', {}, h('button', {type: 'submit'}, icon('save'), h('span.label', {}, 'Сохранить')), status))
+        h('a.tag', {href: `/t/${encodeURIComponent(t.id)}`}, `#${t.id}`), h('span.text-muted', {}, ` ${t.count} · `, full.lang ? tr('создан постом ({lang})', {lang: full.lang}) : tr('тег сайта')),
+        h('label', {}, tr('Названия'), h('input', {name: 'names', value: names})),
+        h('label', {}, tr('Написания'), h('input', {name: 'also', value: also})),
+        h('label', {}, tr('Объединить с'), h('input', {name: 'into', placeholder: tr('тег')})),
+        h('div.actions', {}, h('button', {type: 'submit'}, icon('save'), h('span.label', {}, tr('Сохранить'))), status))
     form.addEventListener('submit', async e => {
         e.preventDefault()
         const f = form.elements
@@ -71,8 +72,8 @@ async function tagRow(t) {
         const also = f.also.value.split(',').map(x => x.trim()).filter(Boolean)
         try {
             const r = await api(`tags/${encodeURIComponent(t.id)}`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({names, also, into: f.into.value})})
-            if (r.id !== t.id) form.replaceWith(h('p.text-muted', {}, `#${t.id} объединён с #${r.id}`))
-            else status.textContent = 'Сохранено'
+            if (r.id !== t.id) form.replaceWith(h('p.text-muted', {}, tr('#{a} объединён с #{b}', {a: t.id, b: r.id})))
+            else status.textContent = tr('Сохранено')
         } catch (err) {
             status.textContent = err.message
         }
@@ -84,22 +85,22 @@ async function tagRow(t) {
 async function limits(main) {
     const MB = 1024 * 1024
     const l = await api('limits')
-    const box = h('section', {}, h('h2', {}, 'Лимиты загрузки'), h('p.text-muted', {}, 'Сервер занят:'), meter(l.total_used ?? 0, l.total))
+    const box = h('section', {}, h('h2', {}, tr('Лимиты загрузки')), h('p.text-muted', {}, tr('Сервер занят:')), meter(l.total_used ?? 0, l.total))
     const field = (key, label) => h('label', {}, label, h('input', {name: key, type: 'number', min: 0, step: 1, value: Math.round(l[key] / MB)}))
     const status = h('span.text-muted')
     const form = h('form.tag-edit.block', {},
-        field('user', 'На пользователя, МБ'),
-        field('total', 'Всего на сервере, МБ'),
-        field('file', 'Файл, МБ (до 100)'),
-        field('image', 'Картинка, МБ (до 100)'),
-        h('div.actions', {}, h('button', {type: 'submit'}, icon('save'), h('span.label', {}, 'Сохранить')), status))
+        field('user', tr('На пользователя, МБ')),
+        field('total', tr('Всего на сервере, МБ')),
+        field('file', tr('Файл, МБ (до 100)')),
+        field('image', tr('Картинка, МБ (до 100)')),
+        h('div.actions', {}, h('button', {type: 'submit'}, icon('save'), h('span.label', {}, tr('Сохранить'))), status))
     form.addEventListener('submit', async e => {
         e.preventDefault()
         const f = form.elements
         const body = Object.fromEntries(['user', 'total', 'file', 'image'].map(k => [k, Math.round(Number(f[k].value) * MB)]))
         try {
             await api('limits', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
-            status.textContent = 'Сохранено'
+            status.textContent = tr('Сохранено')
         } catch (err) {
             status.textContent = err.message
         }

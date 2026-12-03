@@ -1,21 +1,23 @@
+import {t} from '../i18n.mjs'
+
 /** The theme's settings: the mode, each theme's background, the defaults. */
 export function settings(main) {
-    document.title = 'Тема · WarRaft'
+    document.title = `${t('Тема')} · WarRaft`
     main.innerHTML = `
-        <h1>Тема</h1>
+        <h1>${t('Тема')}</h1>
         <form class="theme-form block">
             <fieldset>
-                <legend>Тема</legend>
+                <legend>${t('Тема')}</legend>
                 <theme-switch></theme-switch>
             </fieldset>
             <fieldset>
-                <legend>Фон</legend>
-                <label><input type="color" name="base-light"> Светлой темы</label>
-                <label><input type="color" name="base-dark"> Тёмной темы</label>
+                <legend>${t('Фон')}</legend>
+                <label><input type="color" name="base-light"> ${t('Светлой темы')}</label>
+                <label><input type="color" name="base-dark"> ${t('Тёмной темы')}</label>
             </fieldset>
-            <button type="reset">Цвета по умолчанию</button>
+            <button type="reset">${t('Цвета по умолчанию')}</button>
         </form>
-        <p class="text-muted">Остальные цвета сайта выводятся из фона, так что текст читается при любом выборе.</p>`
+        <p class="text-muted">${t('Остальные цвета сайта выводятся из фона, так что текст читается при любом выборе.')}</p>`
     const form = main.querySelector('form')
     const show = () => {
         form.elements['base-light'].value = Theme.base('light')

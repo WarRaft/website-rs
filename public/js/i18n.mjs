@@ -1,0 +1,198 @@
+// The site's languages: Russian, English, Chinese. A text is written in
+// Russian where it's shown, `t('Карты')`, and is its own key: STRINGS
+// gives it in the others (`{name}` a value put in). The language: the
+// one picked (the top's switch; kept), else the browser's, else English.
+// Picked: the page drawn again in it, nothing reloaded (`onLang`). The
+// API is told it too (`X-Lang`: tags' names).
+
+/** [code, the switch's label, its name]. */
+export const LANGS = [['ru', 'RU', 'Русский'], ['en', 'EN', 'English'], ['zh', '中', '中文']]
+
+/** Russian → [English, Chinese]. */
+const STRINGS = {
+    // The top.
+    'Игры': ['Games', '游戏'],
+    'Карты': ['Maps', '地图'],
+    'Модели': ['Models', '模型'],
+    'Текстуры': ['Textures', '贴图'],
+    'Теги': ['Tags', '标签'],
+    'Цвета темы': ['Theme colours', '主题颜色'],
+    'Язык': ['Language', '语言'],
+    'Светлая': ['Light', '浅色'],
+    'Как в системе': ['As the system', '跟随系统'],
+    'Тёмная': ['Dark', '深色'],
+    'Тема': ['Theme', '主题'],
+    'Warcraft III: игры, карты, модели, текстуры.': ['Warcraft III: games, maps, models, textures.', '魔兽争霸 III：游戏、地图、模型、贴图。'],
+    // The account and the bell.
+    'Войти через Discord': ['Sign in with Discord', '通过 Discord 登录'],
+    'Моя страница': ['My page', '我的主页'],
+    'Мои файлы': ['My files', '我的文件'],
+    'Управление': ['Administration', '管理'],
+    'Выйти': ['Sign out', '退出'],
+    'Уведомления': ['Notifications', '通知'],
+    'Уведомления: {n} новых': ['Notifications: {n} new', '通知：{n} 条新'],
+    'Прочитать все': ['Mark all read', '全部已读'],
+    '{who} ответил(а) вам: {what}': ['{who} answered you: {what}', '{who} 回复了你：{what}'],
+    '{who} упомянул(а) вас в {what}': ['{who} mentioned you in {what}', '{who} 在 {what} 中提到了你'],
+    'посте': ['a post', '帖子'],
+    'Загрузка…': ['Loading…', '加载中…'],
+    'Пока ничего: здесь будет, когда вам ответят или вас упомянут (@имя).': ['Nothing yet: it shows here when someone answers or mentions you (@name).', '暂无：有人回复或提到你（@名字）时会显示在这里。'],
+    'Не удалось загрузить: {e}': ['Couldn’t load: {e}', '加载失败：{e}'],
+    // Pages.
+    'Новое': ['New', '最新'],
+    'Не найдено': ['Not found', '未找到'],
+    'Нет такой страницы': ['No such page', '没有这个页面'],
+    'На главную': ['To the main page', '返回首页'],
+    'Не удалось получить список игр.': ['Couldn’t get the games.', '无法获取游戏列表。'],
+    'Сейчас никто не играет. Игры появятся здесь, когда их создадут в wc3-launcher.': ['Nobody is playing now. Games show here when they’re made in wc3-launcher.', '现在没有人在玩。在 wc3-launcher 中创建的游戏会显示在这里。'],
+    // Users.
+    'Нет такого пользователя': ['No such user', '没有这个用户'],
+    'Он ещё не заходил на сайт, или имя другое.': ['They haven’t been to the site yet, or the name is another.', '该用户尚未访问本站，或名字不同。'],
+    'на сайте с {date}': ['here since {date}', '{date} 加入'],
+    'Профиль в Discord': ['Discord profile', 'Discord 个人资料'],
+    'Посты': ['Posts', '帖子'],
+    // Posts.
+    'версия {v}': ['version {v}', '版本 {v}'],
+    'Превью': ['Preview', '预览图'],
+    'Миникарта': ['Minimap', '小地图'],
+    'ответ на {n}': ['answers {n}', '回复 {n} 个'],
+    'файлов: {n}': ['files: {n}', '文件：{n}'],
+    'Ещё': ['More', '更多'],
+    'Постов пока нет.': ['No posts yet.', '还没有帖子。'],
+    'Новый пост': ['New post', '新帖子'],
+    'Ответить': ['Reply', '回复'],
+    'Удалить пост?': ['Delete the post?', '删除这个帖子？'],
+    'Удалить': ['Delete', '删除'],
+    'Нет такого поста': ['No such post', '没有这个帖子'],
+    'Пост': ['Post', '帖子'],
+    'Ответ на': ['An answer to', '回复的是'],
+    'Ссылка на этот ответ': ['A link to this answer', '此回复的链接'],
+    'Продолжить ветку ({n}) →': ['Continue the thread ({n}) →', '继续查看此分支（{n}）→'],
+    'Свернуть': ['Fold', '收起'],
+    'Развернуть ({n})': ['Unfold ({n})', '展开（{n}）'],
+    'Обсуждение ({n})': ['Discussion ({n})', '讨论（{n}）'],
+    'Ответов пока нет': ['No answers yet', '还没有回复'],
+    'Показана только часть: дальше — по ссылкам на ответы.': ['Only a part is shown: the rest by the answers’ links.', '只显示了一部分：其余请通过回复的链接查看。'],
+    'Чтобы писать, {link}.': ['To write, {link}.', '要发帖，请{link}。'],
+    'войдите через Discord': ['sign in with Discord', '通过 Discord 登录'],
+    'Загрузка {name}…': ['Uploading {name}…', '正在上传 {name}…'],
+    'картинки': ['the image', '图片'],
+    '{name}: {size}, а картинка — до {max}': ['{name}: {size}, and an image is up to {max}', '{name}：{size}，图片最大 {max}'],
+    '{name}: {size}, а файл — до {max}': ['{name}: {size}, and a file is up to {max}', '{name}：{size}，文件最大 {max}'],
+    '{name}: {size}, а свободно {free} из {all}': ['{name}: {size}, and {free} of {all} is free', '{name}：{size}，剩余空间 {free}（共 {all}）'],
+    'Не загружено: {e}': ['Not uploaded: {e}', '未上传：{e}'],
+    'Ваш ответ': ['Your answer', '你的回复'],
+    'Текст поста': ['The post’s text', '帖子内容'],
+    'Пост — это текст (markdown как в Discord). Его поля — элементы в начале строки: ': ['A post is its text (markdown as in Discord). Its fields are elements at a line’s start: ', '帖子就是文本（与 Discord 相同的 markdown）。字段是行首的元素：'],
+    'Заголовок': ['Title', '标题'],
+    ' (у комментария не нужен), ': [' (a comment needs none), ', '（评论不需要），'],
+    ' (через пробел, любое написание), ': [' (space-separated, any spelling), ', '（用空格分隔，任意写法），'],
+    'id поста': ['post id', '帖子 id'],
+    ' (файлы, перетащенные в текст, добавляются сюда сами). Ctrl+B, I, U; # и @ подсказывают.': [' (files dropped into the text are added here). Ctrl+B, I, U; # and @ suggest.', '（拖入文本的文件会自动添加到这里）。Ctrl+B、I、U；# 和 @ 会给出提示。'],
+    'Файлы (или перетащите в текст)': ['Files (or drop them into the text)', '文件（或拖入文本）'],
+    'Файлы и картинки (или перетащите и вставьте прямо в текст)': ['Files and images (or drop or paste them right into the text)', '文件和图片（或直接拖放、粘贴到文本中）'],
+    'Опубликовать': ['Publish', '发布'],
+    'Не опубликовано: {e}': ['Not published: {e}', '未发布：{e}'],
+    'Всё на сайте находится по тегам. У тега есть названия на разных языках и другие написания, все они ведут к нему. Несколько тегов сразу: /t/model+asset.': ['Everything on the site is found by tags. A tag has names in several languages and other spellings, all leading to it. Several tags at once: /t/model+asset.', '站内一切都通过标签查找。标签有多种语言的名称和其他写法，都指向同一个标签。同时多个标签：/t/model+asset。'],
+    'Тегов пока нет.': ['No tags yet.', '还没有标签。'],
+    // Files.
+    'МБ': ['MB', 'MB'],
+    'КБ': ['KB', 'KB'],
+    '{used} из {limit}': ['{used} of {limit}', '{used} / {limit}'],
+    'не учитывается в лимите': ['not counted in the limit', '不计入限额'],
+    'Не учитывать в лимите владельца': ['Not counted in the owner’s limit', '不计入所有者的限额'],
+    'вне лимита': ['outside the limit', '不计限额'],
+    'Удалить {name}?': ['Delete {name}?', '删除 {name}？'],
+    'Войдите через Discord': ['Sign in with Discord', '通过 Discord 登录'],
+    ', чтобы видеть свои файлы.': [' to see your files.', '以查看你的文件。'],
+    'Карты, модели и прочее загружаются из VS Code (расширение WarRaft: «Опубликовать на WarRaft»), картинки — в постах. Файл до {file}, картинка до {image}.': ['Maps, models and the rest are uploaded from VS Code (the WarRaft extension: “Publish to WarRaft”), images in posts. A file up to {file}, an image up to {image}.', '地图、模型等从 VS Code 上传（WarRaft 扩展：“Publish to WarRaft”），图片在帖子中上传。文件最大 {file}，图片最大 {image}。'],
+    'Файлов пока нет.': ['No files yet.', '还没有文件。'],
+    'VS Code не подключён. В расширении WarRaft: «Войти на WarRaft».': ['VS Code isn’t connected. In the WarRaft extension: “Sign In to WarRaft”.', 'VS Code 未连接。在 WarRaft 扩展中：“Sign In to WarRaft”。'],
+    'с {from}, бессрочно; последний раз {last}': ['since {from}, no expiry; last used {last}', '自 {from} 起，永久有效；最近使用 {last}'],
+    'Отключить': ['Disconnect', '断开'],
+    'Вход из VS Code': ['Signing in from VS Code', '从 VS Code 登录'],
+    'Ссылка неполная: начните вход из VS Code заново.': ['The link is incomplete: start signing in from VS Code again.', '链接不完整：请从 VS Code 重新开始登录。'],
+    'Разрешить VS Code (расширение WarRaft) публиковать файлы и посты от имени {name}? Отключить можно в «Моих файлах».': ['Allow VS Code (the WarRaft extension) to publish files and posts as {name}? It can be disconnected in “My files”.', '允许 VS Code（WarRaft 扩展）以 {name} 的身份发布文件和帖子吗？可以在“我的文件”中断开。'],
+    'Готово: вернитесь в VS Code.': ['Done: go back to VS Code.', '完成：请返回 VS Code。'],
+    'Разрешить': ['Allow', '允许'],
+    // Administration.
+    'Здесь ничего нет для вас.': ['Nothing here for you.', '这里没有你可用的内容。'],
+    'Пользователи': ['Users', '用户'],
+    'Названия по языкам (ru, en, uk ...), другие написания через запятую. Тег, который пишут иначе, объединяется с основным: его посты переходят к основному.': ['Names by language (ru, en, zh ...), other spellings comma-separated. A tag written otherwise is merged into the main one: its posts go to it.', '按语言的名称（ru、en、zh ...），其他写法用逗号分隔。其他写法的标签会合并到主标签：其帖子转到主标签。'],
+    'создан постом ({lang})': ['made by a post ({lang})', '由帖子创建（{lang}）'],
+    'тег сайта': ['the site’s tag', '站点标签'],
+    'Названия': ['Names', '名称'],
+    'Написания': ['Spellings', '写法'],
+    'Объединить с': ['Merge into', '合并到'],
+    'тег': ['tag', '标签'],
+    'Сохранить': ['Save', '保存'],
+    '#{a} объединён с #{b}': ['#{a} merged into #{b}', '#{a} 已合并到 #{b}'],
+    'Сохранено': ['Saved', '已保存'],
+    'Лимиты загрузки': ['Upload limits', '上传限额'],
+    'Сервер занят:': ['The server’s used:', '服务器已用：'],
+    'На пользователя, МБ': ['A user, MB', '每个用户，MB'],
+    'Всего на сервере, МБ': ['The server in all, MB', '服务器总计，MB'],
+    'Файл, МБ (до 100)': ['A file, MB (up to 100)', '单个文件，MB（最多 100）'],
+    'Картинка, МБ (до 100)': ['An image, MB (up to 100)', '单张图片，MB（最多 100）'],
+    // The theme's page.
+    'Фон': ['Background', '背景'],
+    'Светлой темы': ['The light theme’s', '浅色主题'],
+    'Тёмной темы': ['The dark theme’s', '深色主题'],
+    'Цвета по умолчанию': ['Default colours', '默认颜色'],
+    'Остальные цвета сайта выводятся из фона, так что текст читается при любом выборе.': ['The site’s other colours come from the background, so the text reads whatever you pick.', '站点的其他颜色都由背景推导，所以无论怎么选，文字都清晰可读。'],
+}
+
+const KEY = 'lang'
+
+/** The language: picked, else the browser's (Ukrainian and Belarusian read Russian), else English. */
+function initial() {
+    const kept = localStorage.getItem(KEY)
+    if (LANGS.some(([c]) => c === kept)) return kept
+    for (const l of navigator.languages ?? [navigator.language]) {
+        const c = l.slice(0, 2).toLowerCase()
+        if (c === 'ru' || c === 'uk' || c === 'be') return 'ru'
+        if (c === 'zh') return 'zh'
+        if (c === 'en') return 'en'
+    }
+    return 'en'
+}
+
+export let lang = initial()
+document.documentElement.lang = lang
+
+/** `ru` in the page's language, `{name}`s from `values`. */
+export function t(ru, values = {}) {
+    const i = lang === 'en' ? 0 : lang === 'zh' ? 1 : -1
+    const s = i < 0 ? ru : STRINGS[ru]?.[i] ?? ru
+    return s.replace(/\{(\w+)\}/g, (m, k) => (k in values ? String(values[k]) : m))
+}
+
+/** Dates and numbers' locale. */
+export const locale = () => (lang === 'zh' ? 'zh-CN' : lang)
+
+const listeners = new Set()
+
+/** `f` called when the language changes. */
+export function onLang(f) {
+    listeners.add(f)
+    return () => listeners.delete(f)
+}
+
+/** The language changed: kept, and everything shown in it. */
+export function setLang(l) {
+    if (l === lang || !LANGS.some(([c]) => c === l)) return
+    lang = l
+    localStorage.setItem(KEY, l)
+    document.documentElement.lang = l
+    for (const f of listeners) f(l)
+}
+
+/** The page's own HTML (the top): `data-t` its text, `data-t-tip` its tooltip and label, in the language. */
+export function translateStatic(root = document) {
+    for (const el of root.querySelectorAll('[data-t]')) el.textContent = t(el.dataset.t)
+    for (const el of root.querySelectorAll('[data-t-tip]')) {
+        el.dataset.tip = t(el.dataset.tTip)
+        if (el.hasAttribute('aria-label')) el.setAttribute('aria-label', t(el.dataset.tTip))
+    }
+    document.querySelector('meta[name=description]')?.setAttribute('content', t('Warcraft III: игры, карты, модели, текстуры.'))
+}

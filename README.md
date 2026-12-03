@@ -135,6 +135,18 @@ the most used first (`GET /api/tags/search?q=`), users by name
 words are typed. A shown `#tag` is a link to its
 posts (`/t/<as written>`: any spelling finds the tag).
 
+## Languages
+
+The site speaks Russian, English and Chinese (`public/js/i18n.mjs`): a
+text is written in Russian where it's shown, `t('Карты')`, and is its
+own key; `STRINGS` gives it in English and Chinese (`{name}` a value put
+in). The top's switch (RU EN 中, `lang-switch.mjs`) changes it at once,
+nothing reloaded: the top, the account and the page drawn again. It's
+kept (`localStorage`), else the browser's, else English. The API is told
+it (`X-Lang`) for tags' names (`tags.json`: `ru`, `en`, `uk`, `zh`; a
+language added there is added to the tags on the next start). What
+users write stays as written.
+
 ## Files
 
 `src/files.rs`: uploaded by users (maps, models ... from VS Code, the

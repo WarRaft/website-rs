@@ -1,7 +1,9 @@
+import {t} from '../i18n.mjs'
+
 /** The main page: the games hosted now (/api/games), for wc3-launcher's lobby. */
 export async function games(main) {
     document.title = 'WarRaft'
-    main.innerHTML = '<h1>Игры</h1><div class="games text-muted">Загрузка…</div>'
+    main.innerHTML = `<h1>${t('Игры')}</h1><div class="games text-muted">${t('Загрузка…')}</div>`
     const list = main.querySelector('.games')
     let items
     try {
@@ -9,11 +11,11 @@ export async function games(main) {
         if (!r.ok) throw new Error(r.statusText)
         items = await r.json()
     } catch (_) {
-        list.textContent = 'Не удалось получить список игр.'
+        list.textContent = t('Не удалось получить список игр.')
         return
     }
     if (!items.length) {
-        list.textContent = 'Сейчас никто не играет. Игры появятся здесь, когда их создадут в wc3-launcher.'
+        list.textContent = t('Сейчас никто не играет. Игры появятся здесь, когда их создадут в wc3-launcher.')
         return
     }
     list.classList.remove('text-muted')

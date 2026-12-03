@@ -3,10 +3,11 @@
 import {icon} from '../icons.mjs'
 import {h, api, me} from '../dom.mjs'
 import {size} from './files.mjs'
+import {t as tr, locale} from '../i18n.mjs'
 import {render, editor} from '../md-dom.mjs'
 import {parse, plain} from '../md.mjs'
 
-const when = ms => new Date(ms).toLocaleString('ru', {dateStyle: 'medium', timeStyle: 'short'})
+const when = ms => new Date(ms).toLocaleString(locale(), {dateStyle: 'medium', timeStyle: 'short'})
 
 /** Tags' link (several: posts with all of them); tags are {id, name}. */
 const tagLink = tags => h('a.tag', {href: `/t/${tags.map(t => encodeURIComponent(t.id)).join('+')}`}, '#' + tags.map(t => t.name).join(' #'))
@@ -33,7 +34,7 @@ function filesOf(p) {
     const other = p.files.filter(f => !f.image)
     return h('div.files', {},
         images.length ? h('div.images', {}, ...images.map(f => h('a', {href: f.url, target: '_blank'}, h('img', {src: f.url, alt: f.name, loading: 'lazy'})))) : null,
-        ...other.map(f => h('div.download', {}, h('a', {href: f.url}, icon('download'), ' ', f.name), h('span.text-muted', {}, ` ${size(f.size)}`, f.version ? ` · версия ${f.version}` : ''))))
+        ...other.map(f => h('div.download', {}, h('a', {href: f.url}, icon('download'), ' ', f.name), h('span.text-muted', {}, ` ${size(f.size)}`, f.version ? ` · ${tr('версия {v}', {v: f.version})}` : ''))))
 }
 
 /**
@@ -45,7 +46,7 @@ function pictures(p) {
     const one = (f, caption) => f && h('figure.map-picture', {},
         h('a', {href: f.url, target: '_blank'}, h('img', {src: f.url, alt: caption, width: 256, height: 256, loading: 'lazy'})),
         h('figcaption.text-muted', {}, caption))
-    return h('div.map-pictures', {}, one(p.preview, 'Превью'), one(p.minimap, 'Миникарта'))
+    return h('div.map-pictures', {}, one(p.preview, tr('Превью')), one(p.minimap, tr('Миникарта')))
 }
 
 /** A post in a list: its title or the start of its text, who, when, tags
@@ -61,15 +62,15 @@ export function card(p) {
         h('div.card-head', {}, h('a.card-title', {href: `/post/${p.id}`}, head), v && !head.endsWith(v) ? h('span.version', {}, v) : null),
         h('div.meta.text-muted', {},
             byline(p.author), ' · ', when(p.created),
-            p.answers.length ? ` · ответ на ${p.answers.length}` : '',
-            p.files?.length ? ` · файлов: ${p.files.length}` : ''),
+            p.answers.length ? ` · ${tr('ответ на {n}', {n: p.answers.length})}` : '',
+            p.files?.length ? ` · ${tr('файлов: {n}', {n: p.files.length})}` : ''),
         p.tags.length ? h('div.tags', {}, ...p.tags.map(t => tagLink([t]))) : null)
 }
 
 /** Posts with all `tags` (none: all; by `author` if given), newest first, more on asking. */
 export async function postList(box, tags, author) {
     const list = h('div.cards')
-    const more = h('button', {type: 'button'}, icon('more'), h('span.label', {}, 'Ещё'))
+    const more = h('button', {type: 'button'}, icon('more'), h('span.label', {}, tr('Ещё')))
     box.append(list)
     let last = null
     const load = async () => {
@@ -81,10 +82,10 @@ export async function postList(box, tags, author) {
         try {
             items = await api(`posts?${q}`)
         } catch (e) {
-            list.append(h('p.text-muted', {}, `Не удалось загрузить: ${e.message}`))
+            list.append(h('p.text-muted', {}, tr('Не удалось загрузить: {e}', {e: e.message})))
             return
         }
-        if (!items.length && !last) list.append(h('p.text-muted', {}, 'Постов пока нет.'))
+        if (!items.length && !last) list.append(h('p.text-muted', {}, tr('Постов пока нет.')))
         list.append(...items.map(card))
         last = items.at(-1)?.id
         if (items.length === 50) box.append(more)
@@ -106,7 +107,7 @@ export async function tagged(main, title, ids, about, narrow = ['asset', 'articl
     document.title = `${title} · WarRaft`
     main.append(h('div.page-head', {},
         h('h1', {}, title),
-        h('a.button', {href: `/new?tags=${tags.map(t => encodeURIComponent(t.name)).join(',')}`}, icon('plus'), h('span.label', {}, 'Новый пост'))))
+        h('a.button', {href: `/new?tags=${tags.map(t => encodeURIComponent(t.name)).join(',')}`}, icon('plus'), h('span.label', {}, tr('Новый пост')))))
     if (about) main.append(h('p.text-muted', {}, about))
     const more = await tagsOf(narrow.filter(n => !tags.some(t => t.id === n)))
     if (tags.length && more.length) main.append(h('div.tags.narrow', {}, ...more.map(t => tagLink([...tags, t]))))
@@ -124,12 +125,12 @@ const NEST = 8
 /** A post's actions: reply (a form under it), delete (its author's, or by the right). */
 function actions(p, user, {onReply, onDeleted}) {
     return h('div.actions', {},
-        user ? h('button', {type: 'button', onclick: onReply}, icon('reply'), h('span.label', {}, 'Ответить')) : null,
+        user ? h('button', {type: 'button', onclick: onReply}, icon('reply'), h('span.label', {}, tr('Ответить'))) : null,
         user?.id === p.author.id || user?.rights?.includes('delete_posts') ? h('button', {type: 'button', onclick: async () => {
-            if (!confirm('Удалить пост?')) return
+            if (!confirm(tr('Удалить пост?'))) return
             await api(`posts/${p.id}`, {method: 'DELETE'})
             onDeleted()
-        }}, icon('trash'), h('span.label', {}, 'Удалить')) : null)
+        }}, icon('trash'), h('span.label', {}, tr('Удалить'))) : null)
 }
 
 /**
@@ -143,12 +144,12 @@ export async function post(main, id) {
     try {
         v = await api(`posts/${id}`)
     } catch (e) {
-        document.title = 'Не найдено · WarRaft'
-        main.append(h('h1', {}, 'Нет такого поста'), h('p', {}, h('a', {href: '/'}, 'На главную')))
+        document.title = `${tr('Не найдено')} · WarRaft`
+        main.append(h('h1', {}, tr('Нет такого поста')), h('p', {}, h('a', {href: '/'}, tr('На главную'))))
         return
     }
     const p = v.post
-    document.title = `${p.title ?? 'Пост'} · WarRaft`
+    document.title = `${p.title ?? tr('Пост')} · WarRaft`
     const user = await me()
     // Shown again (a reply made, a post deleted), the place kept.
     const again = hash => {
@@ -172,7 +173,7 @@ export async function post(main, id) {
         form.querySelector('[contenteditable], textarea')?.focus()
     }
 
-    if (v.answers.length) main.append(h('section.answers-to', {}, h('h3.text-muted', {}, 'Ответ на'), h('div.cards', {}, ...v.answers.map(card))))
+    if (v.answers.length) main.append(h('section.answers-to', {}, h('h3.text-muted', {}, tr('Ответ на')), h('div.cards', {}, ...v.answers.map(card))))
     const head = h('article.post.block', {},
         p.title ? h('div.post-head', {}, h('h1', {}, p.title), version(p) && !p.title.endsWith(version(p)) ? h('span.version', {}, version(p)) : null) : null,
         h('div.meta.text-muted', {}, byline(p.author), ' · ', when(p.created)),
@@ -197,7 +198,7 @@ export async function post(main, id) {
         const body = h('div.reply-body', {},
             h('div.meta.text-muted', {},
                 byline(t.author), ' · ',
-                h('a.text-muted', {href: `/post/${t.id}`, 'data-tip': 'Ссылка на этот ответ'}, when(t.created))),
+                h('a.text-muted', {href: `/post/${t.id}`, 'data-tip': tr('Ссылка на этот ответ')}, when(t.created))),
             t.title ? h('h4', {}, t.title) : null,
             pictures(t),
             t.text ? render(t.text) : null,
@@ -206,14 +207,14 @@ export async function post(main, id) {
         body.append(actions(t, user, {onReply: () => replyUnder(body, t.id, depth), onDeleted: () => again()}))
         const el = h('div.reply', {id: `p-${t.id}`}, body)
         if (kids.length && depth >= NEST) {
-            el.append(h('a.reply-more', {href: `/post/${t.id}`}, `Продолжить ветку (${count(t.id)}) →`))
+            el.append(h('a.reply-more', {href: `/post/${t.id}`}, tr('Продолжить ветку ({n}) →', {n: count(t.id)})))
         } else if (kids.length) {
             const replies = h('div.replies', {}, ...kids.map(k => node(k, depth + 1)))
             // Folded by the button beside its actions.
-            const fold = h('button.reply-fold', {type: 'button', 'aria-expanded': 'true'}, 'Свернуть')
+            const fold = h('button.reply-fold', {type: 'button', 'aria-expanded': 'true'}, tr('Свернуть'))
             fold.addEventListener('click', () => {
                 const shut = replies.hidden = !replies.hidden
-                fold.textContent = shut ? `Развернуть (${count(t.id)})` : 'Свернуть'
+                fold.textContent = shut ? tr('Развернуть ({n})', {n: count(t.id)}) : tr('Свернуть')
                 fold.setAttribute('aria-expanded', String(!shut))
             })
             body.querySelector(':scope > .actions').append(fold)
@@ -223,9 +224,9 @@ export async function post(main, id) {
     }
     const top = children.get(p.id) ?? []
     main.append(h('section.thread', {},
-        h('h3', {}, v.thread.length ? `Обсуждение (${v.thread.length}${v.more ? '+' : ''})` : 'Ответов пока нет'),
+        h('h3', {}, v.thread.length ? tr('Обсуждение ({n})', {n: `${v.thread.length}${v.more ? '+' : ''}`}) : tr('Ответов пока нет')),
         ...top.map(t => node(t, 1)),
-        v.more ? h('p.text-muted', {}, 'Показана только часть: дальше — по ссылкам на ответы.') : null))
+        v.more ? h('p.text-muted', {}, tr('Показана только часть: дальше — по ссылкам на ответы.')) : null))
     // A reply just made (or a link to one): shown.
     const target = location.hash && document.getElementById(location.hash.slice(1))
     if (target) {
@@ -236,10 +237,10 @@ export async function post(main, id) {
 
 /** /new?answers=a,b&tags=x: a new post (signed in). */
 export async function newPost(main) {
-    document.title = 'Новый пост · WarRaft'
-    main.append(h('h1', {}, 'Новый пост'))
+    document.title = `${tr('Новый пост')} · WarRaft`
+    main.append(h('h1', {}, tr('Новый пост')))
     if (!await me()) {
-        main.append(h('p', {}, 'Чтобы писать, ', h('a', {href: '/api/auth/login'}, 'войдите через Discord'), '.'))
+        main.append(h('p', {}, ...tr('Чтобы писать, {link}.').split(/(\{link\})/).map(s => s === '{link}' ? h('a', {href: '/api/auth/login'}, tr('войдите через Discord')) : s)))
         return
     }
     const q = new URLSearchParams(location.search)
@@ -284,14 +285,14 @@ function composer(o) {
     // checked first (the limits, what's used), then uploaded, then named
     // in <files>.
     const upload = async file => {
-        status.textContent = `Загрузка ${file.name || 'картинки'}…`
+        status.textContent = tr('Загрузка {name}…', {name: file.name || tr('картинки')})
         try {
             const name = file.name || `image.${(file.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`
             const room = await api('files')
             const image = file.type.startsWith('image/')
             const max = image ? room.limits.image : room.limits.file
-            if (file.size > max) throw new Error(`${name}: ${size(file.size)}, а ${image ? 'картинка' : 'файл'} — до ${size(max)}`)
-            if (room.used + file.size > room.limits.user) throw new Error(`${name}: ${size(file.size)}, а свободно ${size(Math.max(0, room.limits.user - room.used))} из ${size(room.limits.user)}`)
+            if (file.size > max) throw new Error(tr(image ? '{name}: {size}, а картинка — до {max}' : '{name}: {size}, а файл — до {max}', {name, size: size(file.size), max: size(max)}))
+            if (room.used + file.size > room.limits.user) throw new Error(tr('{name}: {size}, а свободно {free} из {all}', {name, size: size(file.size), free: size(Math.max(0, room.limits.user - room.used)), all: size(room.limits.user)}))
             const r = await fetch('/api/files', {method: 'POST', headers: {'X-Name': encodeURIComponent(name), 'Content-Type': file.type || 'application/octet-stream'}, body: file})
             const v = await r.json()
             if (!r.ok) throw new Error(v?.error ?? r.statusText)
@@ -299,7 +300,7 @@ function composer(o) {
             attached.append(v.image ? h('img', {src: v.url, alt: v.name}) : h('span.download', {}, icon('download'), ' ', v.name))
             status.textContent = ''
         } catch (e) {
-            status.textContent = `Не загружено: ${e.message}`
+            status.textContent = tr('Не загружено: {e}', {e: e.message})
         }
     }
     const tagItems = async q => (await api(`tags/search?q=${encodeURIComponent(q)}`)).map(t => ({
@@ -311,7 +312,7 @@ function composer(o) {
     // What's typed shown as it will be; images pasted or dropped uploaded.
     const text = editor({
         value: start,
-        placeholder: o.reply ? 'Ваш ответ' : 'Текст поста',
+        placeholder: o.reply ? tr('Ваш ответ') : tr('Текст поста'),
         onPasteFiles: async list => {
             for (const f of list) await upload(f)
         },
@@ -337,14 +338,14 @@ function composer(o) {
     const code = s => h('code', {}, s)
     const form = h(`form.post-form.block${o.compact ? '.compact' : ''}`, {},
         o.compact ? null : h('p.text-muted.post-help', {},
-            'Пост — это текст (markdown как в Discord). Его поля — элементы в начале строки: ',
-            code('<title>Заголовок</title>'), ' (у комментария не нужен), ', code('<tags>map jass</tags>'), ' (через пробел, любое написание), ',
-            code('<reply>id поста</reply>'), ', ', code('<files>…</files>'), ' (файлы, перетащенные в текст, добавляются сюда сами). Ctrl+B, I, U; # и @ подсказывают.'),
+            tr('Пост — это текст (markdown как в Discord). Его поля — элементы в начале строки: '),
+            code(`<title>${tr('Заголовок')}</title>`), tr(' (у комментария не нужен), '), code('<tags>map jass</tags>'), tr(' (через пробел, любое написание), '),
+            code(`<reply>${tr('id поста')}</reply>`), ', ', code('<files>…</files>'), tr(' (файлы, перетащенные в текст, добавляются сюда сами). Ctrl+B, I, U; # и @ подсказывают.')),
         text.element,
         suggest,
-        h('label', {}, o.compact ? 'Файлы (или перетащите в текст)' : 'Файлы и картинки (или перетащите и вставьте прямо в текст)', picker),
+        h('label', {}, o.compact ? tr('Файлы (или перетащите в текст)') : tr('Файлы и картинки (или перетащите и вставьте прямо в текст)'), picker),
         attached,
-        h('button', {type: 'submit'}, icon('send'), h('span.label', {}, o.reply ? 'Ответить' : 'Опубликовать')),
+        h('button', {type: 'submit'}, icon('send'), h('span.label', {}, o.reply ? tr('Ответить') : tr('Опубликовать'))),
         status)
     form.addEventListener('submit', async e => {
         e.preventDefault()
@@ -354,7 +355,7 @@ function composer(o) {
             const {id} = await api('posts', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text: value})})
             o.onDone(id)
         } catch (err) {
-            status.textContent = `Не опубликовано: ${err.message}`
+            status.textContent = tr('Не опубликовано: {e}', {e: err.message})
         }
     })
     // Where to write first: the title, or the text after the <reply>.
@@ -364,8 +365,8 @@ function composer(o) {
 
 /** /tags: every tag, the most used first. */
 export async function allTags(main) {
-    document.title = 'Теги · WarRaft'
-    main.append(h('h1', {}, 'Теги'), h('p.text-muted', {}, 'Всё на сайте находится по тегам. У тега есть названия на разных языках и другие написания, все они ведут к нему. Несколько тегов сразу: /t/model+asset.'))
+    document.title = `${tr('Теги')} · WarRaft`
+    main.append(h('h1', {}, tr('Теги')), h('p.text-muted', {}, tr('Всё на сайте находится по тегам. У тега есть названия на разных языках и другие написания, все они ведут к нему. Несколько тегов сразу: /t/model+asset.')))
     let tags = []
     try {
         tags = await api('tags')
@@ -374,5 +375,5 @@ export async function allTags(main) {
     }
     main.append(tags.length
         ? h('div.tags', {}, ...tags.map(t => h('span', {}, tagLink([t]), h('span.text-muted', {}, ` ${t.count}`))))
-        : h('p.text-muted', {}, 'Тегов пока нет.'))
+        : h('p.text-muted', {}, tr('Тегов пока нет.')))
 }

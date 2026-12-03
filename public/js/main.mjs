@@ -1,7 +1,9 @@
 // The site's pages in the browser (an SPA): a path a page, links followed
 // without reloading, the back button as usual. The server gives this
 // same index.html for every path that isn't a file or /api/.
+import {t, onLang, translateStatic} from './i18n.mjs'
 import './theme-switch.mjs'
+import './lang-switch.mjs'
 import {icon} from './icons.mjs'
 import {account} from './account.mjs'
 import {games} from './pages/games.mjs'
@@ -17,12 +19,12 @@ import {user} from './pages/user.mjs'
 const routes = {
     '/': async main => {
         await games(main)
-        main.append(h('h2', {}, 'Новое'))
+        main.append(h('h2', {}, t('Новое')))
         await postList(main, [])
     },
-    '/maps': main => tagged(main, 'Карты', ['map']),
-    '/models': main => tagged(main, 'Модели', ['model']),
-    '/textures': main => tagged(main, 'Текстуры', ['texture']),
+    '/maps': main => tagged(main, t('Карты'), ['map']),
+    '/models': main => tagged(main, t('Модели'), ['model']),
+    '/textures': main => tagged(main, t('Текстуры'), ['texture']),
     '/tags': allTags,
     '/new': newPost,
     '/settings': settings,
@@ -65,5 +67,12 @@ addEventListener('click', e => {
 addEventListener('popstate', show)
 // The top's icons (named in its HTML).
 for (const el of document.querySelectorAll('[data-icon]')) el.prepend(icon(el.dataset.icon))
+translateStatic()
 show()
 account(document.querySelector('.account'))
+// Another language: the top, the account and the page drawn in it.
+onLang(() => {
+    translateStatic()
+    show()
+    account(document.querySelector('.account'))
+})
