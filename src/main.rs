@@ -46,7 +46,7 @@ async fn handle(req: hyper::Request<hyper::body::Incoming>) -> Result<Response<h
     if !req.read_body(body).await {
         return Ok(Reply::error(413, "too big").into_response());
     }
-    let reply = if let Some(path) = req.path.strip_prefix("/files/").filter(|_| req.method == Method::GET) {
+    let reply = if let Some(path) = req.path.strip_prefix("/files/").filter(|_| req.method == Method::GET || req.method == Method::HEAD) {
         files::serve(path).await
     } else if let Some(api) = req.path.strip_prefix("/api/") {
         api_reply(api, &req).await

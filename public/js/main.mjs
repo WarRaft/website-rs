@@ -63,8 +63,8 @@ addEventListener('click', e => {
     const a = e.target.closest('a')
     if (!a || a.target || a.origin !== location.origin || e.button !== 0) return
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
-    // The server's (the sign-in): a real visit.
-    if (a.pathname.startsWith('/api/')) return
+    // The server's (the sign-in, a file's download): a real visit.
+    if (a.pathname.startsWith('/api/') || a.pathname.startsWith('/files/') || a.hasAttribute('download')) return
     e.preventDefault()
     if (a.pathname + a.search !== location.pathname + location.search) history.pushState(null, '', a.pathname + a.search)
     show()
