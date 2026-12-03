@@ -31,6 +31,28 @@ and the rest, and the games hosted for wc3-launcher's lobby.
   the site is found by them (a tag a query: models, a race, a map's
   author ...).
 
+## Posts
+
+`src/posts.rs` (the collection `post`): a post is its author (a Discord
+id), a title (none for a comment), its text (shown as text, never HTML),
+up to 10 tags and up to 10 posts it answers (`answers`: ids). When it
+was made is its id's time.
+
+- `GET /api/posts?tags=a,b&before=<id>`: the newest with all those tags,
+  50 a page.
+- `GET /api/posts/<id>`: the post, the posts it answers, its answers.
+- `GET /api/tags`: the tags and how many posts have each.
+- `POST /api/posts` (JSON, signed in), `DELETE /api/posts/<id>` (the
+  author's own).
+
+The pages: `/maps`, `/models`, `/textures` are the tags `map`, `model`,
+`texture`; `/t/a+b` posts with both tags; `/tags`; `/post/<id>`;
+`/new?tags=…&answers=…`.
+
+Signing in: `src/auth.rs` (Discord's OAuth2, `identify` only; the
+session a random key in an HttpOnly cookie, only its SHA-256 in
+`session`, 30 days).
+
 ## The Discord bot
 
 The same binary runs @Raft, the community's bot (by

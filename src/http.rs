@@ -13,12 +13,22 @@ pub struct Req {
     pub path: String,
     query: HashMap<String, String>,
     headers: HeaderMap,
+    /// The body (POST's; at most [`BODY_MAX`]).
+    pub body: Bytes,
 }
 
+/// A request's body at most: 64 KiB.
+pub const BODY_MAX: usize = 64 * 1024;
+
 impl Req {
-    pub fn new<B>(req: &hyper::Request<B>) -> Self {
-        let query = req.uri().query().map(|q| form_urlencoded::parse(q.as_bytes()).into_owned().collect()).unwrap_or_default();
-        Self { method: req.method().clone(), path: req.uri().path().to_string(), query, headers: req.headers().clone() }
+    /// The request read (its body too, if it's at most [`BODY_MAX`]: else
+    /// None).
+    pub async fn read(req: hyper::Request<hyper::body::Incoming>) -> Option<Self> {
+        use http_body_util::{BodyExt, Limited};
+        let (parts, body) = req.into_parts();
+        let body = Limited::new(body, BODY_MAX).collect().await.ok()?.to_bytes();
+        let query = parts.uri.query().map(|q| form_urlencoded::parse(q.as_bytes()).into_owned().collect()).unwrap_or_default();
+        Some(Self { method: parts.method, path: parts.uri.path().to_string(), query, headers: parts.headers, body })
     }
 
     pub fn query(&self, key: &str) -> Option<String> {

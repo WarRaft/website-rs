@@ -131,27 +131,31 @@ pub async fn callback(req: &Req) -> Reply {
 
 /// The signed-in user's id, if the request's session is one (and not
 /// expired).
-async fn user_id(req: &Req) -> Option<String> {
+pub async fn user_id(req: &Req) -> Option<String> {
     let key = req.cookie(SESSION_COOKIE)?;
     let db = crate::db()?;
     let s = db.collection::<mongodb::bson::Document>("session").find_one(doc! { "_id": hash(&key), "expires": { "$gt": DateTime::now() } }).await.ok()??;
     s.get_str("user").ok().map(String::from)
 }
 
-/// GET /api/me: the user signed in, or null.
-pub async fn me(req: &Req) -> Reply {
-    let Some(id) = user_id(req).await else { return Reply::json(200, "null".into()) };
-    let Some(db) = crate::db() else { return Reply::json(200, "null".into()) };
-    let Ok(Some(u)) = db.collection::<mongodb::bson::Document>("user").find_one(doc! { "_id": &id }).await else {
-        return Reply::json(200, "null".into());
-    };
+/// A user as the pages show them: the id, the name, the avatar's address.
+pub fn user_json(id: &str, u: &mongodb::bson::Document) -> serde_json::Value {
     let name = u.get_str("global_name").or_else(|_| u.get_str("username")).unwrap_or("");
     let avatar = match u.get_str("avatar") {
         Ok(a) => format!("https://cdn.discordapp.com/avatars/{id}/{a}.png?size=64"),
         // Discord's default avatars: by the id.
         Err(_) => format!("https://cdn.discordapp.com/embed/avatars/{}.png", id.parse::<u64>().map(|n| (n >> 22) % 6).unwrap_or(0)),
     };
-    Reply::json(200, serde_json::json!({ "id": id, "name": name, "avatar": avatar }).to_string())
+    serde_json::json!({ "id": id, "name": name, "avatar": avatar })
+}
+
+/// GET /api/me: the user signed in, or null.
+pub async fn me(req: &Req) -> Reply {
+    let (Some(id), Some(db)) = (user_id(req).await, crate::db()) else { return Reply::json(200, "null".into()) };
+    match db.collection::<mongodb::bson::Document>("user").find_one(doc! { "_id": &id }).await {
+        Ok(Some(u)) => Reply::json(200, user_json(&id, &u).to_string()),
+        _ => Reply::json(200, "null".into()),
+    }
 }
 
 /// POST /api/auth/logout: the session ended (here and in the browser).

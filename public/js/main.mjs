@@ -5,16 +5,29 @@ import './day-night.mjs'
 import {account} from './account.mjs'
 import {games} from './pages/games.mjs'
 import {settings} from './pages/settings.mjs'
-import {stub, notFound} from './pages/stub.mjs'
+import {notFound} from './pages/stub.mjs'
+import {tagged, byTags, post, newPost, allTags, postList} from './pages/posts.mjs'
+import {h} from './dom.mjs'
 
 /** @type {Record<string, (main: HTMLElement) => void>} */
 const routes = {
-    '/': games,
-    '/maps': main => stub(main, 'Карты', 'Карты для Warcraft III: скачать, обсудить, найти по тегам.'),
-    '/models': main => stub(main, 'Модели', 'Модели (.mdx) с просмотром прямо на странице.'),
-    '/textures': main => stub(main, 'Текстуры', 'Текстуры (.blp) и иконки.'),
-    '/tags': main => stub(main, 'Теги', 'Всё на сайте находится по тегам: раса, автор, тип, карта...'),
+    '/': async main => {
+        await games(main)
+        main.append(h('h2', {}, 'Новое'))
+        await postList(main, [])
+    },
+    '/maps': main => tagged(main, 'Карты', ['map'], 'Карты для Warcraft III: посты с тегом #map.'),
+    '/models': main => tagged(main, 'Модели', ['model'], 'Модели: посты с тегом #model.'),
+    '/textures': main => tagged(main, 'Текстуры', ['texture'], 'Текстуры и иконки: посты с тегом #texture.'),
+    '/tags': allTags,
+    '/new': newPost,
     '/settings': settings,
+}
+
+/** Paths with a part: /t/<tags>, /post/<id>. */
+const prefixed = {
+    '/t/': byTags,
+    '/post/': post,
 }
 
 const main = document.getElementById('page')
@@ -25,18 +38,20 @@ function show() {
         a.toggleAttribute('aria-current', a.getAttribute('href') === path)
     }
     main.replaceChildren()
-    ;(routes[path] ?? notFound)(main)
+    const prefix = Object.keys(prefixed).find(p => path.startsWith(p))
+    if (prefix) prefixed[prefix](main, path.slice(prefix.length))
+    else (routes[path] ?? notFound)(main)
 }
 
 // Links within the site followed here (not a new load); others as usual.
 addEventListener('click', e => {
     const a = e.target.closest('a')
     if (!a || a.target || a.origin !== location.origin || e.button !== 0) return
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
     // The server's (the sign-in): a real visit.
     if (a.pathname.startsWith('/api/')) return
-    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
     e.preventDefault()
-    if (a.pathname !== location.pathname) history.pushState(null, '', a.pathname)
+    if (a.pathname + a.search !== location.pathname + location.search) history.pushState(null, '', a.pathname + a.search)
     show()
 })
 addEventListener('popstate', show)

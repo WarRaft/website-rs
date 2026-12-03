@@ -1,6 +1,7 @@
 mod auth;
 mod bot;
 mod http;
+mod posts;
 mod public;
 
 use bytes::Bytes;
@@ -25,7 +26,7 @@ const CSP: &str = "default-src 'self'; img-src 'self' data: https://cdn.discorda
 /// No HTML made here: `/api/` is JSON (and the sign-in's redirects), a
 /// file of `public/` is itself, every other path the SPA's index.html.
 async fn handle(req: hyper::Request<hyper::body::Incoming>) -> Result<Response<Full<Bytes>>, hyper::http::Error> {
-    let req = Req::new(&req);
+    let Some(req) = Req::read(req).await else { return Ok(Reply::error(413, "too big").into_response()) };
     let reply = if let Some(api) = req.path.strip_prefix("/api/") {
         api_reply(api, &req).await
     } else if req.method != Method::GET && req.method != Method::HEAD {
@@ -50,6 +51,18 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::GET, "auth/login") => auth::login(req),
         (&Method::GET, "auth/discord") => auth::callback(req).await,
         (&Method::POST, "auth/logout") => auth::logout(req).await,
+        (&Method::GET, "posts") => posts::list(req).await,
+        (&Method::GET, "tags") => posts::tags().await,
+        // JSON only: a form on another site can't send it without asking.
+        (&Method::POST, "posts") if req.header("content-type") == Some("application/json") => posts::create(req).await,
+        (m, p) if p.starts_with("posts/") => {
+            let id = &p["posts/".len()..];
+            match *m {
+                Method::GET => posts::one(id).await,
+                Method::DELETE => posts::delete(req, id).await,
+                _ => Reply::error(405, "not allowed"),
+            }
+        }
         _ => Reply::error(404, "not found"),
     }
 }
@@ -68,6 +81,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             .options(mongodb::options::IndexOptions::builder().expire_after(std::time::Duration::ZERO).build())
             .build();
         db.collection::<mongodb::bson::Document>("session").create_index(ttl).await?;
+        posts::indexes(&db).await?;
         let _ = DB.set(db.clone());
         tokio::spawn(bot::run(db));
     } else {
