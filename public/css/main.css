@@ -789,3 +789,10 @@ button.tag {
     font-size: 0.9em;
     white-space: nowrap;
 }
+
+/* Files dragged over the editor. */
+.md-editor.dropping {
+    border-style: dashed;
+    border-color: var(--link);
+    background-color: oklch(from var(--link) l c h / 0.08);
+}

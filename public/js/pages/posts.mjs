@@ -164,15 +164,23 @@ export async function newPost(main) {
         // A space before it unless it's the first or one is there.
         text.value = v.slice(0, close) + (inner.trim() && !/\s$/.test(inner) ? ' ' : '') + word + v.slice(close)
     }
+    // A file (dropped or pasted into the text, or picked): its room
+    // checked first (the limits, what's used), then uploaded, then named
+    // in <files>.
     const upload = async file => {
         status.textContent = `Загрузка ${file.name || 'картинки'}…`
         try {
             const name = file.name || `image.${(file.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`
+            const room = await api('files')
+            const image = file.type.startsWith('image/')
+            const max = image ? room.limits.image : room.limits.file
+            if (file.size > max) throw new Error(`${name}: ${size(file.size)}, а ${image ? 'картинка' : 'файл'} — до ${size(max)}`)
+            if (room.used + file.size > room.limits.user) throw new Error(`${name}: ${size(file.size)}, а свободно ${size(Math.max(0, room.limits.user - room.used))} из ${size(room.limits.user)}`)
             const r = await fetch('/api/files', {method: 'POST', headers: {'X-Name': encodeURIComponent(name), 'Content-Type': file.type || 'application/octet-stream'}, body: file})
             const v = await r.json()
             if (!r.ok) throw new Error(v?.error ?? r.statusText)
             addTo('files', v.id)
-            attached.append(h('img', {src: v.url, alt: v.name}))
+            attached.append(v.image ? h('img', {src: v.url, alt: v.name}) : h('span.download', {}, icon('download'), ' ', v.name))
             status.textContent = ''
         } catch (e) {
             status.textContent = `Не загружено: ${e.message}`
@@ -188,7 +196,9 @@ export async function newPost(main) {
     const text = editor({
         value: start,
         placeholder: 'Текст поста',
-        onPasteFiles: list => list.filter(f => f.type.startsWith('image/')).forEach(upload),
+        onPasteFiles: async list => {
+            for (const f of list) await upload(f)
+        },
         complete: {
             '#': tagItems,
             '<tags>': tagItems,
@@ -200,7 +210,7 @@ export async function newPost(main) {
             })),
         },
     })
-    const picker = h('input', {type: 'file', accept: 'image/png,image/jpeg,image/gif,image/webp', multiple: true})
+    const picker = h('input', {type: 'file', multiple: true})
     picker.addEventListener('change', async () => {
         for (const f of picker.files) await upload(f)
         picker.value = ''
@@ -213,10 +223,10 @@ export async function newPost(main) {
         h('p.text-muted.post-help', {},
             'Пост — это текст (markdown как в Discord). Его поля — элементы в начале строки: ',
             code('<title>Заголовок</title>'), ' (у комментария не нужен), ', code('<tags>map jass</tags>'), ' (через пробел, любое написание), ',
-            code('<reply>id поста</reply>'), ', ', code('<files>…</files>'), ' (картинки сюда добавляются сами). Ctrl+B, I, U; # и @ подсказывают.'),
+            code('<reply>id поста</reply>'), ', ', code('<files>…</files>'), ' (файлы, перетащенные в текст, добавляются сюда сами). Ctrl+B, I, U; # и @ подсказывают.'),
         text.element,
         suggest,
-        h('label', {}, 'Картинки (или вставьте из буфера в текст)', picker),
+        h('label', {}, 'Файлы и картинки (или перетащите и вставьте прямо в текст)', picker),
         attached,
         h('button', {type: 'submit'}, icon('send'), h('span.label', {}, 'Опубликовать')),
         status)

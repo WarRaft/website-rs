@@ -59,8 +59,8 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
     for p in &list {
         // A map's pictures with its files, then taken apart by id.
         let mut ids = p.get_array("files").cloned().unwrap_or_default();
-        let pictures: Vec<Option<String>> = ["preview", "minimap"].iter().map(|k| p.get_object_id(k).ok().map(|o| o.to_hex())).collect();
-        ids.extend(["preview", "minimap"].iter().filter_map(|k| p.get_object_id(k).ok()).map(Bson::ObjectId));
+        let pictures: Vec<Option<String>> = ["preview", "minimap"].iter().map(|k| p.get_str(k).ok().map(String::from)).collect();
+        ids.extend(pictures.iter().flatten().map(|id| Bson::String(id.clone())));
         let mut all = crate::files::json_of(&ids).await;
         let mut take = |id: &Option<String>| {
             let at = all.iter().position(|f| id.is_some() && f["id"].as_str() == id.as_deref())?;
@@ -202,6 +202,9 @@ pub async fn create(req: &Req) -> Reply {
     if !answers.is_empty() && c.count_documents(doc! { "_id": { "$in": &answers } }).await.ok() != Some(answers.len() as u64) {
         return Reply::error(400, "an answered post isn't there");
     }
+    if let Err(r) = versions_go_up(&c, &user.id, &answers, &files).await {
+        return r;
+    }
     // The text kept whole (its elements in it); what they say beside it,
     // for finding and showing.
     let mut post = doc! { "author": &user.id, "text": text, "tags": tags, "answers": answers, "files": files };
@@ -213,6 +216,37 @@ pub async fn create(req: &Req) -> Reply {
         Ok(r) => Reply::json(201, json!({ "id": r.inserted_id.as_object_id().map(|o| o.to_hex()) }).to_string()),
         Err(_) => Reply::error(500, "the database"),
     }
+}
+
+/// Every post the filter finds (none on an error).
+async fn all(c: &mongodb::Collection<Document>, filter: Document) -> Vec<Document> {
+    match c.find(filter).await {
+        Ok(cur) => cur.try_collect().await.unwrap_or_default(),
+        Err(_) => Vec::new(),
+    }
+}
+
+/// A map's versions only go up: a post of the user's answering their
+/// own post (a map's) with files of a version must have each higher than
+/// every version of that post's files and its answers' by them.
+async fn versions_go_up(c: &mongodb::Collection<Document>, user: &str, answers: &[ObjectId], files: &[String]) -> Result<(), Reply> {
+    let new: Vec<semver::Version> = crate::files::by_ids(files).await.iter().filter_map(|f| f.get_str("version").ok()).filter_map(|v| semver::Version::parse(v).ok()).collect();
+    if new.is_empty() || answers.is_empty() {
+        return Ok(());
+    }
+    let maps = all(c, doc! { "_id": { "$in": answers }, "author": user }).await;
+    for map in &maps {
+        let id = map.get_object_id("_id").ok();
+        let versions = all(c, doc! { "answers": id, "author": user }).await;
+        let ids: Vec<String> = std::iter::once(map).chain(&versions).flat_map(|p| p.get_array("files").into_iter().flatten().filter_map(Bson::as_str).map(String::from)).collect();
+        let last = crate::files::by_ids(&ids).await.iter().filter_map(|f| f.get_str("version").ok()).filter_map(|v| semver::Version::parse(v).ok()).max();
+        if let Some(last) = last
+            && let Some(low) = new.iter().find(|v| **v <= last)
+        {
+            return Err(Reply::error(409, &format!("version {low}: the map's last is {last}, a new one is higher")));
+        }
+    }
+    Ok(())
 }
 
 /// DELETE /api/posts/<id>: the author's own post gone, or anyone's by

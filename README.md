@@ -118,11 +118,22 @@ posts (`/t/<as written>`: any spelling finds the tag).
 ## Files
 
 `src/files.rs`: uploaded by users (maps, models ... from VS Code, the
-WarRaft extension's "Publish to WarRaft", with a version; images in
-posts from the site), on disk by their SHA-256 (`FILES_DIR`, the server's
-`/var/www/html/warraft/files`; the same bytes once), described in
-`file`. Served at `/files/<id>/<name>`: an image as itself, the rest a
-download (never a page of the site).
+WarRaft extension's "Publish to WarRaft", with a version; any file in a
+post from the site: picked, pasted or dropped into the text). The bytes
+on disk by their SHA-256 (`FILES_DIR/<first 2 hex>/<sha256>`, the
+server's `/var/www/html/warraft/files`): the same bytes once, `blob`
+counting the files that have them (`_id` the hash, `count`, `size`),
+gone from the disk with the last. A file in `file`: its id short,
+case-sensitive, YouTube's way (11 of `a-zA-Z0-9`, random), its name,
+owner, hash, size, version. Served at `/files/<id>/<name>`: an image as
+itself, the rest a download (never a page of the site). The page and the
+extension check the room before sending (the sizes against `GET
+/api/files`'s limits and what's used); the server checks again.
+
+A map's versions are semantic (semver.org: `1.2.0`, `1.3.0-beta.1`) and
+only go up: a post of the user's answering their own (a map's) with
+files of a version gets 409 unless each is higher than every version of
+that post's files and of its answers' by them.
 
 Limits, Discord's way (`settings` `limits`, the superadmin's at `/admin`):
 a user's files together (100 MB), the server's (20 GB), a file (100 MB:
@@ -130,17 +141,18 @@ what Cloudflare passes), an image (10 MB). An admin marks a file `exempt`:
 not counted in its owner's limit (still in the server's). A user sees
 their files and what they use at `/files`.
 
-- `POST /api/files`: the body the file; `X-Name`, `X-Version`
-  (percent-encoded), `Content-Length`. Taken by extension (Warcraft
+- `POST /api/files`: the body the file; `X-Name`, `X-Version` (a
+  semantic version; percent-encoded), `Content-Length`. Taken by extension (Warcraft
   III's, images, sounds, archives, text); an image checked by its bytes.
 - `GET /api/files`, `DELETE /api/files/<id>`, `PUT /api/files/<id>`
   (`{exempt}`), `GET`/`PUT /api/limits`.
 
 VS Code signs in by a token: it opens `/link?state=…&scheme=vscode`, the
-user agrees, the site makes a token (a year; `session` of the kind
-`token`, only its hash) and sends it to `vscode://warraft.wc3/auth`. The
-extension sends it as `Authorization: Bearer`; it does what the user does
-but make tokens. The user's tokens are at `/files` (revoked there).
+user agrees, the site makes a token (`session` of the kind `token`,
+only its hash; kept till it's revoked: VS Code signs in once) and sends
+it to `vscode://warraft.wc3/auth`. The extension sends it as
+`Authorization: Bearer`; it does what the user does but make tokens. The
+user's tokens are at `/files`, when each was last used (revoked there).
 
 ## The Discord bot
 

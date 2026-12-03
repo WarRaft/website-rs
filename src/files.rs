@@ -1,7 +1,12 @@
 //! Files: uploaded by a user (from VS Code, the WarRaft extension: maps,
-//! models ...; from the site: images in posts), kept on disk by their
-//! SHA-256 (`FILES_DIR/<2>/<sha>`: the same bytes once), described in
-//! Mongo (`file`: the owner, the name, the size, the type, a version).
+//! models ...; from the site: images and the rest in posts). Hashed as
+//! they come (SHA-256) and kept on disk by it, under a folder of its
+//! first two characters (`FILES_DIR/<2>/<sha>`: no folder too big); the
+//! same bytes once: `blob` counts the files that have them (`_id` the
+//! hash, `count`, `size`), the bytes gone with the last. A file
+//! (`file`) is an upload: its id short, YouTube's way (11 of a-z, A-Z,
+//! 0-9: `/files/<id>/<name>`), the owner, the name, the hash, the size,
+//! the type, a version, when.
 //!
 //! Limits (Discord's way; `settings` `limits`, the superadmin's to
 //! change): a user's files together (`user`), the server's (`total`), a
@@ -16,7 +21,7 @@ use crate::http::{Reply, Req};
 use crate::roles::Right;
 use futures_util::TryStreamExt;
 use http_body_util::BodyExt;
-use mongodb::bson::{Bson, Document, doc, oid::ObjectId};
+use mongodb::bson::{Bson, Document, doc};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -47,6 +52,37 @@ fn path_of(sha: &str) -> PathBuf {
 
 fn files() -> Option<mongodb::Collection<Document>> {
     Some(crate::db()?.collection("file"))
+}
+
+fn blobs() -> Option<mongodb::Collection<Document>> {
+    Some(crate::db()?.collection("blob"))
+}
+
+const ID_CHARS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+const ID_LEN: usize = 11;
+
+/// A new file's id: 11 random of a-z, A-Z, 0-9 (62^11: never the same
+/// by chance; the database's unique `_id` says if it were).
+fn new_id() -> String {
+    let mut b = [0u8; ID_LEN];
+    getrandom::fill(&mut b).expect("the system's random numbers");
+    // 62 * 4 = 248: bytes past it would favour some (drawn again).
+    b.iter()
+        .map(|&x| {
+            let mut x = x;
+            while x >= 248 {
+                let mut one = [0u8];
+                getrandom::fill(&mut one).expect("the system's random numbers");
+                x = one[0];
+            }
+            ID_CHARS[(x % 62) as usize] as char
+        })
+        .collect()
+}
+
+/// Whether `id` is one (what's looked up: nothing else).
+pub fn is_id(id: &str) -> bool {
+    id.len() == ID_LEN && id.bytes().all(|c| c.is_ascii_alphanumeric())
 }
 
 #[derive(Clone, Copy, serde::Serialize, Deserialize)]
@@ -100,7 +136,7 @@ fn image_type(head: &[u8]) -> Option<&'static str> {
 
 /// A file as the pages and the extension see it.
 pub fn json(f: &Document) -> Value {
-    let id = f.get_object_id("_id").map(|o| o.to_hex()).unwrap_or_default();
+    let id = f.get_str("_id").unwrap_or_default();
     let name = f.get_str("name").unwrap_or("file");
     let enc: String = form_urlencoded::byte_serialize(name.as_bytes()).collect::<String>().replace('+', "%20");
     json!({
@@ -112,13 +148,13 @@ pub fn json(f: &Document) -> Value {
         "exempt": f.get_bool("exempt").unwrap_or(false),
         "version": f.get_str("version").ok(),
         "owner": f.get_str("owner").unwrap_or(""),
-        "created": f.get_object_id("_id").ok().map(|o| o.timestamp().timestamp_millis()),
+        "created": f.get_datetime("created").ok().map(|d| d.timestamp_millis()),
         "url": format!("/files/{id}/{enc}"),
     })
 }
 
 /// The files of these ids (the ones there), by id.
-pub async fn by_ids(ids: &[ObjectId]) -> Vec<Document> {
+pub async fn by_ids(ids: &[String]) -> Vec<Document> {
     let Some(c) = files() else { return Vec::new() };
     match c.find(doc! { "_id": { "$in": ids } }).await {
         Ok(cur) => cur.try_collect().await.unwrap_or_default(),
@@ -147,8 +183,8 @@ pub async fn upload(req: &Req, body: hyper::body::Incoming) -> Reply {
         return Reply::error(415, &format!("files taken: {}", EXTENSIONS.join(", ")));
     }
     let version = header_text(req, "x-version");
-    if version.as_ref().is_some_and(|v| v.chars().count() > VERSION_MAX) {
-        return Reply::error(400, "a version: up to 32 characters");
+    if version.as_ref().is_some_and(|v| v.chars().count() > VERSION_MAX || semver::Version::parse(v).is_err()) {
+        return Reply::error(400, "X-Version: a semantic version, up to 32 characters (1.2.0, 1.3.0-beta.1)");
     }
     let Some(len) = req.header("content-length").and_then(|l| l.parse::<i64>().ok()).filter(|&l| l > 0) else {
         return Reply::error(411, "Content-Length");
@@ -211,27 +247,52 @@ pub async fn upload(req: &Req, body: hyper::body::Incoming) -> Reply {
         let _ = tokio::fs::remove_file(&tmp).await;
         return Reply::error(415, "not an image (PNG, JPEG, GIF, WebP)");
     }
+    // Counted first, then the bytes put there (over what's there: the
+    // same bytes), so a file deleted meanwhile can't take them away
+    // from this one.
+    let Some(b) = blobs() else { return Reply::error(503, "no database") };
+    if b.update_one(doc! { "_id": &sha }, doc! { "$inc": { "count": 1 }, "$set": { "size": len } }).upsert(true).await.is_err() {
+        let _ = tokio::fs::remove_file(&tmp).await;
+        return Reply::error(500, "the database");
+    }
     let dest = path_of(&sha);
     let _ = tokio::fs::create_dir_all(dest.parent().unwrap()).await;
-    if tokio::fs::try_exists(&dest).await.unwrap_or(false) {
+    if tokio::fs::rename(&tmp, &dest).await.is_err() {
         let _ = tokio::fs::remove_file(&tmp).await;
-    } else if tokio::fs::rename(&tmp, &dest).await.is_err() {
-        let _ = tokio::fs::remove_file(&tmp).await;
+        release(&sha).await;
         return Reply::error(500, "the disk");
     }
     let mut f = doc! {
         "owner": &user, "name": &name, "size": len, "sha256": &sha,
         "type": kind.unwrap_or("application/octet-stream"), "image": kind.is_some(), "exempt": false,
+        "created": mongodb::bson::DateTime::now(),
     };
     if let Some(v) = version {
         f.insert("version", v);
     }
-    match c.insert_one(&f).await {
-        Ok(r) => {
-            f.insert("_id", r.inserted_id);
-            Reply::json(201, json(&f).to_string())
+    // A new id (again if it were taken).
+    for _ in 0..4 {
+        f.insert("_id", new_id());
+        match c.insert_one(&f).await {
+            Ok(_) => return Reply::json(201, json(&f).to_string()),
+            Err(e) if matches!(*e.kind, mongodb::error::ErrorKind::Write(mongodb::error::WriteFailure::WriteError(ref w)) if w.code == 11000) => continue,
+            Err(_) => break,
         }
-        Err(_) => Reply::error(500, "the database"),
+    }
+    release(&sha).await;
+    Reply::error(500, "the database")
+}
+
+/// A file of these bytes gone: their count one less, the bytes gone
+/// with the last.
+async fn release(sha: &str) {
+    let Some(b) = blobs() else { return };
+    let after = b.find_one_and_update(doc! { "_id": sha }, doc! { "$inc": { "count": -1 } }).return_document(mongodb::options::ReturnDocument::After).await;
+    if let Ok(Some(d)) = after
+        && d.get_i32("count").map(i64::from).or_else(|_| d.get_i64("count")).unwrap_or(0) <= 0
+        && b.delete_one(doc! { "_id": sha, "count": { "$lte": 0 } }).await.is_ok_and(|r| r.deleted_count == 1)
+    {
+        let _ = tokio::fs::remove_file(path_of(sha)).await;
     }
 }
 
@@ -240,7 +301,7 @@ pub async fn upload(req: &Req, body: hyper::body::Incoming) -> Reply {
 pub async fn mine(req: &Req) -> Reply {
     let Some(user) = crate::roles::user(req).await else { return Reply::error(401, "sign in") };
     let Some(c) = files() else { return Reply::error(503, "no database") };
-    let list: Vec<Document> = match c.find(doc! { "owner": &user.id }).sort(doc! { "_id": -1 }).await {
+    let list: Vec<Document> = match c.find(doc! { "owner": &user.id }).sort(doc! { "created": -1 }).await {
         Ok(cur) => cur.try_collect().await.unwrap_or_default(),
         Err(_) => return Reply::error(500, "the database"),
     };
@@ -258,20 +319,22 @@ pub async fn mine(req: &Req) -> Reply {
 /// DELETE /api/files/<id>: the owner's, or anyone's by the right to.
 pub async fn delete(req: &Req, id: &str) -> Reply {
     let Some(user) = crate::roles::user(req).await else { return Reply::error(401, "sign in") };
-    let (Some(c), Ok(id)) = (files(), ObjectId::parse_str(id)) else { return Reply::error(404, "no such file") };
+    let Some(c) = files().filter(|_| is_id(id)) else { return Reply::error(404, "no such file") };
     let mut filter = doc! { "_id": id };
     if !user.can(Right::Files) {
         filter.insert("owner", &user.id);
     }
     let Ok(Some(f)) = c.find_one_and_delete(filter).await else { return Reply::error(404, "no such file of yours") };
-    // The bytes gone if no other file has them.
-    if let Ok(sha) = f.get_str("sha256")
-        && c.count_documents(doc! { "sha256": sha }).await.ok() == Some(0)
-    {
-        let _ = tokio::fs::remove_file(path_of(sha)).await;
+    if let Ok(sha) = f.get_str("sha256") {
+        release(sha).await;
     }
+    // Posts keep their texts (a <files> naming it shows nothing of it).
     if let Some(p) = crate::db() {
-        let _ = p.collection::<Document>("post").update_many(doc! { "files": id }, doc! { "$pull": { "files": id } }).await;
+        let posts = p.collection::<Document>("post");
+        let _ = posts.update_many(doc! { "files": id }, doc! { "$pull": { "files": id } }).await;
+        for k in ["preview", "minimap"] {
+            let _ = posts.update_many(doc! { k: id }, doc! { "$unset": { k: "" } }).await;
+        }
     }
     Reply::json(200, "null".into())
 }
@@ -287,7 +350,7 @@ pub async fn set_exempt(req: &Req, id: &str) -> Reply {
         exempt: bool,
     }
     let Ok(s) = serde_json::from_slice::<Set>(&req.body) else { return Reply::error(400, "{exempt}") };
-    let (Some(c), Ok(id)) = (files(), ObjectId::parse_str(id)) else { return Reply::error(404, "no such file") };
+    let Some(c) = files().filter(|_| is_id(id)) else { return Reply::error(404, "no such file") };
     match c.find_one_and_update(doc! { "_id": id }, doc! { "$set": { "exempt": s.exempt } }).return_document(mongodb::options::ReturnDocument::After).await {
         Ok(Some(f)) => Reply::json(200, json(&f).to_string()),
         _ => Reply::error(404, "no such file"),
@@ -324,7 +387,7 @@ pub async fn set_limits(req: &Req) -> Reply {
 /// download); kept for ever (an id's bytes never change).
 pub async fn serve(path: &str) -> Reply {
     let id = path.split('/').next().unwrap_or("");
-    let (Some(c), Ok(id)) = (files(), ObjectId::parse_str(id)) else { return Reply::new(404, "text/plain", "") };
+    let Some(c) = files().filter(|_| is_id(id)) else { return Reply::new(404, "text/plain", "") };
     let Ok(Some(f)) = c.find_one(doc! { "_id": id }).await else { return Reply::new(404, "text/plain", "") };
     let (Ok(sha), Ok(kind)) = (f.get_str("sha256"), f.get_str("type")) else { return Reply::new(404, "text/plain", "") };
     let Ok(file) = tokio::fs::File::open(path_of(sha)).await else { return Reply::new(404, "text/plain", "") };
@@ -339,8 +402,8 @@ pub async fn serve(path: &str) -> Reply {
 }
 
 /// Files a post may have: ids of the poster's own (an admin's: anyone's).
-pub async fn for_post(ids: &[String], user: &crate::roles::User) -> Result<Vec<ObjectId>, Reply> {
-    let mut list: Vec<ObjectId> = ids.iter().filter_map(|i| ObjectId::parse_str(i).ok()).collect();
+pub async fn for_post(ids: &[String], user: &crate::roles::User) -> Result<Vec<String>, Reply> {
+    let mut list: Vec<String> = ids.iter().filter(|i| is_id(i)).cloned().collect();
     list.sort();
     list.dedup();
     if list.len() != ids.len() || list.len() > 10 {
@@ -356,27 +419,31 @@ pub async fn for_post(ids: &[String], user: &crate::roles::User) -> Result<Vec<O
 
 /// A post's picture (a map's preview or minimap): one image of the
 /// poster's (an admin's: anyone's).
-pub async fn picture(id: &str, user: &crate::roles::User) -> Result<ObjectId, Reply> {
+pub async fn picture(id: &str, user: &crate::roles::User) -> Result<String, Reply> {
     let ids = for_post(&[id.to_string()], user).await?;
     let found = by_ids(&ids).await;
     if !found.first().is_some_and(|f| f.get_bool("image").unwrap_or(false)) {
         return Err(Reply::error(400, "a picture is an image"));
     }
-    Ok(ids[0])
+    Ok(ids[0].clone())
 }
 
 /// Files' JSON in the order of `ids` (the ones still there).
 pub async fn json_of(ids: &[Bson]) -> Vec<Value> {
-    let ids: Vec<ObjectId> = ids.iter().filter_map(Bson::as_object_id).collect();
+    let ids: Vec<String> = ids.iter().filter_map(Bson::as_str).map(String::from).collect();
     let found = by_ids(&ids).await;
-    ids.iter().filter_map(|id| found.iter().find(|f| f.get_object_id("_id").ok() == Some(*id))).map(json).collect()
+    ids.iter().filter_map(|id| found.iter().find(|f| f.get_str("_id").ok() == Some(id.as_str()))).map(json).collect()
 }
 
 /// The indexes the queries use (made once at start).
 pub async fn indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
     let c = db.collection::<Document>("file");
-    for keys in [doc! { "owner": 1, "_id": -1 }, doc! { "sha256": 1 }] {
+    for keys in [doc! { "owner": 1, "created": -1 }] {
         c.create_index(mongodb::IndexModel::builder().keys(keys).build()).await?;
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "files.test.rs"]
+mod tests;

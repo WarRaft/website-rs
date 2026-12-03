@@ -77,7 +77,7 @@ async function tokens(main) {
     }
     for (const t of list) {
         const row = h('div.row.block', {},
-            h('span.grow', {}, t.name, ' ', h('span.text-muted', {}, `с ${when(t.created)}, до ${when(t.expires)}`)),
+            h('span.grow', {}, t.name, ' ', h('span.text-muted', {}, `с ${when(t.created)}, бессрочно; последний раз ${when(t.used ?? t.created)}`)),
             h('button', {type: 'button', onclick: async () => {
                 await api(`tokens/${t.id}`, {method: 'DELETE'})
                 row.remove()

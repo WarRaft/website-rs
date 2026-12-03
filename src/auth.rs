@@ -11,8 +11,9 @@
 //!
 //! The extension (VS Code) signs in by a token the site makes (`/link`:
 //! the user agrees, the token goes to VS Code by its URI): a session of
-//! the kind `token` (a year), sent as `Authorization: Bearer`; a token
-//! does what the user does but make tokens.
+//! the kind `token`, kept till the user revokes it (signed in once),
+//! sent as `Authorization: Bearer`; a token does what the user does but
+//! make tokens.
 
 use crate::http::{Reply, Req};
 use mongodb::bson::{DateTime, doc};
@@ -23,8 +24,6 @@ const SESSION_COOKIE: &str = "session";
 const STATE_COOKIE: &str = "oauth_state";
 /// Where to go back to after signing in (a path of this site).
 const BACK_COOKIE: &str = "oauth_back";
-/// A token's life (the extension's): a year.
-const TOKEN_DAYS: i64 = 365;
 /// A session's life: 30 days.
 const SESSION_DAYS: i64 = 30;
 
@@ -145,14 +144,17 @@ pub async fn callback(req: &Req) -> Reply {
         .cookie(cookie(req, SESSION_COOKIE, &key, "/", SESSION_DAYS * 86_400))
 }
 
-/// A session's user (not expired): the session's key's hash, its kind
-/// (`token`: the extension's; else the site's cookie).
+/// A session's user: the session's key's hash, its kind (`token`: the
+/// extension's, kept till it's revoked, when it was last used noted;
+/// else the site's cookie, till it expires).
 async fn session_user(key: &str, token: bool) -> Option<String> {
     let db = crate::db()?;
-    let kind = if token { doc! { "kind": "token" } } else { doc! { "kind": { "$ne": "token" } } };
-    let mut filter = doc! { "_id": hash(key), "expires": { "$gt": DateTime::now() } };
-    filter.extend(kind);
-    let s = db.collection::<mongodb::bson::Document>("session").find_one(filter).await.ok()??;
+    let sessions = db.collection::<mongodb::bson::Document>("session");
+    let s = if token {
+        sessions.find_one_and_update(doc! { "_id": hash(key), "kind": "token" }, doc! { "$set": { "used": DateTime::now() } }).await.ok()??
+    } else {
+        sessions.find_one(doc! { "_id": hash(key), "kind": { "$ne": "token" }, "expires": { "$gt": DateTime::now() } }).await.ok()??
+    };
     s.get_str("user").ok().map(String::from)
 }
 
@@ -172,7 +174,8 @@ async fn cookie_user(req: &Req) -> Option<String> {
 }
 
 /// POST /api/tokens (the site's sign-in; JSON `{name}`): a token for the
-/// extension (a year), given once (only its hash kept).
+/// extension, kept till it's revoked (signed in once), given once (only
+/// its hash kept).
 pub async fn token_new(req: &Req) -> Reply {
     let Some(user) = cookie_user(req).await else { return Reply::error(401, "sign in") };
     let Some(db) = crate::db() else { return Reply::error(503, "no database") };
@@ -184,8 +187,7 @@ pub async fn token_new(req: &Req) -> Reply {
     let name = if name.is_empty() { "VS Code".to_string() } else { name };
     let key = random_key();
     let now = DateTime::now();
-    let expires = DateTime::from_millis(now.timestamp_millis() + TOKEN_DAYS * 86_400_000);
-    let t = doc! { "_id": hash(&key), "user": &user, "kind": "token", "name": &name, "created": now, "expires": expires };
+    let t = doc! { "_id": hash(&key), "user": &user, "kind": "token", "name": &name, "created": now, "used": now };
     match db.collection::<mongodb::bson::Document>("session").insert_one(t).await {
         Ok(_) => Reply::json(201, serde_json::json!({ "token": key }).to_string()),
         Err(_) => Reply::error(500, "the database"),
@@ -207,7 +209,7 @@ pub async fn tokens(req: &Req) -> Reply {
                 "id": t.get_str("_id").unwrap_or(""),
                 "name": t.get_str("name").unwrap_or(""),
                 "created": t.get_datetime("created").map(|d| d.timestamp_millis()).ok(),
-                "expires": t.get_datetime("expires").map(|d| d.timestamp_millis()).ok(),
+                "used": t.get_datetime("used").map(|d| d.timestamp_millis()).ok(),
             })
         })
         .collect();

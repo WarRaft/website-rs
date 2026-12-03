@@ -150,7 +150,7 @@ function pointAt(root, n) {
  * mark: the text typed after it → items, each `{label, insert, hint?,
  * image?}` (`insert` written after the mark, a space after it); by
  * `<name>`: inside that element, its word being typed.
- * @param {{value?: string, placeholder?: string, onInput?: (text: string) => void, onPasteFiles?: (files: File[]) => void,
+ * @param {{value?: string, placeholder?: string, onInput?: (text: string) => void, onPasteFiles?: (files: File[]) => void, // pasted or dropped
  *   complete?: Record<string, (q: string) => Promise<{label: string, insert: string, hint?: string, image?: string}[]>>}} o
  */
 export function editor(o = {}) {
@@ -387,8 +387,18 @@ export function editor(o = {}) {
         if (files.length) o.onPasteFiles?.(files)
         else insert(e.clipboardData.getData('text/plain'))
     })
-    // Dropped text: as text.
+    // Files dragged over it: taken (not opened by the browser), the field
+    // lit; dropped text: as text.
+    const carries = e => [...(e.dataTransfer?.types ?? [])].includes('Files')
+    el.addEventListener('dragover', e => {
+        if (!carries(e)) return
+        e.preventDefault()
+        e.dataTransfer.dropEffect = 'copy'
+        el.classList.add('dropping')
+    })
+    el.addEventListener('dragleave', () => el.classList.remove('dropping'))
     el.addEventListener('drop', e => {
+        el.classList.remove('dropping')
         const files = [...(e.dataTransfer?.files ?? [])]
         if (files.length) {
             e.preventDefault()
