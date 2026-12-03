@@ -70,6 +70,22 @@ Signing in: `src/auth.rs` (Discord's OAuth2, `identify` only; the
 session a random key in an HttpOnly cookie, only its SHA-256 in
 `session`, 30 days).
 
+## Markdown
+
+A post's text is markdown as Discord writes it, read by our own parser
+(`public/js/md.mjs`, no DOM: the extension may use it too): `#`, `##`,
+`###` headings, `-#` small text, `>` and `>>>` quotes, `-`, `*`, `1.`
+lists, code blocks with a language; `**bold**`, `*italic*`, `_italic_`,
+`__underline__`, `~~strike~~`, `||spoiler||`, `` `code` ``,
+`[text](https://…)`, bare links, `\` escaping; `#tag` (the text's tags
+are the post's too) and `@name`, `<@id>` (a user). Its tree knows where
+every part is in the text (each character in exactly one part), so one
+parse gives both the post shown (`md-dom.mjs` `render`: elements and
+text nodes, never HTML; links only http(s)) and the editor
+(`md-dom.mjs` `editor`): Discord's, the text as typed with its marks
+dimmed and what they mark styled while it's typed; Ctrl+B, I, U; its own
+undo; images pasted or dropped uploaded.
+
 ## Files
 
 `src/files.rs`: uploaded by users (maps, models ... from VS Code, the

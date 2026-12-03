@@ -2,6 +2,8 @@
 // new post, every tag.
 import {h, api, me} from '../dom.mjs'
 import {size} from './files.mjs'
+import {render, editor} from '../md-dom.mjs'
+import {hashtags, plain} from '../md.mjs'
 
 const when = ms => new Date(ms).toLocaleString('ru', {dateStyle: 'medium', timeStyle: 'short'})
 
@@ -23,7 +25,8 @@ function filesOf(p) {
 
 /** A post in a list: its title or the start of its text, who, when, tags. */
 export function card(p) {
-    const head = p.title ?? (p.text.length > 140 ? p.text.slice(0, 140) + '…' : p.text)
+    const text = plain(p.text)
+    const head = p.title ?? (text.length > 140 ? text.slice(0, 140) + '…' : text)
     return h('article.card.block', {},
         h('a.card-title', {href: `/post/${p.id}`}, head),
         h('div.meta.text-muted', {},
@@ -101,7 +104,7 @@ export async function post(main, id) {
     main.append(h('article.post.block', {},
         p.title ? h('h1', {}, p.title) : null,
         h('div.meta.text-muted', {}, h('img.avatar', {src: p.author.avatar, alt: '', width: 20, height: 20}), ' ', p.author.name, ' · ', when(p.created)),
-        h('div.text', {}, p.text),
+        p.text ? render(p.text) : null,
         filesOf(p),
         p.tags.length ? h('div.tags', {}, ...p.tags.map(t => tagLink([t]))) : null,
         h('div.actions', {},
@@ -141,6 +144,8 @@ export async function newPost(main) {
             status.textContent = `Не загружено: ${e.message}`
         }
     }
+    // The text: what's typed shown as it will be; images pasted or dropped uploaded.
+    const text = editor({placeholder: 'Текст поста', onPasteFiles: list => list.filter(f => f.type.startsWith('image/')).forEach(upload)})
     const picker = h('input', {type: 'file', accept: 'image/png,image/jpeg,image/gif,image/webp', multiple: true})
     picker.addEventListener('change', async () => {
         for (const f of picker.files) await upload(f)
@@ -155,7 +160,7 @@ export async function newPost(main) {
     }}, '#' + t.name)))).catch(() => {})
     const form = h('form.post-form.block', {},
         h('label', {}, 'Заголовок (у комментария не нужен)', h('input', {name: 'title', maxlength: 200})),
-        h('label', {}, 'Текст', h('textarea', {name: 'text', rows: 10, required: true, maxlength: 100000})),
+        h('div.label', {}, 'Текст ', h('span.text-muted', {}, '(markdown как в Discord: **жирный**, *курсив*, `код`, > цитата, #тег, @имя; Ctrl+B, Ctrl+I, Ctrl+U)'), text.element),
         h('label', {}, 'Теги через запятую (любое написание: «модели», «models», «mdx» — один тег)', h('input', {name: 'tags', value: q.get('tags') ?? ''})),
         suggest,
         h('label', {}, 'Ответ на (id постов через запятую)', h('input', {name: 'answers', value: q.get('answers') ?? ''})),
@@ -163,12 +168,6 @@ export async function newPost(main) {
         attached,
         h('button', {type: 'submit'}, 'Опубликовать'),
         status)
-    form.elements.text.addEventListener('paste', e => {
-        const images = [...e.clipboardData.files].filter(f => f.type.startsWith('image/'))
-        if (!images.length) return
-        e.preventDefault()
-        images.forEach(upload)
-    })
     form.addEventListener('submit', async e => {
         e.preventDefault()
         const f = form.elements
@@ -177,7 +176,8 @@ export async function newPost(main) {
             const {id} = await api('posts', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({title: f.title.value, text: f.text.value, tags: split(f.tags.value), answers: split(f.answers.value), files}),
+                // The text's #tags are the post's too.
+                body: JSON.stringify({title: f.title.value, text: text.value, tags: [...new Set([...split(f.tags.value), ...hashtags(text.value)])], answers: split(f.answers.value), files}),
             })
             history.replaceState(null, '', `/post/${id}`)
             dispatchEvent(new PopStateEvent('popstate'))

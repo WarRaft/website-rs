@@ -1,0 +1,324 @@
+/**
+ * Markdown as Discord writes it, ours: a text parsed into a tree whose
+ * every part knows where it is in the text, so one parse serves both the
+ * post shown (the marks gone) and the editor (the text as typed, its
+ * marks dimmed, what they mark styled). No DOM here: the site's pages
+ * and the VS Code extension may both use it.
+ *
+ * Blocks (at a line's start): `# `, `## `, `### ` headings, `-# `
+ * small text, `> ` a quoted line, `>>> ` the rest quoted, `- `, `* `,
+ * `1. ` list items, ``` code ``` blocks (```lang). Inline: `**bold**`,
+ * `*italic*` and `_italic_`, `__underline__`, `~~strike~~`,
+ * `||spoiler||`, `` `code` ``, `[text](https://…)`, bare `https://…`
+ * (`<https://…>` too), `\` escaping a mark, `#tag` (a post's tag: the
+ * text's are its tags too), `@name` and `<@id>` (Discord's) a user.
+ *
+ * A node: `{type, from, to, parts}`, `parts` in the text's order, each a
+ * node, `{mark: [from, to]}` (a mark: `**`, `# `, `](url)` …) or
+ * `{text: [from, to]}`; covering the node's text exactly. Some have more:
+ * a heading's `level`, a link's and a url's `href`, a code block's
+ * `lang`, a list's `ordered`, an item's `depth`, a hashtag's `tag`, a
+ * mention's `name` or `id`.
+ */
+
+const PUNCT = '\\*_~`|[]()<>#-.>!@'
+
+/** A part of plain text (merged with the one before it if that's text too). */
+function pushText(parts, from, to) {
+    if (from >= to) return
+    const last = parts[parts.length - 1]
+    if (last?.text && last.text[1] === from) last.text[1] = to
+    else parts.push({text: [from, to]})
+}
+
+const isSpace = c => c === ' ' || c === '\t' || c === '\n' || c === '\r'
+const isWord = c => !!c && /[\p{L}\p{N}]/u.test(c)
+const safeUrl = u => /^https?:\/\/[^\s]+$/i.test(u)
+
+/** Where `d` closes a span opened before `from` (lazily, before `to`); -1 if it doesn't. */
+function closing(src, d, from, to) {
+    for (let j = from + 1; j + d.length <= to; j++) {
+        if (src[j] === '\\') {
+            j++
+            continue
+        }
+        // Code inside isn't searched (its marks are its own).
+        if (src[j] === '`') {
+            const n = run(src, j, '`')
+            const end = src.indexOf('`'.repeat(n), j + n)
+            if (end >= 0 && end + n <= to) {
+                j = end + n - 1
+                continue
+            }
+        }
+        if (!src.startsWith(d, j)) continue
+        switch (d) {
+            case '**':
+                if (j + 3 <= to && src[j + 2] === '*' && src[j + 3] !== '*') {
+                    // `***`: the bold's end is the last two.
+                    return j + 1
+                }
+                return j
+            case '*':
+                // (What's past `to` isn't this span's: an outer one's mark.)
+                if (isSpace(src[j - 1]) || src[j - 1] === '*' || (j + 1 < to && src[j + 1] === '*')) continue
+                return j
+            case '_':
+                if (isWord(src[j + 1])) continue
+                return j
+            case '__':
+                if (src[j + 2] === '_') continue
+                return j
+            default:
+                return j
+        }
+    }
+    return -1
+}
+
+/** How many `c` there are at `i`. */
+function run(src, i, c) {
+    let n = 0
+    while (src[i + n] === c) n++
+    return n
+}
+
+/** Inline parts of `src` from `from` to `to`. */
+export function inline(src, from = 0, to = src.length) {
+    const parts = []
+    let i = from
+    while (i < to) {
+        const c = src[i]
+        // An escaped mark: shown as itself.
+        if (c === '\\' && i + 1 < to && PUNCT.includes(src[i + 1])) {
+            parts.push({type: 'escape', from: i, to: i + 2, parts: [{mark: [i, i + 1]}, {text: [i + 1, i + 2]}]})
+            i += 2
+            continue
+        }
+        if (c === '`') {
+            const n = run(src, i, '`')
+            const end = src.indexOf('`'.repeat(n), i + n)
+            if (end > i + n && end + n <= to && src[end + n] !== '`') {
+                parts.push({type: 'code', from: i, to: end + n, parts: [{mark: [i, i + n]}, {text: [i + n, end]}, {mark: [end, end + n]}]})
+                i = end + n
+                continue
+            }
+        }
+        if (c === '[') {
+            const close = src.indexOf('](', i + 1)
+            const end = close >= 0 ? src.indexOf(')', close + 2) : -1
+            if (close > i + 1 && end > close && end < to && !src.slice(i + 1, close).includes('[')) {
+                const href = src.slice(close + 2, end)
+                if (safeUrl(href)) {
+                    parts.push({type: 'link', from: i, to: end + 1, href, parts: [{mark: [i, i + 1]}, ...inline(src, i + 1, close), {mark: [close, end + 1]}]})
+                    i = end + 1
+                    continue
+                }
+            }
+        }
+        if (c === 'h' || c === '<') {
+            const m = /^<?(https?:\/\/[^\s<>]*[^\s<>.,:;"')\]!?])(>?)/i.exec(src.slice(i, to))
+            if (m && (c !== '<' || m[2] === '>') && (c === '<' || !isWord(src[i - 1]))) {
+                const angle = c === '<'
+                const len = m[0].length - (!angle && m[2] ? 1 : 0)
+                const parts2 = angle
+                    ? [{mark: [i, i + 1]}, {text: [i + 1, i + len - 1]}, {mark: [i + len - 1, i + len]}]
+                    : [{text: [i, i + len]}]
+                parts.push({type: 'url', from: i, to: i + len, href: m[1], parts: parts2})
+                i += len
+                continue
+            }
+        }
+        // #tag (a post's tags written in its text) and @name, <@id> (a user).
+        if (c === '#' && !isWord(src[i - 1])) {
+            const m = /^#([\p{L}\p{N}][\p{L}\p{N}_-]{0,31})/u.exec(src.slice(i, to))
+            if (m) {
+                const end = i + m[0].length
+                parts.push({type: 'hashtag', from: i, to: end, tag: m[1], parts: [{mark: [i, i + 1]}, {text: [i + 1, end]}]})
+                i = end
+                continue
+            }
+        }
+        if (c === '@' && !isWord(src[i - 1])) {
+            const m = /^@([\p{L}\p{N}_.]{2,32})/u.exec(src.slice(i, to))
+            if (m) {
+                const end = i + m[0].length
+                parts.push({type: 'mention', from: i, to: end, name: m[1], parts: [{mark: [i, i + 1]}, {text: [i + 1, end]}]})
+                i = end
+                continue
+            }
+        }
+        if (c === '<' && src[i + 1] === '@') {
+            const m = /^<@(\d{5,20})>/.exec(src.slice(i, to))
+            if (m) {
+                const end = i + m[0].length
+                parts.push({type: 'mention', from: i, to: end, id: m[1], parts: [{mark: [i, i + 2]}, {text: [i + 2, end - 1]}, {mark: [end - 1, end]}]})
+                i = end
+                continue
+            }
+        }
+        let done = false
+        for (const [d, type] of [['**', 'bold'], ['__', 'underline'], ['~~', 'strike'], ['||', 'spoiler'], ['*', 'italic'], ['_', 'italic']]) {
+            if (!src.startsWith(d, i)) continue
+            const open = i + d.length
+            if (d === '*' && isSpace(src[open])) continue
+            if (d === '_' && isWord(src[i - 1])) continue
+            const j = closing(src, d, open, to)
+            if (j <= open) continue
+            parts.push({type, from: i, to: j + d.length, parts: [{mark: [i, open]}, ...inline(src, open, j), {mark: [j, j + d.length]}]})
+            i = j + d.length
+            done = true
+            break
+        }
+        if (done) continue
+        pushText(parts, i, i + 1)
+        i++
+    }
+    return parts
+}
+
+/** The lines of `src` from `from` to `to`: each `[start, end]` (end before its `\n`). */
+function lines(src, from, to) {
+    const out = []
+    let at = from
+    while (at <= to) {
+        let end = src.indexOf('\n', at)
+        if (end < 0 || end > to) end = to
+        out.push([at, end])
+        if (end >= to) break
+        at = end + 1
+    }
+    return out
+}
+
+/** A line's block, if it starts one (its mark's length, its type …). */
+function lineBlock(src, a, b) {
+    const line = src.slice(a, b)
+    let m
+    if ((m = /^(#{1,3}) +(?=\S)/.exec(line))) return {type: 'heading', level: m[1].length, mark: m[0].length}
+    if ((m = /^-# +(?=\S)/.exec(line))) return {type: 'subtext', mark: m[0].length}
+    if ((m = /^( *)([-*]|\d{1,9}\.) +(?=\S)/.exec(line))) return {type: 'item', depth: Math.floor(m[1].length / 2), ordered: m[2].endsWith('.'), mark: m[0].length}
+    return null
+}
+
+/** The blocks of `src` from `from` to `to` (`quotes`: whether `>` quotes here). */
+export function blocks(src, from = 0, to = src.length, quotes = true) {
+    const parts = []
+    const ls = lines(src, from, to)
+    let k = 0
+    // The newline after a line: text between the blocks.
+    const newline = end => {
+        if (end < to) pushText(parts, end, end + 1)
+    }
+    while (k < ls.length) {
+        const [a, b] = ls[k]
+        // A code block: ```lang, its lines, ```.
+        if (src.startsWith('```', a)) {
+            const close = src.indexOf('```', a + 3)
+            if (close >= 0 && close + 3 <= to) {
+                const first = src.slice(a + 3, Math.min(b, close))
+                const lang = close > b && /^[\w+#.-]+$/.test(first) ? first : ''
+                const body = a + 3 + (lang ? lang.length + 1 : 0)
+                parts.push({type: 'codeblock', from: a, to: close + 3, lang, parts: [{mark: [a, body]}, ...(close > body ? [{text: [body, close]}] : []), {mark: [close, close + 3]}]})
+                // On from the line the block ends on.
+                while (k < ls.length && ls[k][1] < close + 3) k++
+                if (k < ls.length) {
+                    const [, e] = ls[k]
+                    pushText(parts, close + 3, e)
+                    newline(e)
+                    k++
+                }
+                continue
+            }
+        }
+        if (quotes && src.startsWith('>>> ', a)) {
+            parts.push({type: 'quote', from: a, to, parts: [{mark: [a, a + 4]}, ...blocks(src, a + 4, to, false)]})
+            break
+        }
+        if (quotes && (src.startsWith('> ', a) || (src[a] === '>' && a + 1 === b))) {
+            // Quoted lines together: each its mark and its line's blocks.
+            const q = {type: 'quote', from: a, to: b, parts: []}
+            while (k < ls.length && (src.startsWith('> ', ls[k][0]) || (src[ls[k][0]] === '>' && ls[k][0] + 1 === ls[k][1]))) {
+                const [qa, qb] = ls[k]
+                const m = Math.min(qa + 2, qb)
+                q.parts.push({mark: [qa, m]}, ...blocks(src, m, qb, false))
+                q.to = qb
+                k++
+                if (k < ls.length && (src.startsWith('> ', ls[k][0]) || (src[ls[k][0]] === '>' && ls[k][0] + 1 === ls[k][1]))) pushText(q.parts, qb, qb + 1)
+            }
+            parts.push(q)
+            newline(q.to)
+            continue
+        }
+        const bl = lineBlock(src, a, b)
+        if (bl?.type === 'item') {
+            // Items together: a list (ordered as its first).
+            const list = {type: 'list', ordered: bl.ordered, from: a, to: b, parts: []}
+            while (k < ls.length) {
+                const [ia, ib] = ls[k]
+                const it = lineBlock(src, ia, ib)
+                if (it?.type !== 'item' || it.ordered !== list.ordered) break
+                list.parts.push({type: 'item', depth: it.depth, from: ia, to: ib, parts: [{mark: [ia, ia + it.mark]}, ...inline(src, ia + it.mark, ib)]})
+                list.to = ib
+                k++
+                const next = k < ls.length && lineBlock(src, ls[k][0], ls[k][1])
+                if (next?.type === 'item' && next.ordered === list.ordered) pushText(list.parts, ib, ib + 1)
+            }
+            parts.push(list)
+            newline(list.to)
+            continue
+        }
+        if (bl) {
+            parts.push({type: bl.type, level: bl.level, from: a, to: b, parts: [{mark: [a, a + bl.mark]}, ...inline(src, a + bl.mark, b)]})
+            newline(b)
+            k++
+            continue
+        }
+        // Plain lines together: one run of inline text (a span may cross lines).
+        let end = k
+        while (end + 1 < ls.length) {
+            const [na, nb] = ls[end + 1]
+            if (src.startsWith('```', na) || (quotes && src.startsWith('>', na)) || lineBlock(src, na, nb)) break
+            end++
+        }
+        const pb = ls[end][1]
+        parts.push(...inline(src, a, pb))
+        newline(pb)
+        k = end + 1
+    }
+    return parts
+}
+
+/** A text parsed: the document's node. */
+export function parse(src) {
+    return {type: 'doc', from: 0, to: src.length, parts: blocks(src)}
+}
+
+/** The block types (shown as blocks; the newline after one is theirs). */
+export const BLOCKS = new Set(['heading', 'subtext', 'quote', 'list', 'item', 'codeblock'])
+
+/** The text's hashtags (each once, as written). */
+export function hashtags(src) {
+    const out = []
+    const walk = n => {
+        for (const p of n.parts ?? []) {
+            if (p.type === 'hashtag' && !out.includes(p.tag)) out.push(p.tag)
+            if (p.type !== 'code' && p.type !== 'codeblock') walk(p)
+        }
+    }
+    walk(parse(src))
+    return out
+}
+
+/** The text without its marks (what's read: a list's preview). */
+export function plain(src) {
+    let out = ''
+    const walk = n => {
+        for (const p of n.parts) {
+            if (p.text) out += src.slice(...p.text)
+            else if (!p.mark) walk(p)
+        }
+    }
+    walk(parse(src))
+    return out
+}

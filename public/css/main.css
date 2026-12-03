@@ -325,3 +325,176 @@ button.tag {
     gap: 8px;
     margin-bottom: var(--gap);
 }
+
+/* Markdown: a post's text (md-dom.mjs's render). */
+
+.md {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    margin: var(--gap) 0;
+}
+
+.md :is(h3, h4, h5) {
+    margin: 0.4em 0 0.2em;
+}
+
+.md small {
+    display: block;
+    color: var(--muted);
+}
+
+.md blockquote {
+    margin: 0.2em 0;
+    padding-left: 12px;
+    border-left: 4px solid var(--muted);
+}
+
+.md :is(ul, ol) {
+    margin: 0.2em 0;
+    padding-left: 1.5em;
+}
+
+.md pre,
+.md code,
+.md-editor :is(.md-code, .md-codeblock) {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.9em;
+    background-color: var(--background);
+    border-radius: 4px;
+}
+
+.md code {
+    padding: 0 4px;
+}
+
+.md pre {
+    margin: 0.3em 0;
+    padding: 8px 10px;
+    border: 1px solid var(--muted);
+    overflow-x: auto;
+}
+
+.md pre code {
+    padding: 0;
+    background: none;
+}
+
+.spoiler {
+    background-color: var(--color);
+    color: transparent;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.spoiler.shown {
+    background-color: var(--background);
+    color: inherit;
+    cursor: auto;
+}
+
+.mention,
+.md-editor .md-mention,
+.md-editor .md-hashtag {
+    color: var(--link);
+    background-color: oklch(from var(--link) l c h / 0.15);
+    border-radius: 4px;
+    padding: 0 2px;
+}
+
+/* The editor: the text as typed, its marks dimmed, what they mark styled. */
+
+.md-editor {
+    min-height: 8em;
+    max-height: 60vh;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background-color: var(--background);
+    border: 1px solid var(--muted);
+    border-radius: var(--radius);
+    padding: 8px 10px;
+    outline: none;
+    cursor: text;
+}
+
+.md-editor:focus {
+    border-color: var(--link);
+}
+
+.md-editor.empty::before {
+    content: attr(data-placeholder);
+    color: var(--muted);
+    pointer-events: none;
+    position: absolute;
+}
+
+.md-editor .md-mark {
+    color: var(--muted);
+}
+
+.md-editor .md-bold {
+    font-weight: 700;
+}
+
+.md-editor .md-italic {
+    font-style: italic;
+}
+
+.md-editor .md-underline {
+    text-decoration: underline;
+}
+
+.md-editor .md-strike {
+    text-decoration: line-through;
+}
+
+.md-editor .md-spoiler {
+    background-color: oklch(from var(--color) l c h / 0.15);
+    border-radius: 4px;
+}
+
+.md-editor :is(.md-link, .md-url) {
+    color: var(--link);
+}
+
+.md-editor .md-heading {
+    font-weight: 700;
+}
+
+.md-editor .md-h1 {
+    font-size: 1.5em;
+}
+
+.md-editor .md-h2 {
+    font-size: 1.25em;
+}
+
+.md-editor .md-h3 {
+    font-size: 1.1em;
+}
+
+.md-editor .md-subtext {
+    font-size: 0.85em;
+    color: var(--muted);
+}
+
+.md-editor .md-quote {
+    border-left: 4px solid var(--muted);
+    padding-left: 8px;
+}
+
+.md-editor .md-code {
+    padding: 0 2px;
+}
+
+.md-editor .md-codeblock {
+    display: inline-block;
+    min-width: 100%;
+    box-sizing: border-box;
+    padding: 2px 6px;
+}
+
+.post-form .label {
+    display: grid;
+    gap: 4px;
+}
