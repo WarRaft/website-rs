@@ -86,11 +86,15 @@ fn post(p: &Value, site: &str, whole: bool) -> Value {
     let file = |f: &Value| {
         json!({
             "name": f["name"], "size": f["size"], "version": f["version"],
-            "url": format!("{site}{}", f["latest"]["url"].as_str().or(f["url"].as_str()).unwrap_or("")),
+            // Its own link (a replaced version's leads to the newest).
+            "url": format!("{site}{}", f["url"].as_str().unwrap_or("")),
             "replaced_by_version": f["latest"]["version"],
         })
     };
-    let text = p["text"].as_str().unwrap_or("");
+    // The text without its elements (they're the fields above).
+    let raw = p["text"].as_str().unwrap_or("");
+    let body = crate::meta::parse(raw).map(|m| m.body).unwrap_or_else(|_| raw.to_string());
+    let text = body.trim();
     let text: String = if whole { text.to_string() } else { text.chars().take(400).collect() };
     json!({
         "id": p["id"],
@@ -106,7 +110,7 @@ fn post(p: &Value, site: &str, whole: bool) -> Value {
         "preview": p["preview"]["url"].as_str().map(|u| format!("{site}{u}")),
         "answers": p["answers"],
         "text": text,
-        "text_cut": !whole && p["text"].as_str().is_some_and(|t| t.chars().count() > 400),
+        "text_cut": !whole && text.chars().count() < body.trim().chars().count(),
     })
 }
 
@@ -140,7 +144,7 @@ async fn call(name: &str, args: &Value, site: &str, lang: &str) -> Result<Value,
                 "thread_more": v["more"],
             }))
         }
-        "list_tags" => ask("tags", &[], lang).await,
+        "list_tags" => Ok(json!({ "tags": ask("tags", &[], lang).await? })),
         "search_authors" => Ok(json!({ "note": NOTE, "authors": ask("authors", &[("q", s("query"))], lang).await? })),
         "get_author" => {
             let name = s("name");

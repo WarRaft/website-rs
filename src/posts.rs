@@ -127,11 +127,25 @@ pub async fn list(req: &Req) -> Reply {
     if let Some(author) = req.query("author").filter(|a| !a.is_empty() && a.bytes().all(|b| b.is_ascii_digit())) {
         filter.insert("author", author);
     }
-    // Words in the title, the text or the author (any case).
+    // Words in the title, the text, the author or a file's name (any case;
+    // a name's spaces, `_` `.` `-` as any: "Last Guards" is LastGuards.w3x).
+    // A version's file finds its map too.
     if let Some(q) = req.query("q").map(|q| q.trim().to_string()).filter(|q| !q.is_empty() && q.chars().count() <= 100) {
-        let escaped: String = q.chars().flat_map(|ch| if "\\^$.|?*+()[]{}".contains(ch) { vec!['\\', ch] } else { vec![ch] }).collect();
-        let like = doc! { "$regex": escaped, "$options": "i" };
-        filter.insert("$or", vec![doc! { "title": like.clone() }, doc! { "text": like.clone() }, doc! { "credit": like }]);
+        let esc = |ch: char| if "\\^$.|?*+()[]{}".contains(ch) { format!("\\{ch}") } else { ch.to_string() };
+        let like = doc! { "$regex": q.chars().map(esc).collect::<String>(), "$options": "i" };
+        let loose = doc! { "$regex": q.chars().filter(|c| !c.is_whitespace()).map(esc).collect::<Vec<_>>().join("[\\s_.-]*"), "$options": "i" };
+        let mut any = vec![doc! { "title": like.clone() }, doc! { "text": like.clone() }, doc! { "credit": like }];
+        if let Some(db) = crate::db() {
+            let found: Vec<Document> = match db.collection::<Document>("file").find(doc! { "name": loose }).limit(500).await {
+                Ok(cur) => cur.try_collect().await.unwrap_or_default(),
+                Err(_) => Vec::new(),
+            };
+            let ids: Vec<&str> = found.iter().filter_map(|f| f.get_str("_id").ok()).collect();
+            let maps: Vec<ObjectId> = found.iter().filter_map(|f| f.get_str("map").ok().and_then(oid)).collect();
+            any.push(doc! { "files": { "$in": ids } });
+            any.push(doc! { "_id": { "$in": maps } });
+        }
+        filter.insert("$or", any);
     }
     // An author's works (`<author>`: any of their names).
     if let Some(name) = req.query("credit").filter(|n| !n.trim().is_empty()) {
