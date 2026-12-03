@@ -138,9 +138,12 @@ posts (`/t/<as written>`: any spelling finds the tag).
 ## Map versions
 
 A map's versions are semver: a major (2.0.0 after 1.x) is a remade map,
-kept beside the old; a minor or a patch is an update. A version's upload
-(`X-Map`: the map's post) replaces the map's earlier files of its major
-(`replaced_by`): they're counted in the owner's limit no more at once
+kept beside the old; a minor or a patch is an update. A map's versions are
+the files of its posts and those uploaded for it (`X-Map`: the map's
+post); when one is uploaded or deleted they're settled all at once,
+under one lock (`files::settle`): of each major the highest is the
+newest and the rest are replaced by it (`replaced_by`), however many
+were uploaded together and in whatever order they finished. Replaced: they're counted in the owner's limit no more at once
 (the room checked with them gone: `GET /api/files?map=&version=` says
 how much is `freed`), their links redirect to the newest, and their
 bytes go 7 days later (`KEEP_DAYS`, an hourly sweep; the record stays,
@@ -149,10 +152,12 @@ and when it goes; a post shows the newest in its place.
 
 Nothing is lost to a reboot mid-way: every step is one write that can
 be made again (a blob lists its files' ids, `$addToSet`/`$pull`; an
-upload is written `uploading`, with the versions it `replaces`, and
-finished after its bytes are in place), and `files::repair` (at start,
+upload is written `uploading`, its map to `settle`, and
+finished after its bytes are in place; the room is checked again as
+its record is written, under the same lock, so two uploads can't both
+take the last of it), and `files::repair` (at start,
 then hourly) finishes or undoes what was cut: unfinished uploads an
-hour old, replacing not applied, blob ids of files not there, blobs of
+hour old, maps left to settle, blob ids of files not there, blobs of
 none, bytes of no blob, `tmp` a day old.
 
 ## Languages

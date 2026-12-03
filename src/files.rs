@@ -19,18 +19,23 @@
 //!
 //! A map's versions (semver): a new one of the same major (a minor or a
 //! patch: an update; a major is another map, kept) replaces the ones
-//! before it in its map's thread (the upload's `X-Map`, the map's post):
-//! they're marked (`replaced_by` the new one, `replaced` when), counted
-//! in the owner's limit no more (from that upload on), their links lead
-//! to the newest (a redirect along `replaced_by`), and after
-//! [`KEEP_DAYS`] their bytes go (`gone`: the record kept, for the links).
+//! before it. A map's versions are the files of its post and its version
+//! posts, and those uploaded for it (`X-Map`, the map's post: `map`).
+//! Which is the newest is settled ([`settle`]) when one is uploaded or
+//! deleted, by them all at once, under one lock: of each major, the
+//! highest uploaded (a tie: the later) is the newest and the rest are
+//! replaced by it (`replaced_by`, `replaced` when), however many were
+//! uploaded together and whichever finished first. Replaced: counted in
+//! the owner's limit no more, links leading to the newest (a redirect),
+//! after [`KEEP_DAYS`] their bytes gone (`gone`: the record kept, for
+//! the links).
 //!
 //! A reboot mid-way loses nothing: each step is one write that can be
 //! made again (a blob's `files` a set, `$addToSet`/`$pull` by the file's
-//! id; a replacing upload's `replaces` written with it, applied after),
-//! and [`repair`] (at start, then every hour) finishes what was begun:
-//! an upload not finished (`uploading`, an hour old) undone, `replaces`
-//! applied, a blob's ids of files not there pulled, a blob of none and
+//! id; a map to settle written as `settle`, the map, with the change
+//! that needs it, gone when it's settled), and [`repair`] (at start,
+//! then every hour) finishes what was begun: an upload not finished
+//! (`uploading`, an hour old) undone, maps left to settle settled, a blob's ids of files not there pulled, a blob of none and
 //! bytes of no blob gone, old `tmp` files gone, replaced versions' bytes
 //! gone after [`KEEP_DAYS`]. A blob's record and its bytes on disk
 //! change together under one lock ([`disk`]): bytes put there and taken
@@ -77,6 +82,71 @@ fn files() -> Option<mongodb::Collection<Document>> {
 
 fn blobs() -> Option<mongodb::Collection<Document>> {
     Some(crate::db()?.collection("blob"))
+}
+
+/// Held while the room is checked and an upload's record written (two
+/// uploads can't both take the last of it), and while a map's versions
+/// are settled.
+fn ledger() -> &'static tokio::sync::Mutex<()> {
+    static LEDGER: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    &LEDGER
+}
+
+fn version_of(f: &Document) -> Option<semver::Version> {
+    semver::Version::parse(f.get_str("version").ok()?).ok()
+}
+
+/// The user's versions of their map `map` (its post's id): the files in
+/// its posts and those uploaded for it, unfinished and gone ones too;
+/// none if it isn't theirs.
+async fn versions(user: &str, map: &str) -> Vec<Document> {
+    let (Some(c), Some(ids)) = (files(), crate::posts::map_files(user, map).await) else { return Vec::new() };
+    match c.find(doc! { "owner": user, "version": { "$exists": true }, "$or": [{ "_id": { "$in": ids } }, { "map": map }] }).await {
+        Ok(cur) => cur.try_collect().await.unwrap_or_default(),
+        Err(_) => Vec::new(),
+    }
+}
+
+/// What a new `version` of the map frees in its owner's limit: the
+/// versions it'll replace (lower, the same major; unfinished ones too)
+/// counted now.
+async fn freed(user: &str, map: &str, version: &semver::Version) -> i64 {
+    versions(user, map)
+        .await
+        .iter()
+        .filter(|f| !f.contains_key("replaced_by") && !f.get_bool("exempt").unwrap_or(false) && !f.get_bool("gone").unwrap_or(false))
+        .filter(|f| version_of(f).is_some_and(|v| v.major == version.major && v < *version))
+        .map(|f| f.get_i64("size").unwrap_or(0))
+        .sum()
+}
+
+/// The map's versions settled (made again: the same): of each major the
+/// highest uploaded one (a tie: the later) is the newest, every other
+/// one of it lower replaced by it; then the map's `settle` marks gone.
+pub async fn settle(user: &str, map: &str) {
+    let Some(c) = files() else { return };
+    let _lock = ledger().lock().await;
+    let list = versions(user, map).await;
+    let key = |f: &Document| (version_of(f), f.get_datetime("created").map(|d| d.timestamp_millis()).unwrap_or(0));
+    let mut majors: Vec<u64> = list.iter().filter_map(|f| version_of(f).map(|v| v.major)).collect();
+    majors.sort();
+    majors.dedup();
+    for major in majors {
+        let of: Vec<&Document> = list.iter().filter(|f| version_of(f).is_some_and(|v| v.major == major)).collect();
+        let Some(newest) = of.iter().filter(|f| !f.get_bool("uploading").unwrap_or(false) && !f.get_bool("gone").unwrap_or(false)).max_by_key(|f| key(f)) else { continue };
+        let Ok(top) = newest.get_str("_id") else { continue };
+        if newest.contains_key("replaced_by") {
+            let _ = c.update_one(doc! { "_id": top }, doc! { "$unset": { "replaced_by": "", "replaced": "" } }).await;
+        }
+        let lower: Vec<&str> = of.iter().filter(|f| key(f) < key(newest) && f.get_str("replaced_by") != Ok(top)).filter_map(|f| f.get_str("_id").ok()).collect();
+        if !lower.is_empty() {
+            let now = mongodb::bson::DateTime::now();
+            // Replaced now (or before: when stays); all lead to the newest.
+            let _ = c.update_many(doc! { "_id": { "$in": &lower }, "replaced": { "$exists": false } }, doc! { "$set": { "replaced": now } }).await;
+            let _ = c.update_many(doc! { "_id": { "$in": &lower } }, doc! { "$set": { "replaced_by": top } }).await;
+        }
+    }
+    let _ = c.update_many(doc! { "settle": map, "uploading": { "$ne": true } }, doc! { "$unset": { "settle": "" } }).await;
 }
 
 /// Held while a blob's record and its bytes on disk change together.
@@ -242,18 +312,30 @@ pub async fn upload(req: &Req, body: hyper::body::Incoming) -> Reply {
     if len > max {
         return Reply::error(413, &format!("too big: {} MB at most", max / MB));
     }
-    // The versions it updates: their room this one's.
-    let replaces = match (version.as_deref().and_then(|v| semver::Version::parse(v).ok()), header_text(req, "x-map")) {
-        (Some(v), Some(map)) => crate::posts::updated_by(&user, &map, &v).await,
-        _ => Vec::new(),
+    // A version of a map of theirs: the versions it updates free room.
+    let version_parsed = version.as_deref().and_then(|v| semver::Version::parse(v).ok());
+    let map = match (&version_parsed, header_text(req, "x-map")) {
+        (Some(_), Some(m)) if crate::posts::map_files(&user, &m).await.is_some() => Some(m),
+        _ => None,
     };
-    let freed: i64 = replaces.iter().filter(|f| !f.get_bool("exempt").unwrap_or(false)).map(|f| f.get_i64("size").unwrap_or(0)).sum();
-    let mine = used(Some(&user)).await - freed;
-    if mine + len > l.user {
-        return Reply::error(413, &format!("your files would be over your {} MB ({} MB used)", l.user / MB, mine / MB));
-    }
-    if used(None).await + len > l.total {
-        return Reply::error(507, "the server's space is full");
+    // The room: asked now (nothing sent for nothing), and again when its
+    // record is written.
+    let room = async || -> Result<(), Reply> {
+        let freed = match (&map, &version_parsed) {
+            (Some(m), Some(v)) => freed(&user, m, v).await,
+            _ => 0,
+        };
+        let mine = used(Some(&user)).await - freed;
+        if mine + len > l.user {
+            return Err(Reply::error(413, &format!("your files would be over your {} MB ({} MB used)", l.user / MB, mine / MB)));
+        }
+        if used(None).await + len > l.total {
+            return Err(Reply::error(507, "the server's space is full"));
+        }
+        Ok(())
+    };
+    if let Err(r) = room().await {
+        return r;
     }
 
     // Written as it comes, hashed, its length checked.
@@ -300,10 +382,11 @@ pub async fn upload(req: &Req, body: hyper::body::Incoming) -> Reply {
         let _ = tokio::fs::remove_file(&tmp).await;
         return Reply::error(415, "not an image (PNG, JPEG, GIF, WebP)");
     }
-    // Its record first (not finished: `uploading`; the versions it
-    // replaces with it), then its id in the blob's, then the bytes put
-    // there (over what's there: the same bytes), then finished: a
-    // reboot between any two, and `repair` undoes it.
+    // Its record first (not finished: `uploading`; its map to settle),
+    // the room checked again with it under the ledger's lock, then its
+    // id in the blob's, then the bytes put there (over what's there: the
+    // same bytes), then finished: a reboot between any two, and `repair`
+    // undoes it.
     let mut f = doc! {
         "owner": &user, "name": &name, "size": len, "sha256": &sha,
         "type": kind.unwrap_or("application/octet-stream"), "image": kind.is_some(), "exempt": false,
@@ -312,9 +395,14 @@ pub async fn upload(req: &Req, body: hyper::body::Incoming) -> Reply {
     if let Some(v) = version {
         f.insert("version", v);
     }
-    let ids: Vec<&str> = replaces.iter().filter_map(|r| r.get_str("_id").ok()).collect();
-    if !ids.is_empty() {
-        f.insert("replaces", ids);
+    if let Some(m) = &map {
+        f.insert("map", m);
+        f.insert("settle", m);
+    }
+    let ledger_lock = ledger().lock().await;
+    if let Err(r) = room().await {
+        let _ = tokio::fs::remove_file(&tmp).await;
+        return r;
     }
     // A new id (again if it were taken).
     let mut id = None;
@@ -329,6 +417,7 @@ pub async fn upload(req: &Req, body: hyper::body::Incoming) -> Reply {
             Err(_) => break,
         }
     }
+    drop(ledger_lock);
     let Some(id) = id else {
         let _ = tokio::fs::remove_file(&tmp).await;
         return Reply::error(500, "the database");
@@ -357,18 +446,11 @@ pub async fn upload(req: &Req, body: hyper::body::Incoming) -> Reply {
         return undo("the database").await;
     }
     f.remove("uploading");
-    apply_replaces(&f).await;
-    Reply::json(201, json(&f).to_string())
-}
-
-/// A finished upload's `replaces`: those not replaced yet replaced by it,
-/// then `replaces` gone (made again, the same).
-async fn apply_replaces(f: &Document) {
-    let (Some(c), Ok(id), Ok(list)) = (files(), f.get_str("_id"), f.get_array("replaces")) else { return };
-    let now = mongodb::bson::DateTime::now();
-    if c.update_many(doc! { "_id": { "$in": list }, "replaced_by": { "$exists": false } }, doc! { "$set": { "replaced_by": id, "replaced": now } }).await.is_ok() {
-        let _ = c.update_one(doc! { "_id": id }, doc! { "$unset": { "replaces": "" } }).await;
+    if let Some(m) = &map {
+        settle(&user, m).await;
+        f.remove("settle");
     }
+    Reply::json(201, json(&f).to_string())
 }
 
 /// The file `id` has these bytes no more (made again: nothing); a blob
@@ -408,8 +490,7 @@ pub async fn mine(req: &Req) -> Reply {
         v["total_used"] = json!(used(None).await);
     }
     if let (Some(map), Some(version)) = (req.query("map"), req.query("version").and_then(|v| semver::Version::parse(&v).ok())) {
-        let freed: i64 = crate::posts::updated_by(&user.id, &map, &version).await.iter().filter(|f| !f.get_bool("exempt").unwrap_or(false)).map(|f| f.get_i64("size").unwrap_or(0)).sum();
-        v["freed"] = json!(freed);
+        v["freed"] = json!(freed(&user.id, &map, &version).await);
     }
     Reply::json(200, v.to_string())
 }
@@ -423,14 +504,18 @@ pub async fn delete(req: &Req, id: &str) -> Reply {
         filter.insert("owner", &user.id);
     }
     let Ok(Some(f)) = c.find_one(filter).await else { return Reply::error(404, "no such file of yours") };
-    // What it replaced leads on to what replaced it (or, if nothing did,
-    // to itself no more: those are the newest again); before it goes, so
-    // no link leads to nothing.
-    match f.get_str("replaced_by") {
-        Ok(next) => {
-            let _ = c.update_many(doc! { "replaced_by": id }, doc! { "$set": { "replaced_by": next } }).await;
+    // A version: what it replaced to be settled again without it (marked
+    // first: a reboot after, and `repair` settles it).
+    let owner = f.get_str("owner").unwrap_or_default().to_string();
+    let map = match f.get_str("map") {
+        Ok(m) => Some(m.to_string()),
+        Err(_) => crate::posts::map_of_file(id).await,
+    };
+    match &map {
+        Some(m) if f.contains_key("version") => {
+            let _ = c.update_many(doc! { "replaced_by": id }, doc! { "$unset": { "replaced_by": "", "replaced": "" }, "$set": { "settle": m } }).await;
         }
-        Err(_) => {
+        _ => {
             let _ = c.update_many(doc! { "replaced_by": id, "gone": { "$ne": true } }, doc! { "$unset": { "replaced_by": "", "replaced": "" } }).await;
         }
     }
@@ -440,6 +525,9 @@ pub async fn delete(req: &Req, id: &str) -> Reply {
     // Its id in the blob's (a reboot before: `repair` pulls it).
     if let Ok(sha) = f.get_str("sha256") {
         release(id, sha).await;
+    }
+    if let Some(m) = &map {
+        settle(&owner, m).await;
     }
     // Posts keep their texts (a <files> naming it shows nothing of it).
     if let Some(p) = crate::db() {
@@ -591,9 +679,17 @@ pub async fn repair() {
                 println!("[files] {id}: an upload not finished, undone");
             }
         }
-        // Finished uploads' replacing.
-        for f in found(doc! { "replaces": { "$exists": true }, "uploading": { "$ne": true } }).await {
-            apply_replaces(&f).await;
+        // Maps left to settle.
+        let mut maps: Vec<(String, String)> = found(doc! { "settle": { "$exists": true }, "uploading": { "$ne": true } })
+            .await
+            .iter()
+            .filter_map(|f| Some((f.get_str("owner").ok()?.to_string(), f.get_str("settle").ok()?.to_string())))
+            .collect();
+        maps.sort();
+        maps.dedup();
+        for (owner, map) in maps {
+            settle(&owner, &map).await;
+            println!("[files] map {map}: its versions settled");
         }
         // Replaced versions: their bytes, then `gone`.
         for f in found(doc! { "replaced": { "$lte": ago(KEEP_DAYS * 86_400_000) }, "gone": { "$ne": true } }).await {

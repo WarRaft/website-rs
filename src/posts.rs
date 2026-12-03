@@ -260,20 +260,25 @@ pub async fn create(req: &Req) -> Reply {
     }
 }
 
-/// The files a new version `version` of the user's map (its post `map`)
-/// updates: the map's and its versions' files by them of the same major
-/// and lower, not replaced yet (a major is another map: none).
-pub async fn updated_by(user: &str, map: &str, version: &semver::Version) -> Vec<Document> {
-    let (Some(c), Some(map)) = (posts(), oid(map)) else { return Vec::new() };
-    let Ok(Some(m)) = c.find_one(doc! { "_id": map, "author": user }).await else { return Vec::new() };
-    let versions = all(&c, doc! { "answers": map, "author": user }).await;
-    let ids: Vec<String> = std::iter::once(&m).chain(&versions).flat_map(|p| p.get_array("files").into_iter().flatten().filter_map(Bson::as_str).map(String::from)).collect();
-    crate::files::by_ids(&ids)
-        .await
-        .into_iter()
-        .filter(|f| f.get_str("owner") == Ok(user) && !f.contains_key("replaced_by"))
-        .filter(|f| f.get_str("version").ok().and_then(|v| semver::Version::parse(v).ok()).is_some_and(|v| v.major == version.major && v < *version))
-        .collect()
+/// The ids of the files in the user's map `map` (its post's id) and its
+/// versions' posts (theirs); none if it isn't their post.
+pub async fn map_files(user: &str, map: &str) -> Option<Vec<String>> {
+    let c = posts()?;
+    let id = oid(map)?;
+    let m = c.find_one(doc! { "_id": id, "author": user }).await.ok()??;
+    let versions = all(&c, doc! { "answers": id, "author": user }).await;
+    Some(std::iter::once(&m).chain(&versions).flat_map(|p| p.get_array("files").into_iter().flatten().filter_map(Bson::as_str).map(String::from)).collect())
+}
+
+/// The map a file is a version of: the post it's in (a version's post:
+/// the post it answers).
+pub async fn map_of_file(file: &str) -> Option<String> {
+    let p = posts()?.find_one(doc! { "files": file }).await.ok()??;
+    let id = match p.get_array("answers").ok().and_then(|a| a.first()).and_then(Bson::as_object_id) {
+        Some(a) => a,
+        None => p.get_object_id("_id").ok()?,
+    };
+    Some(id.to_hex())
 }
 
 /// Every post the filter finds (none on an error).
