@@ -6,6 +6,12 @@ no framework, no build step); the Rust server (`src/`) makes no HTML: it
 gives the files of `public/`, index.html for every other path, and JSON
 under `/api/`. The same on this machine as on the server.
 
+Caching: index.html names its files under a version, `/0/css/main.css`;
+`deploy.sh` puts a new number there each deploy and nginx takes it off
+(`/<n>/x` is `/x`, as the venus sites' `/flutter/<n>/`). So the files are
+kept for ever (browsers, Cloudflare), a deploy is new addresses, and
+index.html itself is never kept.
+
 ## What it is
 
 The WarRaft community's home for Warcraft III: maps, models, textures
