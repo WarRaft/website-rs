@@ -74,8 +74,10 @@ export function render(src, userName) {
                 el.textContent = `#${n.tag}`
                 return el
             case 'mention':
-                el = document.createElement('span')
+                // Their page (/u/<name or id>).
+                el = document.createElement('a')
                 el.className = 'mention'
+                el.href = `/u/${encodeURIComponent(n.name ?? n.id)}`
                 el.textContent = `@${n.name ?? userName?.(n.id) ?? n.id}`
                 return el
             case 'spoiler':

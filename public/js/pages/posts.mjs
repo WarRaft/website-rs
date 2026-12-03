@@ -11,6 +11,18 @@ const when = ms => new Date(ms).toLocaleString('ru', {dateStyle: 'medium', timeS
 /** Tags' link (several: posts with all of them); tags are {id, name}. */
 const tagLink = tags => h('a.tag', {href: `/t/${tags.map(t => encodeURIComponent(t.id)).join('+')}`}, '#' + tags.map(t => t.name).join(' #'))
 
+/** A user's page's address: /u/<Discord name> (or id). */
+export const userHref = u => `/u/${encodeURIComponent(u.username || u.id)}`
+
+/** Who wrote it: the avatar and the name, a link to their page. */
+export const byline = u => h('a.byline', {href: userHref(u)}, h('img.avatar', {src: u.avatar, alt: '', width: 20, height: 20}), ' ', u.name)
+
+/** The newest version among a post's files (a map's), or null. */
+function version(p) {
+    const vs = (p.files ?? []).map(f => f.version).filter(Boolean)
+    return vs.length ? vs.at(-1) : null
+}
+
 /** Tags by their ids (any spelling works too), named in the page's language. */
 const tagsOf = ids => Promise.all(ids.map(id => api(`tags/${encodeURIComponent(id)}`).catch(() => null).then(t => t ?? {id, name: id})))
 
@@ -42,18 +54,20 @@ export function card(p) {
     const text = plain(p.text)
     const head = p.title ?? (text.length > 140 ? text.slice(0, 140) + '…' : text)
     const thumb = p.preview ?? p.minimap
+    // A map's version beside its title (unless the title says it).
+    const v = version(p)
     return h(`article.card.block${thumb ? '.with-thumb' : ''}`, {},
         thumb ? h('a.card-thumb', {href: `/post/${p.id}`, tabindex: -1}, h('img', {src: thumb.url, alt: '', width: 64, height: 64, loading: 'lazy'})) : null,
-        h('a.card-title', {href: `/post/${p.id}`}, head),
+        h('div.card-head', {}, h('a.card-title', {href: `/post/${p.id}`}, head), v && !head.endsWith(v) ? h('span.version', {}, v) : null),
         h('div.meta.text-muted', {},
-            h('img.avatar', {src: p.author.avatar, alt: '', width: 20, height: 20}), ' ', p.author.name, ' · ', when(p.created),
+            byline(p.author), ' · ', when(p.created),
             p.answers.length ? ` · ответ на ${p.answers.length}` : '',
             p.files?.length ? ` · файлов: ${p.files.length}` : ''),
         p.tags.length ? h('div.tags', {}, ...p.tags.map(t => tagLink([t]))) : null)
 }
 
-/** Posts with all `tags` (none: all), newest first, more on asking. */
-export async function postList(box, tags) {
+/** Posts with all `tags` (none: all; by `author` if given), newest first, more on asking. */
+export async function postList(box, tags, author) {
     const list = h('div.cards')
     const more = h('button', {type: 'button'}, icon('more'), h('span.label', {}, 'Ещё'))
     box.append(list)
@@ -61,6 +75,7 @@ export async function postList(box, tags) {
     const load = async () => {
         const q = new URLSearchParams()
         if (tags.length) q.set('tags', tags.join(','))
+        if (author) q.set('author', author)
         if (last) q.set('before', last)
         let items
         try {
@@ -159,8 +174,8 @@ export async function post(main, id) {
 
     if (v.answers.length) main.append(h('section.answers-to', {}, h('h3.text-muted', {}, 'Ответ на'), h('div.cards', {}, ...v.answers.map(card))))
     const head = h('article.post.block', {},
-        p.title ? h('h1', {}, p.title) : null,
-        h('div.meta.text-muted', {}, h('img.avatar', {src: p.author.avatar, alt: '', width: 20, height: 20}), ' ', p.author.name, ' · ', when(p.created)),
+        p.title ? h('div.post-head', {}, h('h1', {}, p.title), version(p) && !p.title.endsWith(version(p)) ? h('span.version', {}, version(p)) : null) : null,
+        h('div.meta.text-muted', {}, byline(p.author), ' · ', when(p.created)),
         pictures(p),
         p.text ? render(p.text) : null,
         filesOf(p),
@@ -181,7 +196,7 @@ export async function post(main, id) {
         const kids = children.get(t.id) ?? []
         const body = h('div.reply-body', {},
             h('div.meta.text-muted', {},
-                h('img.avatar', {src: t.author.avatar, alt: '', width: 20, height: 20}), ' ', t.author.name, ' · ',
+                byline(t.author), ' · ',
                 h('a.text-muted', {href: `/post/${t.id}`, 'data-tip': 'Ссылка на этот ответ'}, when(t.created))),
             t.title ? h('h4', {}, t.title) : null,
             pictures(t),

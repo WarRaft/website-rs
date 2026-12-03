@@ -22,3 +22,4 @@ sha2 = "0.11.3"
 futures-util = "0.3.34"
 tokio-util = { version = "0.7.20", features = ["io"] }
 semver = "1"
+tokio-tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }

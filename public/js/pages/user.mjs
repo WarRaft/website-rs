@@ -1,0 +1,25 @@
+// /u/<Discord name or id>: a user's page: who, since when, their Discord
+// profile (outside), their posts.
+import {h, api} from '../dom.mjs'
+import {icon} from '../icons.mjs'
+import {postList} from './posts.mjs'
+
+export async function user(main, key) {
+    let u
+    try {
+        u = await api(`users/${encodeURIComponent(decodeURIComponent(key))}`)
+    } catch (_) {
+        document.title = 'Не найдено · WarRaft'
+        main.append(h('h1', {}, 'Нет такого пользователя'), h('p.text-muted', {}, 'Он ещё не заходил на сайт, или имя другое.'))
+        return
+    }
+    document.title = `${u.name} · WarRaft`
+    main.append(h('section.profile.block', {},
+        h('img.profile-avatar', {src: u.avatar.replace('size=64', 'size=128'), alt: '', width: 96, height: 96}),
+        h('div', {},
+            h('h1', {}, u.name),
+            h('p.text-muted', {}, u.username ? `@${u.username}` : '', u.joined ? ` · на сайте с ${new Date(u.joined).toLocaleDateString('ru', {dateStyle: 'long'})}` : ''),
+            h('a.button', {href: u.discord, target: '_blank', rel: 'noopener noreferrer'}, icon('external'), h('span.label', {}, 'Профиль в Discord')))))
+    main.append(h('h2', {}, 'Посты'))
+    await postList(main, [], u.id)
+}

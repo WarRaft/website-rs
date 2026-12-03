@@ -99,8 +99,9 @@ async fn find(filter: Document, newest_first: bool) -> Result<Vec<Document>, mon
     c.find(filter).with_options(options).await?.try_collect().await
 }
 
-/// GET /api/posts?tags=a,b&before=<id>: the newest posts with all those
-/// tags (50 a page; `before` the last one seen).
+/// GET /api/posts?tags=a,b&author=<id>&before=<id>: the newest posts
+/// with all those tags (by that user; 50 a page; `before` the last one
+/// seen).
 pub async fn list(req: &Req) -> Reply {
     let mut filter = doc! {};
     let mut tags = Vec::new();
@@ -111,6 +112,10 @@ pub async fn list(req: &Req) -> Reply {
     }
     if !tags.is_empty() {
         filter.insert("tags", doc! { "$all": tags });
+    }
+    // A user's posts (their page).
+    if let Some(author) = req.query("author").filter(|a| !a.is_empty() && a.bytes().all(|b| b.is_ascii_digit())) {
+        filter.insert("author", author);
     }
     if let Some(before) = req.query("before").as_deref().and_then(oid) {
         filter.insert("_id", doc! { "$lt": before });
@@ -244,7 +249,13 @@ pub async fn create(req: &Req) -> Reply {
     }
     post.extend(pictures);
     match c.insert_one(post).await {
-        Ok(r) => Reply::json(201, json!({ "id": r.inserted_id.as_object_id().map(|o| o.to_hex()) }).to_string()),
+        Ok(r) => {
+            let id = r.inserted_id.as_object_id();
+            if let Some(id) = id {
+                crate::notify::mentioned(id, &user.id, &m.body).await;
+            }
+            Reply::json(201, json!({ "id": id.map(|o| o.to_hex()) }).to_string())
+        }
         Err(_) => Reply::error(500, "the database"),
     }
 }
@@ -287,7 +298,10 @@ pub async fn delete(req: &Req, id: &str) -> Reply {
     let (Some(c), Some(id)) = (posts(), oid(id)) else { return Reply::error(404, "no such post") };
     let filter = if user.can(crate::roles::Right::DeletePosts) { doc! { "_id": id } } else { doc! { "_id": id, "author": &user.id } };
     match c.delete_one(filter).await {
-        Ok(r) if r.deleted_count == 1 => Reply::json(200, "null".into()),
+        Ok(r) if r.deleted_count == 1 => {
+            crate::notify::post_gone(id).await;
+            Reply::json(200, "null".into())
+        }
         Ok(_) => Reply::error(403, "not yours"),
         Err(_) => Reply::error(500, "the database"),
     }

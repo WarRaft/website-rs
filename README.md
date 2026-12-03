@@ -71,6 +71,18 @@ was made is its id's time.
 - `GET /api/posts/<id>`: the post, the posts it answers, and its
   thread: every post under it, any depth (oldest first, up to 1000;
   `more` when there are others).
+- `GET /api/users/<Discord name or id>`: a user's public page (`/u/…`:
+  name, avatar, since when, their Discord profile's link; their posts
+  by `GET /api/posts?author=<id>`). A mention (`@name`, `<@id>`) in a
+  post is a link to it, and so is a post's author.
+- Notifications (`src/notify.rs`, the collection `notification`): a
+  user mentioned in a post gets one (not its author; not in code).
+  `GET /api/notifications` the newest 30 and the unread count, `POST
+  /api/notifications/read` all read. `GET /api/ws`, a WebSocket (signed
+  in, from this site's pages: Origin is Host), says the unread count and
+  each new one as it's made, to every open tab: the bell in the top
+  shows them without a reload (pinged every 30 s; nginx passes the
+  Upgrade for that one path).
 - `GET /api/tags`: the tags and how many posts have each.
 - `POST /api/posts` (JSON `{text}`, signed in), `DELETE /api/posts/<id>`
   (the author's own).

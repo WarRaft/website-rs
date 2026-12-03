@@ -87,6 +87,67 @@ pub fn parse(src: &str) -> Result<Meta, String> {
     Ok(m)
 }
 
+/// Who a text mentions, as the page's parser reads it (md.mjs): `@name`
+/// (2 to 32 of letters, digits, `_` `.`; not after a letter or digit)
+/// and `<@id>` (Discord's), not in code (``` blocks, `inline`).
+/// Names and ids, each once.
+pub fn mentions(src: &str) -> (Vec<String>, Vec<String>) {
+    let word = |c: char| c.is_alphanumeric();
+    let name_char = |c: char| c.is_alphanumeric() || c == '_' || c == '.';
+    let (mut names, mut ids) = (Vec::new(), Vec::new());
+    let chars: Vec<char> = src.chars().collect();
+    let run = |at: usize| chars[at..].iter().take_while(|c| **c == '`').count();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '`' {
+            // Code: to its closing run of as many backticks.
+            let n = run(i);
+            let mut j = i + n;
+            let close = loop {
+                if j >= chars.len() {
+                    break None;
+                }
+                if chars[j] == '`' {
+                    let m = run(j);
+                    if m == n {
+                        break Some(j + m);
+                    }
+                    j += m;
+                } else {
+                    j += 1;
+                }
+            };
+            i = close.unwrap_or(i + n);
+            continue;
+        }
+        if c == '@' && !(i > 0 && word(chars[i - 1])) {
+            let n = chars[i + 1..].iter().take_while(|c| name_char(**c)).count();
+            if n >= 2 {
+                let name: String = chars[i + 1..i + 1 + n.min(32)].iter().collect();
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+                i += 1 + n;
+                continue;
+            }
+        }
+        if c == '<' && chars.get(i + 1) == Some(&'@') {
+            let n = chars[i + 2..].iter().take_while(|c| c.is_ascii_digit()).count();
+            if (5..=20).contains(&n) && chars.get(i + 2 + n) == Some(&'>') {
+                let id: String = chars[i + 2..i + 2 + n].iter().collect();
+                if !ids.contains(&id) {
+                    ids.push(id);
+                }
+                i += 3 + n;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    (names, ids)
+}
+
 #[cfg(test)]
 #[path = "meta.test.rs"]
 mod tests;

@@ -226,7 +226,8 @@ pub async fn token_delete(req: &Req, id: &str) -> Reply {
     }
 }
 
-/// A user as the pages show them: the id, the name, the avatar's address.
+/// A user as the pages show them: the id, the name, the Discord name
+/// (their page's address, /u/<it>), the avatar's address.
 pub fn user_json(id: &str, u: &mongodb::bson::Document) -> serde_json::Value {
     let name = u.get_str("global_name").or_else(|_| u.get_str("username")).unwrap_or("");
     let avatar = match u.get_str("avatar") {
@@ -234,7 +235,7 @@ pub fn user_json(id: &str, u: &mongodb::bson::Document) -> serde_json::Value {
         // Discord's default avatars: by the id.
         Err(_) => format!("https://cdn.discordapp.com/embed/avatars/{}.png", id.parse::<u64>().map(|n| (n >> 22) % 6).unwrap_or(0)),
     };
-    serde_json::json!({ "id": id, "name": name, "avatar": avatar })
+    serde_json::json!({ "id": id, "name": name, "username": u.get_str("username").unwrap_or(""), "avatar": avatar })
 }
 
 /// GET /api/me: the user signed in, or null.

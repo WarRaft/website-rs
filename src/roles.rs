@@ -111,6 +111,20 @@ pub async fn set(req: &Req, id: &str) -> Reply {
     }
 }
 
+/// GET /api/users/<id or Discord name> (anyone): a user's public page:
+/// their name, avatar, Discord name and profile, when they came.
+pub async fn one(_req: &Req, key: &str) -> Reply {
+    let Some(db) = crate::db() else { return Reply::error(503, "no database") };
+    let key: String = form_urlencoded::parse(format!("k={key}").as_bytes()).next().map(|(_, v)| v.into_owned()).unwrap_or_default();
+    let filter = if !key.is_empty() && key.bytes().all(|b| b.is_ascii_digit()) { doc! { "_id": &key } } else { doc! { "username": key.to_lowercase() } };
+    let Ok(Some(u)) = db.collection::<Document>("user").find_one(filter).await else { return Reply::error(404, "no such user") };
+    let Ok(id) = u.get_str("_id") else { return Reply::error(404, "no such user") };
+    let mut j = crate::auth::user_json(id, &u);
+    j["discord"] = serde_json::json!(format!("https://discord.com/users/{id}"));
+    j["joined"] = serde_json::json!(u.get_datetime("joined").ok().map(|d| d.timestamp_millis()));
+    Reply::json(200, j.to_string())
+}
+
 /// GET /api/users/search?q=… (signed in): users whose name or Discord
 /// name starts so (the editor's `@`); ten at most.
 pub async fn search(req: &Req) -> Reply {
@@ -135,9 +149,7 @@ pub async fn search(req: &Req) -> Reply {
         .iter()
         .filter_map(|u| {
             let id = u.get_str("_id").ok()?;
-            let mut j = crate::auth::user_json(id, u);
-            j["username"] = serde_json::json!(u.get_str("username").unwrap_or(""));
-            Some(j)
+            Some(crate::auth::user_json(id, u))
         })
         .collect();
     Reply::json(200, serde_json::Value::Array(v).to_string())

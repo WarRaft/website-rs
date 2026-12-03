@@ -253,6 +253,130 @@ button:disabled {
     margin: 0 4px;
 }
 
+.account .me {
+    display: inline-flex;
+    align-items: center;
+    color: inherit;
+}
+
+/* The bell: its count over it, its list under it. */
+.bell-box {
+    position: relative;
+}
+
+.bell .badge {
+    position: absolute;
+    top: 0;
+    right: 0;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 8px;
+    background: oklch(0.6 0.2 25);
+    color: white;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 16px;
+    text-align: center;
+}
+
+.bell .badge[hidden] {
+    display: none;
+}
+
+.notifications {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 6px);
+    z-index: 20;
+    width: min(360px, calc(100vw - 16px));
+    max-height: 70vh;
+    overflow: auto;
+    padding: 6px;
+    box-shadow: 0 8px 24px oklch(0 0 0 / 0.35);
+}
+
+.notifications[hidden] {
+    display: none;
+}
+
+.notifications-head {
+    font-weight: 600;
+    padding: 4px 6px 8px;
+}
+
+.notifications p {
+    margin: 6px;
+}
+
+.notification {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    padding: 6px;
+    border-radius: var(--radius);
+    color: inherit;
+    font-size: 0.9em;
+    overflow-wrap: anywhere;
+}
+
+.notification:hover {
+    background: oklch(from var(--link) l c h / 0.1);
+}
+
+.notification.unread {
+    background: oklch(from var(--link) l c h / 0.15);
+}
+
+/* A user's page. */
+.profile {
+    display: flex;
+    gap: var(--gap);
+    align-items: center;
+    padding: var(--gap);
+    margin-bottom: var(--gap);
+}
+
+.profile h1 {
+    margin: 0;
+}
+
+.profile p {
+    margin: 4px 0 10px;
+}
+
+.profile-avatar {
+    border-radius: 50%;
+    flex: none;
+}
+
+.byline {
+    color: inherit;
+}
+
+a.mention:hover {
+    text-decoration: underline;
+}
+
+/* A map's version beside its title. */
+.card-head,
+.post-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+}
+
+.version {
+    font-size: 0.8em;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 4px;
+    color: var(--link);
+    background: oklch(from var(--link) l c h / 0.15);
+    font-variant-numeric: tabular-nums;
+}
+
 .avatar {
     border-radius: 50%;
 }
@@ -704,6 +828,11 @@ button.tag {
 /* Phones and narrow windows. */
 
 @media (max-width: 860px) {
+    .profile {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
     .account .name,
     .top .label {
         display: none;

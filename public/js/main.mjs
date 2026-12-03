@@ -11,6 +11,7 @@ import {tagged, byTags, post, newPost, allTags, postList} from './pages/posts.mj
 import {h} from './dom.mjs'
 import {admin} from './pages/admin.mjs'
 import {files, link} from './pages/files.mjs'
+import {user} from './pages/user.mjs'
 
 /** @type {Record<string, (main: HTMLElement) => void>} */
 const routes = {
@@ -30,10 +31,11 @@ const routes = {
     '/link': link,
 }
 
-/** Paths with a part: /t/<tags>, /post/<id>. */
+/** Paths with a part: /t/<tags>, /post/<id>, /u/<user>. */
 const prefixed = {
     '/t/': byTags,
     '/post/': post,
+    '/u/': user,
 }
 
 const main = document.getElementById('page')

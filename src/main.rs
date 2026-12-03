@@ -3,6 +3,7 @@ mod bot;
 mod files;
 mod http;
 mod meta;
+mod notify;
 mod posts;
 mod public;
 mod roles;
@@ -28,6 +29,12 @@ const CSP: &str = "default-src 'self'; img-src 'self' data: https://cdn.discorda
 /// No HTML made here: `/api/` is JSON (and the sign-in's redirects), a
 /// file of `public/` is itself, every other path the SPA's index.html.
 async fn handle(req: hyper::Request<hyper::body::Incoming>) -> Result<Response<http::Body>, hyper::http::Error> {
+    // The live connection: the request kept whole (it's upgraded).
+    if req.uri().path() == "/api/ws" && req.method() == Method::GET {
+        let (parts, body) = req.into_parts();
+        let head = Req::head(&parts);
+        return Ok(notify::socket(hyper::Request::from_parts(parts, body), &head).await);
+    }
     let (parts, body) = req.into_parts();
     let mut req = Req::head(&parts);
     // An upload: the body to the disk as it comes.
@@ -70,6 +77,9 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::GET, "tags") => tags::list(req).await,
         (&Method::GET, "users") => roles::list(req).await,
         (&Method::GET, "users/search") => roles::search(req).await,
+        (&Method::GET, p) if p.starts_with("users/") => roles::one(req, &p["users/".len()..]).await,
+        (&Method::GET, "notifications") => notify::list(req).await,
+        (&Method::POST, "notifications/read") if json => notify::read_all(req).await,
         (&Method::GET, "tags/search") => tags::search(req).await,
         (&Method::GET, "files") => files::mine(req).await,
         (&Method::DELETE, p) if p.starts_with("files/") => files::delete(req, &p["files/".len()..]).await,
@@ -113,6 +123,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         posts::indexes(&db).await?;
         tags::canonical(&db).await?;
         files::indexes(&db).await?;
+        notify::indexes(&db).await?;
         let _ = DB.set(db.clone());
         tokio::spawn(bot::run(db));
     } else {
@@ -129,7 +140,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let (stream, _) = listener.accept().await?;
         let io = TokioIo::new(stream);
         tokio::task::spawn(async move {
-            if let Err(err) = http1::Builder::new().serve_connection(io, service_fn(handle)).await {
+            if let Err(err) = http1::Builder::new().serve_connection(io, service_fn(handle)).with_upgrades().await {
                 eprintln!("Error serving connection: {err}");
             }
         });

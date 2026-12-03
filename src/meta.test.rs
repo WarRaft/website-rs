@@ -22,3 +22,10 @@ fn unclosed_is_text_and_one_title() {
     assert_eq!(parse("<title>open\ntext").unwrap().title, None);
     assert!(parse("<title>a</title>\n<title>b</title>").is_err());
 }
+
+#[test]
+fn mentions_outside_code() {
+    let (names, ids) = mentions("hi @Nazar_punk and @nazar_punk, mail a@b.c, `@code` ```\n@block\n``` <@466179529573138440> @x @два");
+    assert_eq!(names, ["Nazar_punk", "nazar_punk", "два"]);
+    assert_eq!(ids, ["466179529573138440"]);
+}
