@@ -11,7 +11,8 @@ export async function account(box) {
         box.innerHTML = '<a class="button" href="/api/auth/login">Войти через Discord</a>'
         return
     }
-    box.innerHTML = '<img class="avatar" alt="" width="28" height="28"><span class="name"></span><button type="button">Выйти</button>'
+    box.innerHTML = '<img class="avatar" alt="" width="28" height="28"><span class="name"></span><a href="/admin" hidden>Управление</a><button type="button">Выйти</button>'
+    box.querySelector('a').hidden = !user.rights?.length
     box.querySelector('img').src = user.avatar
     box.querySelector('.name').textContent = user.name
     box.querySelector('button').addEventListener('click', async () => {

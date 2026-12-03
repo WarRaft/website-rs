@@ -1,0 +1,14 @@
+{
+    "map": {"en": "Map", "ru": "Карта", "uk": "Мапа", "also": ["maps", "карты", "мапы", "w3x", "w3m"]},
+    "model": {"en": "Model", "ru": "Модель", "uk": "Модель", "also": ["models", "модели", "моделі", "mdx", "mdl"]},
+    "texture": {"en": "Texture", "ru": "Текстура", "uk": "Текстура", "also": ["textures", "текстуры", "текстури", "blp"]},
+    "icon": {"en": "Icon", "ru": "Иконка", "uk": "Іконка", "also": ["icons", "иконки", "іконки", "btn"]},
+    "sound": {"en": "Sound", "ru": "Звук", "uk": "Звук", "also": ["sounds", "звуки"]},
+    "asset": {"en": "Asset", "ru": "Ассет", "uk": "Асет", "also": ["assets", "ассеты", "асет", "асеты", "асети", "ресурс", "ресурсы"]},
+    "article": {"en": "Article", "ru": "Статья", "uk": "Стаття", "also": ["articles", "статьи", "статті", "tutorial", "туториал", "гайд", "guide"]},
+    "question": {"en": "Question", "ru": "Вопрос", "uk": "Питання", "also": ["questions", "вопросы", "help", "помощь"]},
+    "jass": {"en": "JASS", "ru": "JASS", "also": ["джасс"]},
+    "vjass": {"en": "vJASS", "ru": "vJASS"},
+    "zinc": {"en": "Zinc", "ru": "Zinc"},
+    "lua": {"en": "Lua", "ru": "Lua"}
+}

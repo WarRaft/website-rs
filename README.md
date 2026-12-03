@@ -49,6 +49,22 @@ The pages: `/maps`, `/models`, `/textures` are the tags `map`, `model`,
 `texture`; `/t/a+b` posts with both tags; `/tags`; `/post/<id>`;
 `/new?tags=…&answers=…`.
 
+Tags (`src/tags.rs`, the collection `tag`): a tag is its canonical id
+(what posts keep, `/t/model+asset`), its names one a language, and every
+spelling that means it (`keys`: "Модели", "models", "mdx" are `model`),
+so a post's tags are found however they're written and shown in the
+page's language (`X-Lang`). `tags.json` is what the site starts with
+(put in at start if not there); then admins edit names and spellings and
+merge one tag into another (its posts moved) at `/admin`. A tag nobody
+has yet is made by its first post, named in the poster's language. Kinds
+are tags too: `model` + `asset` and `model` + `article` are different
+searches.
+
+Rights (`src/roles.rs`): a user's roles (`roles` in `user`); anyone
+signed in posts and deletes their own; `admin` deletes any post and
+edits tags; `superadmin` (given only in the database, by hand) also
+gives and takes `admin` at `/admin`.
+
 Signing in: `src/auth.rs` (Discord's OAuth2, `identify` only; the
 session a random key in an HttpOnly cookie, only its SHA-256 in
 `session`, 30 days).

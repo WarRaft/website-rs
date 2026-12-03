@@ -241,3 +241,41 @@ textarea {
     border-radius: var(--radius);
     padding: 6px 8px;
 }
+
+button.tag {
+    border: none;
+    background: none;
+    padding: 0;
+    color: var(--link, inherit);
+    cursor: pointer;
+    font: inherit;
+}
+
+.narrow {
+    margin-bottom: var(--gap);
+}
+
+.row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px var(--gap);
+    margin-bottom: 8px;
+}
+
+.grow {
+    flex: 1;
+}
+
+.tag-edit {
+    display: grid;
+    gap: 8px;
+    padding: var(--gap);
+    margin-bottom: 8px;
+}
+
+.tag-edit label {
+    display: grid;
+    grid-template-columns: 9em 1fr;
+    align-items: center;
+}

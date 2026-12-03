@@ -4,8 +4,11 @@ import {h, api, me} from '../dom.mjs'
 
 const when = ms => new Date(ms).toLocaleString('ru', {dateStyle: 'medium', timeStyle: 'short'})
 
-/** A tag's link (several: all of them). */
-const tagLink = tags => h('a.tag', {href: `/t/${tags.map(encodeURIComponent).join('+')}`}, '#' + tags.join(' #'))
+/** Tags' link (several: posts with all of them); tags are {id, name}. */
+const tagLink = tags => h('a.tag', {href: `/t/${tags.map(t => encodeURIComponent(t.id)).join('+')}`}, '#' + tags.map(t => t.name).join(' #'))
+
+/** Tags by their ids (any spelling works too), named in the page's language. */
+const tagsOf = ids => Promise.all(ids.map(id => api(`tags/${encodeURIComponent(id)}`).catch(() => null).then(t => t ?? {id, name: id})))
 
 /** A post in a list: its title or the start of its text, who, when, tags. */
 export function card(p) {
@@ -45,20 +48,28 @@ export async function postList(box, tags) {
     await load()
 }
 
-/** A list page: a title, "new post" with those tags, the posts. */
-export async function tagged(main, title, tags, about) {
+/**
+ * A list page: a title, "new post" with those tags, links narrowing it
+ * by one more tag, the posts.
+ * @param {string[]} ids the tags (canonical ids)
+ * @param {string[]} narrow tags to offer beside them
+ */
+export async function tagged(main, title, ids, about, narrow = ['asset', 'article', 'question']) {
+    const tags = await tagsOf(ids)
+    title ??= '#' + tags.map(t => t.name).join(' #')
     document.title = `${title} · WarRaft`
     main.append(h('div.page-head', {},
         h('h1', {}, title),
-        h('a.button', {href: `/new?tags=${tags.map(encodeURIComponent).join(',')}`}, 'Новый пост')))
+        h('a.button', {href: `/new?tags=${tags.map(t => encodeURIComponent(t.name)).join(',')}`}, 'Новый пост')))
     if (about) main.append(h('p.text-muted', {}, about))
-    await postList(main, tags)
+    const more = await tagsOf(narrow.filter(n => !tags.some(t => t.id === n)))
+    if (tags.length && more.length) main.append(h('div.tags.narrow', {}, ...more.map(t => tagLink([...tags, t]))))
+    await postList(main, tags.map(t => t.id))
 }
 
 /** /t/a+b: posts with all those tags. */
 export function byTags(main, rest) {
-    const tags = rest.split('+').map(decodeURIComponent).filter(Boolean)
-    return tagged(main, '#' + tags.join(' #'), tags)
+    return tagged(main, null, rest.split('+').map(decodeURIComponent).filter(Boolean))
 }
 
 /** /post/<id>: the post, what it answers, its answers. */
@@ -82,7 +93,7 @@ export async function post(main, id) {
         p.tags.length ? h('div.tags', {}, ...p.tags.map(t => tagLink([t]))) : null,
         h('div.actions', {},
             user ? h('a.button', {href: `/new?answers=${p.id}`}, 'Ответить') : null,
-            user?.id === p.author.id ? h('button', {type: 'button', onclick: async () => {
+            user?.id === p.author.id || user?.rights?.includes('delete_posts') ? h('button', {type: 'button', onclick: async () => {
                 if (!confirm('Удалить пост?')) return
                 await api(`posts/${p.id}`, {method: 'DELETE'})
                 history.back()
@@ -100,10 +111,18 @@ export async function newPost(main) {
     }
     const q = new URLSearchParams(location.search)
     const status = h('p.text-muted')
+    // Known tags: a click adds one.
+    const suggest = h('div.tags.suggest')
+    api('tags').then(list => suggest.append(...list.slice(0, 30).map(t => h('button.tag', {type: 'button', onclick: () => {
+        const input = form.elements.tags
+        const have = input.value.split(',').map(x => x.trim()).filter(Boolean)
+        if (!have.includes(t.name)) input.value = [...have, t.name].join(', ')
+    }}, '#' + t.name)))).catch(() => {})
     const form = h('form.post-form.block', {},
         h('label', {}, 'Заголовок (у комментария не нужен)', h('input', {name: 'title', maxlength: 200})),
         h('label', {}, 'Текст', h('textarea', {name: 'text', rows: 10, required: true, maxlength: 20000})),
-        h('label', {}, 'Теги через запятую', h('input', {name: 'tags', value: q.get('tags') ?? ''})),
+        h('label', {}, 'Теги через запятую (любое написание: «модели», «models», «mdx» — один тег)', h('input', {name: 'tags', value: q.get('tags') ?? ''})),
+        suggest,
         h('label', {}, 'Ответ на (id постов через запятую)', h('input', {name: 'answers', value: q.get('answers') ?? ''})),
         h('button', {type: 'submit'}, 'Опубликовать'),
         status)
@@ -129,7 +148,7 @@ export async function newPost(main) {
 /** /tags: every tag, the most used first. */
 export async function allTags(main) {
     document.title = 'Теги · WarRaft'
-    main.append(h('h1', {}, 'Теги'), h('p.text-muted', {}, 'Всё на сайте находится по тегам. Несколько тегов сразу: /t/тег1+тег2.'))
+    main.append(h('h1', {}, 'Теги'), h('p.text-muted', {}, 'Всё на сайте находится по тегам. У тега есть названия на разных языках и другие написания, все они ведут к нему. Несколько тегов сразу: /t/model+asset.'))
     let tags = []
     try {
         tags = await api('tags')
@@ -137,6 +156,6 @@ export async function allTags(main) {
         // Shown as none.
     }
     main.append(tags.length
-        ? h('div.tags', {}, ...tags.map(t => h('span', {}, tagLink([t.tag]), h('span.text-muted', {}, ` ${t.count}`))))
+        ? h('div.tags', {}, ...tags.map(t => h('span', {}, tagLink([t]), h('span.text-muted', {}, ` ${t.count}`))))
         : h('p.text-muted', {}, 'Тегов пока нет.'))
 }

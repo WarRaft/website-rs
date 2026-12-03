@@ -153,7 +153,12 @@ pub fn user_json(id: &str, u: &mongodb::bson::Document) -> serde_json::Value {
 pub async fn me(req: &Req) -> Reply {
     let (Some(id), Some(db)) = (user_id(req).await, crate::db()) else { return Reply::json(200, "null".into()) };
     match db.collection::<mongodb::bson::Document>("user").find_one(doc! { "_id": &id }).await {
-        Ok(Some(u)) => Reply::json(200, user_json(&id, &u).to_string()),
+        Ok(Some(u)) => {
+            let mut j = user_json(&id, &u);
+            let roles: Vec<String> = u.get_array("roles").map(|a| a.iter().filter_map(|b| b.as_str().map(String::from)).collect()).unwrap_or_default();
+            j["rights"] = serde_json::json!(crate::roles::User { id, roles }.rights());
+            Reply::json(200, j.to_string())
+        }
         _ => Reply::json(200, "null".into()),
     }
 }

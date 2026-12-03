@@ -1,6 +1,7 @@
 //! Posts: everything on the site is one (a map, a model, an article, a
 //! comment), and any post may answer any number of others (`answers`:
-//! a graph, not a tree). Found by tags (all of the asked ones).
+//! a graph, not a tree). Found by tags (all of the asked ones; a post
+//! keeps their canonical ids, `tags.rs`).
 //!
 //! A post: its author (a Discord id), when, a title (a comment has none),
 //! its text, its tags, the posts it answers. The text is shown as text
@@ -16,7 +17,6 @@ use serde_json::{Value, json};
 const TITLE_MAX: usize = 200;
 const TEXT_MAX: usize = 20_000;
 const TAGS_MAX: usize = 10;
-const TAG_MAX: usize = 32;
 const ANSWERS_MAX: usize = 10;
 const PAGE: i64 = 50;
 
@@ -33,20 +33,16 @@ pub async fn indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
     Ok(())
 }
 
-/// A tag as kept: lower case, letters (any script), digits, `-`; spaces
-/// as `-`. None if nothing's left or it's too long.
-pub fn tag(s: &str) -> Option<String> {
-    let t: String = s.trim().to_lowercase().chars().map(|c| if c.is_whitespace() { '-' } else { c }).filter(|c| c.is_alphanumeric() || *c == '-').collect();
-    let t = t.trim_matches('-').to_string();
-    (!t.is_empty() && t.chars().count() <= TAG_MAX).then_some(t)
-}
-
 fn oid(s: &str) -> Option<ObjectId> {
     ObjectId::parse_str(s).ok()
 }
 
 /// Posts as JSON, their authors' names and avatars with them.
-async fn to_json(list: Vec<Document>) -> Value {
+async fn to_json(list: Vec<Document>, lang: &str) -> Value {
+    let mut tag_ids: Vec<String> = list.iter().flat_map(|p| p.get_array("tags").into_iter().flatten().filter_map(Bson::as_str).map(String::from)).collect();
+    tag_ids.sort();
+    tag_ids.dedup();
+    let tag_names = crate::tags::names(&tag_ids, lang).await;
     let ids: Vec<&str> = list.iter().filter_map(|p| p.get_str("author").ok()).collect();
     let mut users = std::collections::HashMap::new();
     if let Some(db) = crate::db()
@@ -69,7 +65,7 @@ async fn to_json(list: Vec<Document>) -> Value {
                     "created": p.get_object_id("_id").ok().map(|o| o.timestamp().timestamp_millis()),
                     "title": p.get_str("title").ok(),
                     "text": p.get_str("text").unwrap_or(""),
-                    "tags": p.get_array("tags").map(|a| a.iter().filter_map(Bson::as_str).collect::<Vec<_>>()).unwrap_or_default(),
+                    "tags": p.get_array("tags").map(|a| a.iter().filter_map(Bson::as_str).map(|t| crate::tags::json(t, &tag_names)).collect::<Vec<_>>()).unwrap_or_default(),
                     "answers": p.get_array("answers").map(|a| a.iter().filter_map(|b| b.as_object_id().map(|o| o.to_hex())).collect::<Vec<_>>()).unwrap_or_default(),
                 })
             })
@@ -87,7 +83,12 @@ async fn find(filter: Document, newest_first: bool) -> Result<Vec<Document>, mon
 /// tags (50 a page; `before` the last one seen).
 pub async fn list(req: &Req) -> Reply {
     let mut filter = doc! {};
-    let tags: Vec<String> = req.query("tags").unwrap_or_default().split(',').filter_map(tag).collect();
+    let mut tags = Vec::new();
+    for spelling in req.query("tags").unwrap_or_default().split(',').filter(|t| !t.trim().is_empty()) {
+        // A tag nobody has: no post has it either.
+        let Some(id) = crate::tags::find(spelling).await else { return Reply::json(200, "[]".into()) };
+        tags.push(id);
+    }
     if !tags.is_empty() {
         filter.insert("tags", doc! { "$all": tags });
     }
@@ -95,7 +96,7 @@ pub async fn list(req: &Req) -> Reply {
         filter.insert("_id", doc! { "$lt": before });
     }
     match find(filter, true).await {
-        Ok(list) => Reply::json(200, to_json(list).await.to_string()),
+        Ok(list) => Reply::json(200, to_json(list, &crate::tags::lang(req)).await.to_string()),
         Err(e) => {
             eprintln!("[posts] {e}");
             Reply::error(500, "the database")
@@ -105,27 +106,16 @@ pub async fn list(req: &Req) -> Reply {
 
 /// GET /api/posts/<id>: the post, the posts it answers, its answers
 /// (oldest first).
-pub async fn one(id: &str) -> Reply {
+pub async fn one(req: &Req, id: &str) -> Reply {
+    let lang = crate::tags::lang(req);
     let (Some(c), Some(id)) = (posts(), oid(id)) else { return Reply::error(404, "no such post") };
     let Ok(Some(post)) = c.find_one(doc! { "_id": id }).await else { return Reply::error(404, "no such post") };
     let answered: Vec<Bson> = post.get_array("answers").cloned().unwrap_or_default();
     let (Ok(to), Ok(from)) = (find(doc! { "_id": { "$in": answered } }, false).await, find(doc! { "answers": id }, false).await) else {
         return Reply::error(500, "the database");
     };
-    let post = to_json(vec![post]).await[0].clone();
-    Reply::json(200, json!({ "post": post, "answers": to_json(to).await, "answered": to_json(from).await }).to_string())
-}
-
-/// GET /api/tags: every tag and how many posts have it (the most first).
-pub async fn tags() -> Reply {
-    let Some(c) = posts() else { return Reply::json(200, "[]".into()) };
-    let pipeline = [doc! { "$unwind": "$tags" }, doc! { "$group": { "_id": "$tags", "n": { "$sum": 1 } } }, doc! { "$sort": { "n": -1, "_id": 1 } }, doc! { "$limit": 500 }];
-    let list: Vec<Document> = match c.aggregate(pipeline).await {
-        Ok(cur) => cur.try_collect().await.unwrap_or_default(),
-        Err(_) => return Reply::error(500, "the database"),
-    };
-    let v: Vec<Value> = list.iter().map(|t| json!({ "tag": t.get_str("_id").unwrap_or(""), "count": t.get_i32("n").unwrap_or(0) })).collect();
-    Reply::json(200, Value::Array(v).to_string())
+    let post = to_json(vec![post], &lang).await[0].clone();
+    Reply::json(200, json!({ "post": post, "answers": to_json(to, &lang).await, "answered": to_json(from, &lang).await }).to_string())
 }
 
 #[derive(Deserialize)]
@@ -148,7 +138,14 @@ pub async fn create(req: &Req) -> Reply {
     if text.is_empty() || text.chars().count() > TEXT_MAX || title.as_ref().is_some_and(|t| t.chars().count() > TITLE_MAX) {
         return Reply::error(400, "the text: 1 to 20000 characters, the title up to 200");
     }
-    let mut tags: Vec<String> = new.tags.iter().filter_map(|t| tag(t)).collect();
+    if new.tags.len() > TAGS_MAX {
+        return Reply::error(400, "up to 10 tags and 10 answered posts");
+    }
+    let lang = crate::tags::lang(req);
+    let mut tags = Vec::new();
+    for t in &new.tags {
+        tags.extend(crate::tags::find_or_make(t, &lang).await);
+    }
     tags.sort();
     tags.dedup();
     let mut answers: Vec<ObjectId> = new.answers.iter().filter_map(|a| oid(a)).collect();
@@ -171,12 +168,13 @@ pub async fn create(req: &Req) -> Reply {
     }
 }
 
-/// DELETE /api/posts/<id>: the author's own post gone (answers to it stay,
-/// answering a post no longer there).
+/// DELETE /api/posts/<id>: the author's own post gone, or anyone's by
+/// the right to (answers to it stay, answering a post no longer there).
 pub async fn delete(req: &Req, id: &str) -> Reply {
-    let Some(user) = crate::auth::user_id(req).await else { return Reply::error(401, "sign in") };
+    let Some(user) = crate::roles::user(req).await else { return Reply::error(401, "sign in") };
     let (Some(c), Some(id)) = (posts(), oid(id)) else { return Reply::error(404, "no such post") };
-    match c.delete_one(doc! { "_id": id, "author": user }).await {
+    let filter = if user.can(crate::roles::Right::DeletePosts) { doc! { "_id": id } } else { doc! { "_id": id, "author": &user.id } };
+    match c.delete_one(filter).await {
         Ok(r) if r.deleted_count == 1 => Reply::json(200, "null".into()),
         Ok(_) => Reply::error(403, "not yours"),
         Err(_) => Reply::error(500, "the database"),

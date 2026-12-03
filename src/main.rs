@@ -3,6 +3,8 @@ mod bot;
 mod http;
 mod posts;
 mod public;
+mod roles;
+mod tags;
 
 use bytes::Bytes;
 use http::{Reply, Req};
@@ -45,6 +47,9 @@ async fn handle(req: hyper::Request<hyper::body::Incoming>) -> Result<Response<F
 }
 
 async fn api_reply(path: &str, req: &Req) -> Reply {
+    // What changes things is JSON only: a form on another site can't send
+    // it without asking.
+    let json = req.header("content-type") == Some("application/json");
     match (&req.method, path) {
         (&Method::GET, "games") => Reply::json(200, "[]".into()),
         (&Method::GET, "me") => auth::me(req).await,
@@ -52,13 +57,17 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::GET, "auth/discord") => auth::callback(req).await,
         (&Method::POST, "auth/logout") => auth::logout(req).await,
         (&Method::GET, "posts") => posts::list(req).await,
-        (&Method::GET, "tags") => posts::tags().await,
-        // JSON only: a form on another site can't send it without asking.
-        (&Method::POST, "posts") if req.header("content-type") == Some("application/json") => posts::create(req).await,
+        (&Method::GET, "tags") => tags::list(req).await,
+        (&Method::GET, "users") => roles::list(req).await,
+        (&Method::PUT, p) if p.starts_with("users/") && p.ends_with("/roles") && json => roles::set(req, &p["users/".len()..p.len() - "/roles".len()]).await,
+        (&Method::GET, p) if p.starts_with("tags/") && p.ends_with("/edit") => tags::get_full(req, &p["tags/".len()..p.len() - "/edit".len()]).await,
+        (&Method::GET, p) if p.starts_with("tags/") => tags::one(req, &p["tags/".len()..]).await,
+        (&Method::PUT, p) if p.starts_with("tags/") && json => tags::edit(req, &p["tags/".len()..]).await,
+        (&Method::POST, "posts") if json => posts::create(req).await,
         (m, p) if p.starts_with("posts/") => {
             let id = &p["posts/".len()..];
             match *m {
-                Method::GET => posts::one(id).await,
+                Method::GET => posts::one(req, id).await,
                 Method::DELETE => posts::delete(req, id).await,
                 _ => Reply::error(405, "not allowed"),
             }
@@ -82,6 +91,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             .build();
         db.collection::<mongodb::bson::Document>("session").create_index(ttl).await?;
         posts::indexes(&db).await?;
+        tags::canonical(&db).await?;
         let _ = DB.set(db.clone());
         tokio::spawn(bot::run(db));
     } else {

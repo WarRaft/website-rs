@@ -21,7 +21,9 @@ export function h(spec, attrs = {}, ...children) {
 
 /** JSON from the API; throws its error's text. */
 export async function api(path, options = {}) {
-    const r = await fetch(`/api/${path}`, options)
+    // Tags' names in the page's language.
+    const headers = {'X-Lang': document.documentElement.lang, ...options.headers}
+    const r = await fetch(`/api/${path}`, {...options, headers})
     const v = await r.json().catch(() => null)
     if (!r.ok) throw new Error(v?.error ?? r.statusText)
     return v

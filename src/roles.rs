@@ -1,0 +1,108 @@
+//! Who may do what: a user's roles (`roles` in their `user`), each a set
+//! of rights. Anyone signed in posts and deletes their own posts; the
+//! rest is by roles. `superadmin` is given only in the database (by
+//! hand): it gives the other roles on the site.
+
+use crate::http::{Reply, Req};
+use mongodb::bson::{Bson, Document, doc};
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Right {
+    /// Delete anyone's post.
+    DeletePosts,
+    /// Tags' names, spellings, merging.
+    Tags,
+    /// Giving and taking `admin`.
+    Roles,
+}
+
+/// The roles there are (what the site offers to give) and their rights.
+pub const ROLES: &[(&str, &[Right])] = &[
+    ("superadmin", &[Right::DeletePosts, Right::Tags, Right::Roles]),
+    ("admin", &[Right::DeletePosts, Right::Tags]),
+];
+
+/// The roles given on the site (not `superadmin`).
+const GIVEN: &[&str] = &["admin"];
+
+pub struct User {
+    pub id: String,
+    pub roles: Vec<String>,
+}
+
+impl User {
+    pub fn can(&self, right: Right) -> bool {
+        self.roles.iter().any(|r| ROLES.iter().any(|(name, rights)| name == r && rights.contains(&right)))
+    }
+
+    /// The rights' names, for the pages.
+    pub fn rights(&self) -> Vec<&'static str> {
+        [(Right::DeletePosts, "delete_posts"), (Right::Tags, "tags"), (Right::Roles, "roles")].into_iter().filter(|(r, _)| self.can(*r)).map(|(_, n)| n).collect()
+    }
+}
+
+fn roles_of(u: &Document) -> Vec<String> {
+    u.get_array("roles").map(|a| a.iter().filter_map(Bson::as_str).map(String::from).collect()).unwrap_or_default()
+}
+
+/// The user signed in, with their roles.
+pub async fn user(req: &Req) -> Option<User> {
+    let id = crate::auth::user_id(req).await?;
+    let u = crate::db()?.collection::<Document>("user").find_one(doc! { "_id": &id }).await.ok()??;
+    Some(User { roles: roles_of(&u), id })
+}
+
+/// The signed-in user if they have `right`, else the reply saying no.
+pub async fn need(req: &Req, right: Right) -> Result<User, Reply> {
+    match user(req).await {
+        None => Err(Reply::error(401, "sign in")),
+        Some(u) if u.can(right) => Ok(u),
+        Some(_) => Err(Reply::error(403, "not allowed")),
+    }
+}
+
+/// GET /api/users (Roles): everyone, with their roles.
+pub async fn list(req: &Req) -> Reply {
+    if let Err(r) = need(req, Right::Roles).await {
+        return r;
+    }
+    use futures_util::TryStreamExt;
+    let Some(db) = crate::db() else { return Reply::json(200, "[]".into()) };
+    let list: Vec<Document> = match db.collection::<Document>("user").find(doc! {}).sort(doc! { "joined": 1 }).await {
+        Ok(cur) => cur.try_collect().await.unwrap_or_default(),
+        Err(_) => return Reply::error(500, "the database"),
+    };
+    let v: Vec<serde_json::Value> = list
+        .iter()
+        .filter_map(|u| {
+            let id = u.get_str("_id").ok()?;
+            let mut j = crate::auth::user_json(id, u);
+            j["roles"] = serde_json::json!(roles_of(u));
+            Some(j)
+        })
+        .collect();
+    Reply::json(200, serde_json::json!({ "users": v, "given": GIVEN }).to_string())
+}
+
+/// PUT /api/users/<id>/roles (Roles; JSON: the roles given on the site
+/// the user is to have): `superadmin` neither given nor taken here.
+pub async fn set(req: &Req, id: &str) -> Reply {
+    if let Err(r) = need(req, Right::Roles).await {
+        return r;
+    }
+    let Ok(want) = serde_json::from_slice::<Vec<String>>(&req.body) else { return Reply::error(400, "a list of roles") };
+    if want.iter().any(|r| !GIVEN.contains(&r.as_str())) {
+        return Reply::error(400, "only: admin");
+    }
+    let Some(db) = crate::db() else { return Reply::error(503, "no database") };
+    let users = db.collection::<Document>("user");
+    let Ok(Some(u)) = users.find_one(doc! { "_id": id }).await else { return Reply::error(404, "no such user") };
+    let mut roles: Vec<String> = roles_of(&u).into_iter().filter(|r| !GIVEN.contains(&r.as_str())).collect();
+    roles.extend(want);
+    roles.sort();
+    roles.dedup();
+    match users.update_one(doc! { "_id": id }, doc! { "$set": { "roles": &roles } }).await {
+        Ok(_) => Reply::json(200, serde_json::json!(roles).to_string()),
+        Err(_) => Reply::error(500, "the database"),
+    }
+}

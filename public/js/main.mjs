@@ -8,6 +8,7 @@ import {settings} from './pages/settings.mjs'
 import {notFound} from './pages/stub.mjs'
 import {tagged, byTags, post, newPost, allTags, postList} from './pages/posts.mjs'
 import {h} from './dom.mjs'
+import {admin} from './pages/admin.mjs'
 
 /** @type {Record<string, (main: HTMLElement) => void>} */
 const routes = {
@@ -16,12 +17,13 @@ const routes = {
         main.append(h('h2', {}, 'Новое'))
         await postList(main, [])
     },
-    '/maps': main => tagged(main, 'Карты', ['map'], 'Карты для Warcraft III: посты с тегом #map.'),
-    '/models': main => tagged(main, 'Модели', ['model'], 'Модели: посты с тегом #model.'),
-    '/textures': main => tagged(main, 'Текстуры', ['texture'], 'Текстуры и иконки: посты с тегом #texture.'),
+    '/maps': main => tagged(main, 'Карты', ['map']),
+    '/models': main => tagged(main, 'Модели', ['model']),
+    '/textures': main => tagged(main, 'Текстуры', ['texture']),
     '/tags': allTags,
     '/new': newPost,
     '/settings': settings,
+    '/admin': admin,
 }
 
 /** Paths with a part: /t/<tags>, /post/<id>. */

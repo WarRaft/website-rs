@@ -1,0 +1,78 @@
+// /admin: what the signed-in user's rights allow — users' roles (the
+// right `roles`), tags' names, spellings and merging (`tags`).
+import {h, api, me} from '../dom.mjs'
+
+export async function admin(main) {
+    document.title = 'Управление · WarRaft'
+    main.append(h('h1', {}, 'Управление'))
+    const user = await me()
+    const rights = user?.rights ?? []
+    if (!rights.length) {
+        main.append(h('p.text-muted', {}, 'Здесь ничего нет для вас.'))
+        return
+    }
+    if (rights.includes('roles')) await users(main)
+    if (rights.includes('tags')) await tags(main)
+}
+
+async function users(main) {
+    const box = h('section', {}, h('h2', {}, 'Пользователи'))
+    main.append(box)
+    const {users, given} = await api('users')
+    for (const u of users) {
+        const row = h('div.row.block', {},
+            h('img.avatar', {src: u.avatar, alt: '', width: 28, height: 28}),
+            h('span.grow', {}, u.name, ' ', h('span.text-muted', {}, u.id)),
+            u.roles.includes('superadmin') ? h('span.text-muted', {}, 'superadmin') : null)
+        for (const role of given) {
+            const box = h('input', {type: 'checkbox', checked: u.roles.includes(role)})
+            box.addEventListener('change', async () => {
+                const want = given.filter(r => r === role ? box.checked : u.roles.includes(r))
+                try {
+                    u.roles = await api(`users/${u.id}/roles`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(want)})
+                } catch (e) {
+                    box.checked = !box.checked
+                    alert(e.message)
+                }
+            })
+            row.append(h('label', {}, box, ' ', role))
+        }
+        box.append(row)
+    }
+}
+
+async function tags(main) {
+    const box = h('section', {}, h('h2', {}, 'Теги'),
+        h('p.text-muted', {}, 'Названия по языкам (ru, en, uk ...), другие написания через запятую. Тег, который пишут иначе, объединяется с основным: его посты переходят к основному.'))
+    main.append(box)
+    const list = await api('tags')
+    for (const t of list) box.append(await tagRow(t))
+}
+
+async function tagRow(t) {
+    const full = await api(`tags/${encodeURIComponent(t.id)}/edit`)
+    const names = Object.entries(full.names ?? {}).map(([l, n]) => `${l}: ${n}`).join(', ')
+    const own = new Set([t.id, ...Object.values(full.names ?? {}).map(n => n.toLowerCase().replace(/\s+/g, '-'))])
+    const also = (full.keys ?? []).filter(k => !own.has(k)).join(', ')
+    const status = h('span.text-muted')
+    const form = h('form.tag-edit.block', {},
+        h('a.tag', {href: `/t/${encodeURIComponent(t.id)}`}, `#${t.id}`), h('span.text-muted', {}, ` ${t.count} · `, full.lang ? `создан постом (${full.lang})` : 'тег сайта'),
+        h('label', {}, 'Названия', h('input', {name: 'names', value: names})),
+        h('label', {}, 'Написания', h('input', {name: 'also', value: also})),
+        h('label', {}, 'Объединить с', h('input', {name: 'into', placeholder: 'тег'})),
+        h('div.actions', {}, h('button', {type: 'submit'}, 'Сохранить'), status))
+    form.addEventListener('submit', async e => {
+        e.preventDefault()
+        const f = form.elements
+        const names = Object.fromEntries(f.names.value.split(',').map(x => x.split(':').map(y => y.trim())).filter(p => p.length === 2 && p[0] && p[1]))
+        const also = f.also.value.split(',').map(x => x.trim()).filter(Boolean)
+        try {
+            const r = await api(`tags/${encodeURIComponent(t.id)}`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({names, also, into: f.into.value})})
+            if (r.id !== t.id) form.replaceWith(h('p.text-muted', {}, `#${t.id} объединён с #${r.id}`))
+            else status.textContent = 'Сохранено'
+        } catch (err) {
+            status.textContent = err.message
+        }
+    })
+    return form
+}
