@@ -321,6 +321,73 @@ button:disabled {
     padding: var(--gap);
 }
 
+/* A thread: answers of answers, each level a line to its left (a click
+   on the fold hides a branch). */
+.thread {
+    margin-top: var(--gap);
+}
+
+.thread > .reply {
+    margin-bottom: 8px;
+}
+
+.reply {
+    position: relative;
+}
+
+.reply-body {
+    padding: 8px 12px;
+    border-radius: var(--radius);
+    background: var(--blockBackground);
+    overflow-wrap: anywhere;
+}
+
+.reply-body .actions {
+    margin-top: 6px;
+}
+
+.reply-body .actions button {
+    padding: 2px 8px;
+    font-size: 0.9em;
+}
+
+.reply-body h4 {
+    margin: 4px 0;
+}
+
+.replies {
+    margin-left: 14px;
+    padding-left: 12px;
+    border-left: 2px solid color-mix(in oklch, var(--muted) 40%, transparent);
+    display: grid;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.replies:hover {
+    border-left-color: var(--muted);
+}
+
+.reply-body .actions .reply-fold {
+    margin-left: auto;
+    border-color: transparent;
+    color: var(--muted);
+}
+
+.reply-more {
+    display: inline-block;
+    margin: 6px 0 0 14px;
+}
+
+.reply.just > .reply-body {
+    outline: 2px solid var(--link);
+}
+
+.post-form.compact {
+    margin-top: 8px;
+    padding: 10px;
+}
+
 .post-form label {
     display: grid;
     gap: 4px;
@@ -681,6 +748,11 @@ button.tag {
     .post,
     .post-form {
         padding: 10px;
+    }
+
+    .replies {
+        margin-left: 4px;
+        padding-left: 8px;
     }
 
     .page-head {

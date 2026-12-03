@@ -30,6 +30,10 @@ and the rest, and the games hosted for wc3-launcher's lobby.
 - **Posts form a graph**: any post may answer any number of others (a
   comment to two models at once, a map answering a thread and a
   texture); answers are links between posts, not a tree under one.
+  A post's page shows its thread as a tree all the same: answers of
+  answers to any depth (each under the first post it answers that's
+  there), answered in place; past 8 levels a branch goes on on its own
+  page (`/post/<id>` of the deepest shown), as deep as anyone answers.
 - **Navigation by tags**: no sections or folders; a post has tags, and
   the site is found by them (a tag a query: models, a race, a map's
   author ...).
@@ -64,7 +68,9 @@ was made is its id's time.
 
 - `GET /api/posts?tags=a,b&before=<id>`: the newest with all those tags,
   50 a page.
-- `GET /api/posts/<id>`: the post, the posts it answers, its answers.
+- `GET /api/posts/<id>`: the post, the posts it answers, and its
+  thread: every post under it, any depth (oldest first, up to 1000;
+  `more` when there are others).
 - `GET /api/tags`: the tags and how many posts have each.
 - `POST /api/posts` (JSON `{text}`, signed in), `DELETE /api/posts/<id>`
   (the author's own).

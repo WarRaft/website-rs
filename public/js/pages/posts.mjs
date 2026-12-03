@@ -103,7 +103,26 @@ export function byTags(main, rest) {
     return tagged(main, null, rest.split('+').map(decodeURIComponent).filter(Boolean))
 }
 
-/** /post/<id>: the post, what it answers, its answers. */
+/** How deep a thread nests on its page; deeper: "continue" to its own. */
+const NEST = 8
+
+/** A post's actions: reply (a form under it), delete (its author's, or by the right). */
+function actions(p, user, {onReply, onDeleted}) {
+    return h('div.actions', {},
+        user ? h('button', {type: 'button', onclick: onReply}, icon('reply'), h('span.label', {}, 'Ответить')) : null,
+        user?.id === p.author.id || user?.rights?.includes('delete_posts') ? h('button', {type: 'button', onclick: async () => {
+            if (!confirm('Удалить пост?')) return
+            await api(`posts/${p.id}`, {method: 'DELETE'})
+            onDeleted()
+        }}, icon('trash'), h('span.label', {}, 'Удалить')) : null)
+}
+
+/**
+ * /post/<id>: the post, what it answers, and its thread: answers of
+ * answers to any depth, a tree (a post answering several in it under the
+ * first), each answered in place; past [`NEST`] levels a branch goes on
+ * on its own page.
+ */
 export async function post(main, id) {
     let v
     try {
@@ -116,22 +135,88 @@ export async function post(main, id) {
     const p = v.post
     document.title = `${p.title ?? 'Пост'} · WarRaft`
     const user = await me()
+    // Shown again (a reply made, a post deleted), the place kept.
+    const again = hash => {
+        history.replaceState(null, '', `/post/${id}${hash ? `#${hash}` : ''}`)
+        dispatchEvent(new PopStateEvent('popstate'))
+    }
+    /**
+     * A reply's form put under `box` (once; a second click takes it
+     * away); the reply shown where it is: here, or deeper than this page
+     * nests, on its branch's page.
+     */
+    const replyUnder = (box, to, depth) => {
+        const open = box.querySelector(':scope > .post-form')
+        if (open) return open.remove()
+        const form = composer({reply: to, compact: true, onDone: newId => {
+            if (depth < NEST) return again(`p-${newId}`)
+            history.pushState(null, '', `/post/${to}#p-${newId}`)
+            dispatchEvent(new PopStateEvent('popstate'))
+        }})
+        box.append(form)
+        form.querySelector('[contenteditable], textarea')?.focus()
+    }
+
     if (v.answers.length) main.append(h('section.answers-to', {}, h('h3.text-muted', {}, 'Ответ на'), h('div.cards', {}, ...v.answers.map(card))))
-    main.append(h('article.post.block', {},
+    const head = h('article.post.block', {},
         p.title ? h('h1', {}, p.title) : null,
         h('div.meta.text-muted', {}, h('img.avatar', {src: p.author.avatar, alt: '', width: 20, height: 20}), ' ', p.author.name, ' · ', when(p.created)),
         pictures(p),
         p.text ? render(p.text) : null,
         filesOf(p),
-        p.tags.length ? h('div.tags', {}, ...p.tags.map(t => tagLink([t]))) : null,
-        h('div.actions', {},
-            user ? h('a.button', {href: `/new?answers=${p.id}`}, icon('reply'), h('span.label', {}, 'Ответить')) : null,
-            user?.id === p.author.id || user?.rights?.includes('delete_posts') ? h('button', {type: 'button', onclick: async () => {
-                if (!confirm('Удалить пост?')) return
-                await api(`posts/${p.id}`, {method: 'DELETE'})
-                history.back()
-            }}, icon('trash'), h('span.label', {}, 'Удалить')) : null)))
-    main.append(h('section', {}, h('h3', {}, v.answered.length ? `Ответы (${v.answered.length})` : 'Ответов пока нет'), h('div.cards', {}, ...v.answered.map(card))))
+        p.tags.length ? h('div.tags', {}, ...p.tags.map(t => tagLink([t]))) : null)
+    head.append(actions(p, user, {onReply: () => replyUnder(head, p.id, 0), onDeleted: () => history.back()}))
+    main.append(head)
+
+    // The tree: each post under the first post it answers that's here.
+    const here = new Set([p.id, ...v.thread.map(t => t.id)])
+    const children = new Map()
+    for (const t of v.thread) {
+        const parent = t.answers.find(a => here.has(a) && a !== t.id) ?? p.id
+        if (!children.has(parent)) children.set(parent, [])
+        children.get(parent).push(t)
+    }
+    const count = id => (children.get(id) ?? []).reduce((n, c) => n + 1 + count(c.id), 0)
+    const node = (t, depth) => {
+        const kids = children.get(t.id) ?? []
+        const body = h('div.reply-body', {},
+            h('div.meta.text-muted', {},
+                h('img.avatar', {src: t.author.avatar, alt: '', width: 20, height: 20}), ' ', t.author.name, ' · ',
+                h('a.text-muted', {href: `/post/${t.id}`, 'data-tip': 'Ссылка на этот ответ'}, when(t.created))),
+            t.title ? h('h4', {}, t.title) : null,
+            pictures(t),
+            t.text ? render(t.text) : null,
+            filesOf(t),
+            t.tags.length ? h('div.tags', {}, ...t.tags.map(tag => tagLink([tag]))) : null)
+        body.append(actions(t, user, {onReply: () => replyUnder(body, t.id, depth), onDeleted: () => again()}))
+        const el = h('div.reply', {id: `p-${t.id}`}, body)
+        if (kids.length && depth >= NEST) {
+            el.append(h('a.reply-more', {href: `/post/${t.id}`}, `Продолжить ветку (${count(t.id)}) →`))
+        } else if (kids.length) {
+            const replies = h('div.replies', {}, ...kids.map(k => node(k, depth + 1)))
+            // Folded by the button beside its actions.
+            const fold = h('button.reply-fold', {type: 'button', 'aria-expanded': 'true'}, 'Свернуть')
+            fold.addEventListener('click', () => {
+                const shut = replies.hidden = !replies.hidden
+                fold.textContent = shut ? `Развернуть (${count(t.id)})` : 'Свернуть'
+                fold.setAttribute('aria-expanded', String(!shut))
+            })
+            body.querySelector(':scope > .actions').append(fold)
+            el.append(replies)
+        }
+        return el
+    }
+    const top = children.get(p.id) ?? []
+    main.append(h('section.thread', {},
+        h('h3', {}, v.thread.length ? `Обсуждение (${v.thread.length}${v.more ? '+' : ''})` : 'Ответов пока нет'),
+        ...top.map(t => node(t, 1)),
+        v.more ? h('p.text-muted', {}, 'Показана только часть: дальше — по ссылкам на ответы.') : null))
+    // A reply just made (or a link to one): shown.
+    const target = location.hash && document.getElementById(location.hash.slice(1))
+    if (target) {
+        target.classList.add('just')
+        target.scrollIntoView({block: 'center'})
+    }
 }
 
 /** /new?answers=a,b&tags=x: a new post (signed in). */
@@ -143,13 +228,29 @@ export async function newPost(main) {
         return
     }
     const q = new URLSearchParams(location.search)
+    main.append(composer({
+        answers: q.get('answers')?.split(',').filter(Boolean),
+        tags: (q.get('tags') ?? '').split(',').filter(Boolean),
+        onDone: id => {
+            history.replaceState(null, '', `/post/${id}`)
+            dispatchEvent(new PopStateEvent('popstate'))
+        },
+    }))
+}
+
+/**
+ * A post's form: its text (the elements in it: src/meta.rs on the
+ * server, md.mjs here), files picked, pasted or dropped into it.
+ * `reply`: an answer written in a thread, compact, its <reply> added
+ * when it's sent (not in the text); else `answers` or `tags` start it.
+ * @param {{reply?: string, compact?: boolean, answers?: string[], tags?: string[], onDone: (id: string) => void}} o
+ */
+function composer(o) {
     const status = h('p.text-muted')
     const attached = h('div.images')
-    // The post is its text: its title, tags, what it answers, its files
-    // are elements in it (src/meta.rs on the server, md.mjs here).
-    const start = q.get('answers')
-        ? `<reply>${q.get('answers').split(',').join(' ')}</reply>\n\n`
-        : `<title></title>\n<tags>${(q.get('tags') ?? '').split(',').filter(Boolean).join(' ')}</tags>\n\n`
+    const start = o.reply ? ''
+        : o.answers?.length ? `<reply>${o.answers.join(' ')}</reply>\n\n`
+        : `<title></title>\n<tags>${(o.tags ?? []).join(' ')}</tags>\n\n`
     /** `word` added to the element `name` (made at the start if there's none). */
     const addTo = (name, word) => {
         const v = text.value
@@ -195,7 +296,7 @@ export async function newPost(main) {
     // What's typed shown as it will be; images pasted or dropped uploaded.
     const text = editor({
         value: start,
-        placeholder: 'Текст поста',
+        placeholder: o.reply ? 'Ваш ответ' : 'Текст поста',
         onPasteFiles: async list => {
             for (const f of list) await upload(f)
         },
@@ -216,33 +317,34 @@ export async function newPost(main) {
         picker.value = ''
     })
     // Known tags: a click adds one to <tags>.
-    const suggest = h('div.tags.suggest')
-    api('tags').then(list => suggest.append(...list.slice(0, 30).map(t => h('button.tag', {type: 'button', onclick: () => addTo('tags', /^[\p{L}\p{N}_-]+$/u.test(t.name) ? t.name : t.id)}, '#' + t.name)))).catch(() => {})
+    const suggest = o.compact ? null : h('div.tags.suggest')
+    if (suggest) api('tags').then(list => suggest.append(...list.slice(0, 30).map(t => h('button.tag', {type: 'button', onclick: () => addTo('tags', /^[\p{L}\p{N}_-]+$/u.test(t.name) ? t.name : t.id)}, '#' + t.name)))).catch(() => {})
     const code = s => h('code', {}, s)
-    const form = h('form.post-form.block', {},
-        h('p.text-muted.post-help', {},
+    const form = h(`form.post-form.block${o.compact ? '.compact' : ''}`, {},
+        o.compact ? null : h('p.text-muted.post-help', {},
             'Пост — это текст (markdown как в Discord). Его поля — элементы в начале строки: ',
             code('<title>Заголовок</title>'), ' (у комментария не нужен), ', code('<tags>map jass</tags>'), ' (через пробел, любое написание), ',
             code('<reply>id поста</reply>'), ', ', code('<files>…</files>'), ' (файлы, перетащенные в текст, добавляются сюда сами). Ctrl+B, I, U; # и @ подсказывают.'),
         text.element,
         suggest,
-        h('label', {}, 'Файлы и картинки (или перетащите и вставьте прямо в текст)', picker),
+        h('label', {}, o.compact ? 'Файлы (или перетащите в текст)' : 'Файлы и картинки (или перетащите и вставьте прямо в текст)', picker),
         attached,
-        h('button', {type: 'submit'}, icon('send'), h('span.label', {}, 'Опубликовать')),
+        h('button', {type: 'submit'}, icon('send'), h('span.label', {}, o.reply ? 'Ответить' : 'Опубликовать')),
         status)
     form.addEventListener('submit', async e => {
         e.preventDefault()
         try {
-            const {id} = await api('posts', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text: text.value})})
-            history.replaceState(null, '', `/post/${id}`)
-            dispatchEvent(new PopStateEvent('popstate'))
+            // A thread's answer: what it answers put first (unless written).
+            const value = o.reply && !parse(text.value).parts.some(p => p.type === 'meta' && p.name === 'reply') ? `<reply>${o.reply}</reply>\n${text.value}` : text.value
+            const {id} = await api('posts', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text: value})})
+            o.onDone(id)
         } catch (err) {
             status.textContent = `Не опубликовано: ${err.message}`
         }
     })
-    main.append(form)
     // Where to write first: the title, or the text after the <reply>.
-    text.caret(start.startsWith('<title>') ? '<title>'.length : start.length)
+    queueMicrotask(() => text.caret(start.startsWith('<title>') ? '<title>'.length : start.length))
+    return form
 }
 
 /** /tags: every tag, the most used first. */

@@ -124,18 +124,49 @@ pub async fn list(req: &Req) -> Reply {
     }
 }
 
-/// GET /api/posts/<id>: the post, the posts it answers, its answers
-/// (oldest first).
+/// The most posts a thread gives at once (its deeper ones by their own
+/// pages: /post/<id> of one far down).
+const THREAD: usize = 1000;
+
+/// GET /api/posts/<id>: the post, the posts it answers, and its thread:
+/// every post under it, answers of answers to any depth (oldest first,
+/// each with what it answers: the page makes the tree), up to [`THREAD`].
 pub async fn one(req: &Req, id: &str) -> Reply {
     let lang = crate::tags::lang(req);
     let (Some(c), Some(id)) = (posts(), oid(id)) else { return Reply::error(404, "no such post") };
     let Ok(Some(post)) = c.find_one(doc! { "_id": id }).await else { return Reply::error(404, "no such post") };
     let answered: Vec<Bson> = post.get_array("answers").cloned().unwrap_or_default();
-    let (Ok(to), Ok(from)) = (find(doc! { "_id": { "$in": answered } }, false).await, find(doc! { "answers": id }, false).await) else {
-        return Reply::error(500, "the database");
-    };
+    let Ok(to) = find(doc! { "_id": { "$in": answered } }, false).await else { return Reply::error(500, "the database") };
+    // A level at a time: the answers to the last level's posts.
+    let mut seen = std::collections::HashSet::from([id]);
+    let mut level = vec![id];
+    let mut thread: Vec<Document> = Vec::new();
+    let mut more = false;
+    while !level.is_empty() {
+        let found: Vec<Document> = match c.find(doc! { "answers": { "$in": &level } }).sort(doc! { "_id": 1 }).await {
+            Ok(cur) => cur.try_collect().await.unwrap_or_default(),
+            Err(_) => return Reply::error(500, "the database"),
+        };
+        level = Vec::new();
+        for p in found {
+            let Ok(pid) = p.get_object_id("_id") else { continue };
+            if !seen.insert(pid) {
+                continue;
+            }
+            if thread.len() == THREAD {
+                more = true;
+                break;
+            }
+            level.push(pid);
+            thread.push(p);
+        }
+        if more {
+            break;
+        }
+    }
+    thread.sort_by_key(|p| p.get_object_id("_id").ok());
     let post = to_json(vec![post], &lang).await[0].clone();
-    Reply::json(200, json!({ "post": post, "answers": to_json(to, &lang).await, "answered": to_json(from, &lang).await }).to_string())
+    Reply::json(200, json!({ "post": post, "answers": to_json(to, &lang).await, "thread": to_json(thread, &lang).await, "more": more }).to_string())
 }
 
 #[derive(Deserialize)]
