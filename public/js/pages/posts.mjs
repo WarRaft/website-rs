@@ -68,7 +68,7 @@ export function card(p) {
     const v = version(p)
     return h(`article.card.block${thumb ? '.with-thumb' : ''}`, {},
         thumb ? h('a.card-thumb', {href: `/post/${p.id}`, tabindex: -1}, h('img', {src: thumb.url, alt: '', width: 64, height: 64, loading: 'lazy'})) : null,
-        h('div.card-head', {}, h('a.card-title', {href: `/post/${p.id}`}, head), v && !head.endsWith(v) ? h('span.version', {}, v) : null),
+        h('div.card-head', {}, h('a.card-title', {href: `/post/${p.id}`}, head), v ? h('span.version', {}, v) : null),
         h('div.meta.text-muted', {},
             byline(p.author), ' · ', when(p.created),
             p.answers.length ? ` · ${tr('ответ на {n}', {n: p.answers.length})}` : '',
@@ -209,7 +209,7 @@ export async function post(main, id) {
 
     if (v.answers.length) main.append(h('section.answers-to', {}, h('h3.text-muted', {}, tr('Ответ на')), h('div.cards', {}, ...v.answers.map(card))))
     const head = h('article.post.block', {},
-        p.title ? h('div.post-head', {}, h('h1', {}, p.title), version(p) && !p.title.endsWith(version(p)) ? h('span.version', {}, version(p)) : null) : null,
+        p.title ? h('div.post-head', {}, h('h1', {}, p.title), version(p) ? h('span.version', {}, version(p)) : null) : null,
         metaRow(h('div.meta.text-muted', {}, byline(p.author), ' · ', when(p.created)),
             actions(p, user, {onReply: () => replyUnder(head, p.id, 0), onDeleted: () => history.back()})),
         pictures(p),
