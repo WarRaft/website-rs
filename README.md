@@ -14,29 +14,23 @@ this machine as on the server.
 
 ## The server
 
+Its layout is its other sites': `/var/www/html/warraft/bin/warraft-linux`
+(run by the systemd service `warraft`), `public/` beside `bin/`, nginx in
+front (TLS) passing to 127.0.0.1:3000.
+
 Nothing about it is in this repository (it's public): no address, user,
 password or key. `deploy.sh` reaches it by an alias of your own
-`~/.ssh/config`:
+`~/.ssh/config`, by key only (it never asks for a password):
 
 ```
 Host warraft
     HostName <the server's address>
-    User warraft
-    IdentityFile ~/.ssh/warraft
+    User <its user>
+    IdentityFile ~/.ssh/<its key>
 ```
 
-Once, on the server (as root):
-
-1. A user of its own, logged in by key only:
-   `useradd -m -s /bin/bash warraft`, your public key in
-   `/home/warraft/.ssh/authorized_keys`.
-2. Its folder: `mkdir -p /srv/warraft/releases && chown -R warraft: /srv/warraft`.
-3. Its right to restart the site and nothing else
-   (`visudo -f /etc/sudoers.d/warraft`):
-   `warraft ALL=(root) NOPASSWD: /usr/bin/systemctl restart warraft`.
-4. The service: [server/warraft.service](server/warraft.service) in
-   `/etc/systemd/system/`, `systemctl enable warraft`.
-5. nginx in front for TLS: [server/nginx.conf](server/nginx.conf).
-6. ssh by keys only (`/etc/ssh/sshd_config`: `PasswordAuthentication no`,
-   `PermitRootLogin prohibit-password`), and the server's key known here
-   (`ssh warraft` once, its fingerprint checked).
+The key's public half goes once in the user's `~/.ssh/authorized_keys`
+on the server (`ssh-copy-id warraft`), and `ssh warraft` once to know
+the server's key. A user other than root restarts the service by
+`sudo -n` (sudoers: `<user> ALL=(root) NOPASSWD: /usr/bin/systemctl
+restart warraft`).

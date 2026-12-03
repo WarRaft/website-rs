@@ -1,44 +1,43 @@
 #!/bin/bash
-# The site built (build.sh), sent to the server and switched to. Nothing
-# about the server is in this repository (it's public): where it is
-# comes from your own ~/.ssh/config, by a host alias:
+# What's committed built (build.sh), sent to the server and the site
+# restarted. The server's layout (as its other sites have it):
+#
+#   $WARRAFT_DIR/bin/warraft-linux   the binary (the service runs it)
+#   $WARRAFT_DIR/public/             the files it gives
+#
+# Nothing about the server is in this repository (it's public): where it
+# is and who logs in comes from your own ~/.ssh/config, by a host alias
+# (a key, never a password: BatchMode asks for none):
 #
 #   Host warraft
 #       HostName <the server's address>
-#       User <a deploy user, not root>
+#       User <its user>
 #       IdentityFile ~/.ssh/<its key>
 #
-# On the server: that user owning $WARRAFT_DIR, and allowed to restart
-# the service alone (sudoers: `<user> ALL=(root) NOPASSWD:
-# /usr/bin/systemctl restart warraft`). Logins by key only: no password
-# is ever asked (BatchMode), and the server's key must already be known.
-#
 # Settings (environment): WARRAFT_HOST (ssh alias, default warraft),
-# WARRAFT_DIR (default /srv/warraft), WARRAFT_SERVICE (default warraft).
+# WARRAFT_DIR (default /var/www/html/warraft), WARRAFT_SERVICE (the
+# systemd service, default warraft).
 set -euo pipefail
 cd "$(dirname "$0")"
 
 HOST="${WARRAFT_HOST:-warraft}"
-DIR="${WARRAFT_DIR:-/srv/warraft}"
+DIR="${WARRAFT_DIR:-/var/www/html/warraft}"
 SERVICE="${WARRAFT_SERVICE:-warraft}"
 
-# Only what's committed goes out, named by its commit.
 if [ -n "$(git status --porcelain)" ]; then
     echo "uncommitted changes: commit them first" >&2
     exit 1
 fi
-REV=$(git rev-parse --short=12 HEAD)
 ./build.sh
 
-SSH_OPTS="-o BatchMode=yes -o StrictHostKeyChecking=yes"
-RELEASE="$DIR/releases/$REV"
-ssh $SSH_OPTS "$HOST" "mkdir -p '$RELEASE/bin'"
-rsync -a --delete -e "ssh $SSH_OPTS" target/x86_64-unknown-linux-musl/release/warraft "$HOST:$RELEASE/bin/"
-rsync -a --delete -e "ssh $SSH_OPTS" public/ "$HOST:$RELEASE/public/"
-# Switched to at once (a new link renamed over the old), then the
-# service restarted; the last five releases kept to go back to.
-ssh $SSH_OPTS "$HOST" "set -e
-    ln -sfn '$RELEASE' '$DIR/current.new' && mv -T '$DIR/current.new' '$DIR/current'
-    sudo -n systemctl restart '$SERVICE'
-    cd '$DIR/releases' && ls -1t | tail -n +6 | xargs -r rm -rf --"
-echo "deployed $REV"
+SSH="ssh -o BatchMode=yes -o StrictHostKeyChecking=yes"
+$SSH "$HOST" "mkdir -p '$DIR/bin' '$DIR/public'"
+# The binary sent beside the old one, then put in its place at once (a
+# rename: the running one isn't touched till the restart).
+rsync -a -e "$SSH" target/x86_64-unknown-linux-musl/release/warraft "$HOST:$DIR/bin/warraft-linux.new"
+rsync -a --delete -e "$SSH" public/ "$HOST:$DIR/public/"
+$SSH "$HOST" "set -e
+    mv -f '$DIR/bin/warraft-linux.new' '$DIR/bin/warraft-linux'
+    if [ \$(id -u) = 0 ]; then systemctl restart '$SERVICE'; else sudo -n systemctl restart '$SERVICE'; fi
+    systemctl is-active '$SERVICE'"
+echo "deployed $(git rev-parse --short HEAD)"
