@@ -150,8 +150,10 @@ function pointAt(root, n) {
  * `complete`: what `#` and `@` offer as they're typed (Discord's list
  * under the caret: ↑ ↓, Enter or Tab to take one, Esc to close), by the
  * mark: the text typed after it → items, each `{label, insert, hint?,
- * image?}` (`insert` written after the mark, a space after it); by
- * `<name>`: inside that element, its word being typed.
+ * image?, after?}` (`insert` written after the mark, `after` after it: a
+ * space if not given); by `<name>`: inside that element, its word being
+ * typed; `<author>`'s name: all its first line typed (a name has spaces).
+ * Taking one replaces what was typed.
  * @param {{value?: string, placeholder?: string, onInput?: (text: string) => void, onPasteFiles?: (files: File[]) => void, // pasted or dropped
  *   complete?: Record<string, (q: string) => Promise<{label: string, insert: string, hint?: string, image?: string}[]>>}} o
  */
@@ -275,7 +277,10 @@ export function editor(o = {}) {
         // Inside an element (`<tags>`): its word being typed.
         const inside = parse(value).parts.find(p => p.type === 'meta' && p.parts[0].mark[1] <= b && b <= p.parts.at(-1).mark[0])
         if (inside) {
-            const w = /[^\s]{0,32}$/u.exec(value.slice(inside.parts[0].mark[1], b))[0]
+            const typedIn = value.slice(inside.parts[0].mark[1], b)
+            // An author's name: their whole first line (up to 100).
+            const w = inside.name === 'author' ? (typedIn.includes('\n') ? null : typedIn.slice(-100)) : /[^\s]{0,32}$/u.exec(typedIn)[0]
+            if (w === null) return null
             const key = `<${inside.name}>`
             return o.complete[key] ? {mark: key, q: w, from: b - w.length, to: b, written: ''} : null
         }
@@ -343,7 +348,7 @@ export function editor(o = {}) {
         const it = items[i]
         close()
         if (!t || !it) return
-        const text = `${t.written}${it.insert} `
+        const text = `${t.written}${it.insert}${it.after ?? ' '}`
         set(value.slice(0, t.from) + text + value.slice(t.to), [t.from + text.length, t.from + text.length])
     }
     el.addEventListener('keyup', e => { if (!['ArrowUp', 'ArrowDown', 'Enter', 'Tab', 'Escape'].includes(e.key)) ask() })

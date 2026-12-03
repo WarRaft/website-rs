@@ -393,6 +393,14 @@ function composer(o) {
         complete: {
             '#': tagItems,
             '<tags>': tagItems,
+            // Known authors: the name and their profiles written in, so the
+            // post credits the same one.
+            '<author>': async q => (await api(`authors?${new URLSearchParams(q.trim() ? {q: q.trim()} : {})}`)).slice(0, 10).map(a => ({
+                label: a.name,
+                hint: [a.user && tr('этот сайт'), a.hive && 'Hive', a.xgm && 'XGM', a.email && 'e-mail', tr('постов: {n}', {n: a.posts})].filter(Boolean).join(' · '),
+                insert: [a.name, a.user && `<@${a.user}>`, a.hive, a.xgm, a.email].filter(Boolean).join('\n'),
+                after: '',
+            })),
             '@': async q => (await api(`users/search?q=${encodeURIComponent(q)}`)).filter(u => u.username).map(u => ({
                 label: u.name,
                 insert: u.username,
@@ -414,7 +422,8 @@ function composer(o) {
         o.compact ? null : h('p.text-muted.post-help', {},
             tr('Пост — это текст (markdown как в Discord). Его поля — элементы в начале строки: '),
             code(`<title>${tr('Заголовок')}</title>`), tr(' (у комментария не нужен), '), code('<tags>map jass</tags>'), tr(' (через пробел, любое написание), '),
-            code(`<reply>${tr('id поста')}</reply>`), ', ', code('<files>…</files>'), tr(' (файлы, перетащенные в текст, добавляются сюда сами). Ctrl+B, I, U; # и @ подсказывают.')),
+            code(`<reply>${tr('id поста')}</reply>`), ', ', code('<files>…</files>'), tr(' (файлы, перетащенные в текст, добавляются сюда сами), '),
+            code(`<author>${tr('Имя')}</author>`), tr(' (кто сделал; известные авторы подсказываются). Ctrl+B, I, U; # и @ подсказывают.')),
         text.element,
         suggest,
         h('label', {}, o.compact ? tr('Файлы (или перетащите в текст)') : tr('Файлы и картинки (или перетащите и вставьте прямо в текст)'), picker),
