@@ -18,8 +18,9 @@ pub struct Req {
     pub body: Bytes,
 }
 
-/// A request's body at most: 64 KiB.
-pub const BODY_MAX: usize = 64 * 1024;
+/// A request's body at most (an upload's aside): 512 KiB, a post with a
+/// README.
+pub const BODY_MAX: usize = 512 * 1024;
 
 impl Req {
     /// A request's head (no body yet).

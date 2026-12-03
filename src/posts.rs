@@ -15,7 +15,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 const TITLE_MAX: usize = 200;
-const TEXT_MAX: usize = 20_000;
+/// A README published with a map fits.
+const TEXT_MAX: usize = 100_000;
 const TAGS_MAX: usize = 10;
 const ANSWERS_MAX: usize = 10;
 const PAGE: i64 = 50;
@@ -149,8 +150,10 @@ pub async fn create(req: &Req) -> Reply {
     };
     let title = new.title.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
     let text = new.text.trim().to_string();
-    if text.is_empty() || text.chars().count() > TEXT_MAX || title.as_ref().is_some_and(|t| t.chars().count() > TITLE_MAX) {
-        return Reply::error(400, "the text: 1 to 20000 characters, the title up to 200");
+    // No text: a post of files (a map published) with a title.
+    let empty = text.is_empty() && (files.is_empty() || title.is_none());
+    if empty || text.chars().count() > TEXT_MAX || title.as_ref().is_some_and(|t| t.chars().count() > TITLE_MAX) {
+        return Reply::error(400, "the text: up to 100000 characters (none only for files with a title), the title up to 200");
     }
     if new.tags.len() > TAGS_MAX {
         return Reply::error(400, "up to 10 tags and 10 answered posts");

@@ -155,7 +155,7 @@ export async function newPost(main) {
     }}, '#' + t.name)))).catch(() => {})
     const form = h('form.post-form.block', {},
         h('label', {}, 'Заголовок (у комментария не нужен)', h('input', {name: 'title', maxlength: 200})),
-        h('label', {}, 'Текст', h('textarea', {name: 'text', rows: 10, required: true, maxlength: 20000})),
+        h('label', {}, 'Текст', h('textarea', {name: 'text', rows: 10, required: true, maxlength: 100000})),
         h('label', {}, 'Теги через запятую (любое написание: «модели», «models», «mdx» — один тег)', h('input', {name: 'tags', value: q.get('tags') ?? ''})),
         suggest,
         h('label', {}, 'Ответ на (id постов через запятую)', h('input', {name: 'answers', value: q.get('answers') ?? ''})),
