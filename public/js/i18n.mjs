@@ -109,6 +109,8 @@ const STRINGS = {
     'Ссылки на него перестанут работать, посты его больше не покажут.': ['Its links will stop working, posts won\'t show it any more.', '它的链接将失效，帖子也不会再显示它。'],
     'Ответы на него останутся.': ['The replies to it stay.', '对它的回复会保留。'],
     'Отмена': ['Cancel', '取消'],
+    'Расширение WarRaft для VS Code: карты, публикация': ['The WarRaft extension for VS Code: maps, publishing', 'VS Code 的 WarRaft 扩展：地图、发布'],
+    'заменена версией {v}': ['replaced by version {v}', '已被版本 {v} 取代'],
     'Войдите через Discord': ['Sign in with Discord', '通过 Discord 登录'],
     ', чтобы видеть свои файлы.': [' to see your files.', '以查看你的文件。'],
     'Карты, модели и прочее загружаются из VS Code (расширение WarRaft: «Опубликовать на WarRaft»), картинки — в постах. Файл до {file}, картинка до {image}.': ['Maps, models and the rest are uploaded from VS Code (the WarRaft extension: “Publish to WarRaft”), images in posts. A file up to {file}, an image up to {image}.', '地图、模型等从 VS Code 上传（WarRaft 扩展：“Publish to WarRaft”），图片在帖子中上传。文件最大 {file}，图片最大 {image}。'],

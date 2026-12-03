@@ -1147,3 +1147,44 @@ button.danger:hover {
         transition: none;
     }
 }
+
+/* A replaced version's badge: dimmed, the newest after its arrow. */
+.version.old {
+    opacity: 0.7;
+    font-weight: 500;
+}
+
+/* The VS Code extension in the menu: set apart (its own blue), it's how
+   maps are made and published. */
+.nav a.vscode {
+    color: oklch(0.62 0.15 245);
+    box-shadow: inset 0 0 0 1px color-mix(in oklch, oklch(0.62 0.15 245) 55%, transparent);
+}
+
+.nav a.vscode:hover {
+    color: var(--color);
+    background-color: color-mix(in oklch, oklch(0.62 0.15 245) 22%, transparent);
+}
+
+/* The top's links and buttons on one line each. */
+.nav a,
+.top-right a,
+.top-right button {
+    white-space: nowrap;
+}
+
+/* Laptops: the top on one line, the sections' names off (their icons
+   and tooltips stay, as on a phone), VS Code's kept. */
+@media (min-width: 861px) and (max-width: 1299px) {
+    .nav a:not(.vscode) .label,
+    .top-right .label {
+        display: none;
+    }
+}
+
+/* Narrow laptops: the account's name off too (the avatar stays). */
+@media (min-width: 861px) and (max-width: 979px) {
+    .account .name {
+        display: none;
+    }
+}

@@ -19,12 +19,16 @@ export const userHref = u => `/u/${encodeURIComponent(u.username || u.id)}`
 /** Who wrote it: the avatar and the name, a link to their page. */
 export const byline = u => h('a.byline', {href: userHref(u)}, h('img.avatar', {src: u.avatar, alt: '', width: 20, height: 20}), ' ', u.name)
 
-/** The newest version among a post's files (a map's; a replaced one's
- * newest), or null. */
-function version(p) {
-    if (p.latest?.version) return p.latest.version
-    const vs = (p.files ?? []).map(f => f.latest?.version ?? f.version).filter(Boolean)
-    return vs.length ? vs.at(-1) : null
+/**
+ * A post's version badge: a map's its newest; a version's its own, and a
+ * replaced one's "1.0.3 → 1.0.4" (dimmed: its download is the newest).
+ */
+function versionBadge(p) {
+    if (p.latest?.version) return h('span.version', {}, p.latest.version)
+    const f = (p.files ?? []).filter(f => f.version).at(-1)
+    if (!f) return null
+    if (!f.latest) return h('span.version', {}, f.version)
+    return h('span.version.old', {'data-tip': tr('заменена версией {v}', {v: f.latest.version})}, `${f.version} → ${f.latest.version}`)
 }
 
 /** Tags by their ids (any spelling works too), named in the page's language. */
@@ -64,11 +68,9 @@ export function card(p) {
     const text = plain(p.text)
     const head = p.title ?? (text.length > 140 ? text.slice(0, 140) + '…' : text)
     const thumb = p.preview ?? p.minimap
-    // A map's version beside its title (unless the title says it).
-    const v = version(p)
     return h(`article.card.block${thumb ? '.with-thumb' : ''}`, {},
         thumb ? h('a.card-thumb', {href: `/post/${p.id}`, tabindex: -1}, h('img', {src: thumb.url, alt: '', width: 64, height: 64, loading: 'lazy'})) : null,
-        h('div.card-head', {}, h('a.card-title', {href: `/post/${p.id}`}, head), v ? h('span.version', {}, v) : null),
+        h('div.card-head', {}, h('a.card-title', {href: `/post/${p.id}`}, head), versionBadge(p)),
         h('div.meta.text-muted', {},
             byline(p.author), ' · ', when(p.created),
             p.answers.length ? ` · ${tr('ответ на {n}', {n: p.answers.length})}` : '',
@@ -209,7 +211,7 @@ export async function post(main, id) {
 
     if (v.answers.length) main.append(h('section.answers-to', {}, h('h3.text-muted', {}, tr('Ответ на')), h('div.cards', {}, ...v.answers.map(card))))
     const head = h('article.post.block', {},
-        p.title ? h('div.post-head', {}, h('h1', {}, p.title), version(p) ? h('span.version', {}, version(p)) : null) : null,
+        p.title ? h('div.post-head', {}, h('h1', {}, p.title), versionBadge(p)) : null,
         metaRow(h('div.meta.text-muted', {}, byline(p.author), ' · ', when(p.created)),
             actions(p, user, {onReply: () => replyUnder(head, p.id, 0), onDeleted: () => history.back()})),
         pictures(p),
@@ -235,7 +237,7 @@ export async function post(main, id) {
                 byline(t.author), ' · ',
                 h('a.text-muted', {href: `/post/${t.id}`, 'data-tip': tr('Ссылка на этот ответ')}, when(t.created))),
                 actions(t, user, {onReply: () => replyUnder(body, t.id, depth), onDeleted: () => again()})),
-            t.title ? h('h4', {}, t.title) : null,
+            t.title ? h('div.post-head', {}, h('h4', {}, t.title), versionBadge(t)) : null,
             pictures(t),
             t.text ? render(t.text) : null,
             filesOf(t),
