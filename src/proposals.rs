@@ -1,0 +1,230 @@
+//! Proposals: anyone signed in changes another's post by asking. An
+//! answer to a post proposes, to the post it answers, tags added
+//! (`<tags add>`), taken away (`<tags rm>`), its author (`<author add>`)
+//! or no author (`<author rm>`); its own `<tags>`, `<author>` stay its
+//! own. Each is decided by the post's author, or by the right of what it
+//! changes (`Tags`, `Authors`): accepted (the post's text changed by it,
+//! as if its author wrote it) or rejected. One made by someone who may
+//! decide it is accepted at once; one that changes nothing isn't made.
+//!
+//! `proposal`: `post` (the post changed), `from` (the answer), `by`,
+//! `what` (`tags`, `author`), `op` (`add`, `rm`), `value` (a tag's id, an
+//! author's name), `state` (`open`, `accepted`, `rejected`), `decided_by`.
+
+use crate::http::{Reply, Req};
+use crate::meta::Meta;
+use crate::roles::{Right, User};
+use futures_util::TryStreamExt;
+use mongodb::bson::{Document, doc, oid::ObjectId};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::HashMap;
+
+/// At most so many in one answer.
+const MAX: usize = 20;
+
+fn proposals() -> Option<mongodb::Collection<Document>> {
+    Some(crate::db()?.collection("proposal"))
+}
+
+fn posts() -> Option<mongodb::Collection<Document>> {
+    Some(crate::db()?.collection("post"))
+}
+
+/// One change asked: what, how, to what.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Wanted {
+    pub what: &'static str,
+    pub op: &'static str,
+    pub value: String,
+}
+
+/// What an answer's text proposes, checked (tags to add made if new;
+/// tags to take away known; an author's name up to 100).
+pub async fn wanted(m: &Meta, lang: &str) -> Result<Vec<Wanted>, Reply> {
+    let mut out = Vec::new();
+    for w in &m.tags_add {
+        let Some(id) = crate::tags::find_or_make(w, lang).await else { return Err(Reply::error(400, &format!("<tags add>: {w} isn't a tag"))) };
+        out.push(Wanted { what: "tags", op: "add", value: id });
+    }
+    for w in &m.tags_rm {
+        let Some(id) = crate::tags::find(w).await else { return Err(Reply::error(400, &format!("<tags rm>: no tag {w}"))) };
+        out.push(Wanted { what: "tags", op: "rm", value: id });
+    }
+    for (op, name) in [("add", &m.author_add), ("rm", &m.author_rm)] {
+        if let Some(n) = name {
+            if n.is_empty() || n.chars().count() > 100 {
+                return Err(Reply::error(400, &format!("<author {op}>: a name, up to 100 characters")));
+            }
+            out.push(Wanted { what: "author", op, value: n.clone() });
+        }
+    }
+    out.dedup();
+    if out.len() > MAX {
+        return Err(Reply::error(400, "up to 20 proposals"));
+    }
+    if !out.is_empty() && m.reply.is_empty() {
+        return Err(Reply::error(400, "<tags add>, <tags rm>, <author add>, <author rm> propose to the post answered: a <reply> first"));
+    }
+    Ok(out)
+}
+
+/// Whether `user` decides a proposal of `what` to `post`.
+fn decides(user: &User, post: &Document, what: &str) -> bool {
+    post.get_str("author") == Ok(user.id.as_str()) || user.can(if what == "tags" { Right::Tags } else { Right::Authors })
+}
+
+/// Whether it would change the post.
+fn changes(post: &Document, w: &Wanted) -> bool {
+    let has_tag = post.get_array("tags").is_ok_and(|t| t.iter().any(|t| t.as_str() == Some(w.value.as_str())));
+    let credit = post.get_str("credit_key").ok();
+    match (w.what, w.op) {
+        ("tags", "add") => !has_tag,
+        ("tags", _) => has_tag,
+        (_, "add") => credit != Some(crate::authors::key(&w.value).as_str()),
+        _ => credit == Some(crate::authors::key(&w.value).as_str()),
+    }
+}
+
+/// An answer's proposals made, one for each post it answers (those its
+/// poster decides accepted at once).
+pub async fn make(from: ObjectId, user: &User, answers: &[ObjectId], wanted: &[Wanted]) {
+    let (Some(c), Some(p)) = (proposals(), posts()) else { return };
+    for target in answers {
+        let Ok(Some(post)) = p.find_one(doc! { "_id": target }).await else { continue };
+        for w in wanted.iter().filter(|w| changes(&post, w)) {
+            let d = doc! { "post": target, "from": from, "by": &user.id, "what": w.what, "op": w.op, "value": &w.value, "state": "open" };
+            let Ok(r) = c.insert_one(d).await else { continue };
+            if decides(user, &post, w.what)
+                && let Some(id) = r.inserted_id.as_object_id()
+            {
+                let _ = decide(id, user, true).await;
+            }
+        }
+    }
+}
+
+/// A post's text changed by an accepted proposal.
+async fn applied(text: &str, w: &Wanted) -> String {
+    match (w.what, w.op) {
+        ("tags", "add") => crate::meta::tag_added(text, &w.value),
+        ("tags", _) => {
+            // The words that mean the tag, however written.
+            let mut gone = Vec::new();
+            for e in crate::meta::spans(text).iter().filter(|e| e.name == "tags") {
+                for word in text[e.open..e.close].split_whitespace() {
+                    if crate::tags::find(word).await.as_deref() == Some(w.value.as_str()) {
+                        gone.push(word.to_string());
+                    }
+                }
+            }
+            crate::meta::tags_removed(text, |word| gone.iter().any(|g| g == word))
+        }
+        (_, "add") => crate::meta::author_set(text, Some(&w.value)),
+        _ => crate::meta::author_set(text, None),
+    }
+}
+
+/// A proposal decided by `user` (who may: else an error): accepted
+/// (the post changed), or rejected. Only an open one.
+async fn decide(id: ObjectId, user: &User, accept: bool) -> Result<(), Reply> {
+    let (Some(c), Some(p)) = (proposals(), posts()) else { return Err(Reply::error(503, "no database")) };
+    let Ok(Some(pr)) = c.find_one(doc! { "_id": id }).await else { return Err(Reply::error(404, "no such proposal")) };
+    let Ok(target) = pr.get_object_id("post") else { return Err(Reply::error(404, "no such proposal")) };
+    let Ok(Some(post)) = p.find_one(doc! { "_id": target }).await else { return Err(Reply::error(404, "the post isn't there")) };
+    let w = Wanted {
+        what: if pr.get_str("what") == Ok("tags") { "tags" } else { "author" },
+        op: if pr.get_str("op") == Ok("add") { "add" } else { "rm" },
+        value: pr.get_str("value").unwrap_or("").to_string(),
+    };
+    if !decides(user, &post, w.what) {
+        return Err(Reply::error(403, "the post's author decides, or the right to"));
+    }
+    if pr.get_str("state") != Ok("open") {
+        return Err(Reply::error(409, "decided already"));
+    }
+    if accept && changes(&post, &w) {
+        let text = applied(post.get_str("text").unwrap_or(""), &w).await;
+        crate::posts::rewrite(target, &text).await?;
+    }
+    let state = if accept { "accepted" } else { "rejected" };
+    let _ = c.update_one(doc! { "_id": id, "state": "open" }, doc! { "$set": { "state": state, "decided_by": &user.id, "decided": mongodb::bson::DateTime::now() } }).await;
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct Decision {
+    accept: bool,
+}
+
+/// PUT /api/proposals/<id> (JSON `{accept}`): a proposal decided.
+pub async fn put(req: &Req, id: &str) -> Reply {
+    let Some(user) = crate::roles::user(req).await else { return Reply::error(401, "sign in") };
+    let Ok(id) = ObjectId::parse_str(id) else { return Reply::error(404, "no such proposal") };
+    let Ok(d) = serde_json::from_slice::<Decision>(&req.body) else { return Reply::error(400, "{accept: true or false}") };
+    match decide(id, &user, d.accept).await {
+        Ok(()) => Reply::json(200, json!({ "state": if d.accept { "accepted" } else { "rejected" } }).to_string()),
+        Err(r) => r,
+    }
+}
+
+/// An answer gone: its open proposals with it (accepted ones stay done).
+pub async fn forget(from: ObjectId) {
+    if let Some(c) = proposals() {
+        let _ = c.delete_many(doc! { "from": from, "state": "open" }).await;
+    }
+}
+
+/// The proposals answers make, by answer; their tags' ids beside.
+pub async fn of_answers(ids: &[ObjectId]) -> HashMap<ObjectId, Vec<Document>> {
+    let mut out: HashMap<ObjectId, Vec<Document>> = HashMap::new();
+    let Some(c) = proposals() else { return out };
+    if let Ok(cur) = c.find(doc! { "from": { "$in": ids } }).sort(doc! { "_id": 1 }).await {
+        for d in cur.try_collect::<Vec<_>>().await.unwrap_or_default() {
+            if let Ok(from) = d.get_object_id("from") {
+                out.entry(from).or_default().push(d);
+            }
+        }
+    }
+    out
+}
+
+/// A proposal as the pages show it: a tag by its name, the post's
+/// author (who decides it, with the rights).
+pub fn json(d: &Document, tag_names: &HashMap<String, String>, authors: &HashMap<ObjectId, String>) -> Value {
+    let what = d.get_str("what").unwrap_or("");
+    let value = d.get_str("value").unwrap_or("");
+    let post = d.get_object_id("post").ok();
+    json!({
+        "id": d.get_object_id("_id").map(|o| o.to_hex()).unwrap_or_default(),
+        "post": post.map(|o| o.to_hex()),
+        "post_author": post.and_then(|p| authors.get(&p)),
+        "what": what,
+        "op": d.get_str("op").unwrap_or(""),
+        "value": value,
+        "name": if what == "tags" { crate::tags::json(value, tag_names)["name"].clone() } else { json!(value) },
+        "state": d.get_str("state").unwrap_or("open"),
+    })
+}
+
+/// The index: an answer's proposals; a post's open ones.
+pub async fn indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
+    let c = db.collection::<Document>("proposal");
+    c.create_index(mongodb::IndexModel::builder().keys(doc! { "from": 1 }).build()).await?;
+    c.create_index(mongodb::IndexModel::builder().keys(doc! { "post": 1, "state": 1 }).build()).await?;
+    Ok(())
+}
+
+/// Posts' authors by id (who decides their proposals).
+pub async fn post_authors(ids: Vec<ObjectId>) -> HashMap<ObjectId, String> {
+    let mut out = HashMap::new();
+    let Some(p) = posts() else { return out };
+    if let Ok(cur) = p.find(doc! { "_id": { "$in": ids } }).projection(doc! { "author": 1 }).await {
+        for d in cur.try_collect::<Vec<_>>().await.unwrap_or_default() {
+            if let (Ok(id), Ok(a)) = (d.get_object_id("_id"), d.get_str("author")) {
+                out.insert(id, a.to_string());
+            }
+        }
+    }
+    out
+}

@@ -40,7 +40,13 @@ fn oid(s: &str) -> Option<ObjectId> {
 
 /// Posts as JSON, their authors' names and avatars with them.
 async fn to_json(list: Vec<Document>, lang: &str) -> Value {
+    // What answers propose (their tags named too; who decides).
+    let post_ids: Vec<ObjectId> = list.iter().filter_map(|p| p.get_object_id("_id").ok()).collect();
+    let proposals = crate::proposals::of_answers(&post_ids).await;
+    let proposed: Vec<&Document> = proposals.values().flatten().collect();
+    let post_authors = crate::proposals::post_authors(proposed.iter().filter_map(|d| d.get_object_id("post").ok()).collect()).await;
     let mut tag_ids: Vec<String> = list.iter().flat_map(|p| p.get_array("tags").into_iter().flatten().filter_map(Bson::as_str).map(String::from)).collect();
+    tag_ids.extend(proposed.iter().filter(|d| d.get_str("what") == Ok("tags")).filter_map(|d| d.get_str("value").ok().map(String::from)));
     tag_ids.sort();
     tag_ids.dedup();
     let tag_names = crate::tags::names(&tag_ids, lang).await;
@@ -97,6 +103,7 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
                     "credit": p.get_str("credit").ok(),
                     "latest": latest,
                     "answers": p.get_array("answers").map(|a| a.iter().filter_map(|b| b.as_object_id().map(|o| o.to_hex())).collect::<Vec<_>>()).unwrap_or_default(),
+                    "proposals": p.get_object_id("_id").ok().and_then(|id| proposals.get(&id)).map(|l| l.iter().map(|d| crate::proposals::json(d, &tag_names, &post_authors)).collect::<Vec<_>>()).unwrap_or_default(),
                 })
             })
             .collect(),
@@ -222,7 +229,7 @@ pub async fn create(req: &Req) -> Reply {
     let Some(user) = crate::roles::user(req).await else { return Reply::error(401, "sign in") };
     let Some(c) = posts() else { return Reply::error(503, "no database") };
     let Ok(new) = serde_json::from_slice::<New>(&req.body) else { return Reply::error(400, "not a post") };
-    let (mut post, body, answers) = match read(&c, &new.text, &user, &crate::tags::lang(req), None).await {
+    let (mut post, body, answers, wanted) = match read(&c, &new.text, &user, &crate::tags::lang(req), None).await {
         Ok(r) => r,
         Err(r) => return r,
     };
@@ -231,6 +238,7 @@ pub async fn create(req: &Req) -> Reply {
         Ok(r) => {
             let id = r.inserted_id.as_object_id();
             if let Some(id) = id {
+                crate::proposals::make(id, &user, &answers, &wanted).await;
                 crate::notify::post_made(id, &user.id, &body, &answers).await;
             }
             Reply::json(201, json!({ "id": id.map(|o| o.to_hex()) }).to_string())
@@ -252,11 +260,30 @@ pub async fn edit(req: &Req, id: &str) -> Reply {
     if was.get_str("author") != Ok(user.id.as_str()) {
         return Reply::error(403, "not yours");
     }
-    let (mut set, _, _) = match read(&c, &new.text, &user, &crate::tags::lang(req), Some(&was)).await {
+    let (mut set, _, _, _) = match read(&c, &new.text, &user, &crate::tags::lang(req), Some(&was)).await {
         Ok(r) => r,
         Err(r) => return r,
     };
     set.insert("edited", mongodb::bson::DateTime::now());
+    match store(&c, id, &user.id, set).await {
+        Ok(()) => Reply::json(200, json!({ "id": id.to_hex() }).to_string()),
+        Err(r) => r,
+    }
+}
+
+/// A post's text changed by an accepted proposal (proposals.rs): read
+/// as its author's edit is (what it answers, its versions as they were).
+pub async fn rewrite(id: ObjectId, text: &str) -> Result<(), Reply> {
+    let Some(c) = posts() else { return Err(Reply::error(503, "no database")) };
+    let Ok(Some(was)) = c.find_one(doc! { "_id": id }).await else { return Err(Reply::error(404, "no such post")) };
+    let author = was.get_str("author").unwrap_or("").to_string();
+    let owner = crate::roles::User { id: author.clone(), rights: Vec::new(), superadmin: false };
+    let (set, _, _, _) = read(&c, text, &owner, "en", Some(&was)).await?;
+    store(&c, id, &author, set).await
+}
+
+/// A post's fields set anew (those it no longer has taken away).
+async fn store(c: &mongodb::Collection<Document>, id: ObjectId, author: &str, set: Document) -> Result<(), Reply> {
     let mut unset = doc! {};
     for k in ["title", "credit", "credit_key", "preview", "minimap"] {
         if !set.contains_key(k) {
@@ -267,9 +294,9 @@ pub async fn edit(req: &Req, id: &str) -> Reply {
     if !unset.is_empty() {
         update.insert("$unset", unset);
     }
-    match c.update_one(doc! { "_id": id, "author": &user.id }, update).await {
-        Ok(_) => Reply::json(200, json!({ "id": id.to_hex() }).to_string()),
-        Err(_) => Reply::error(500, "the database"),
+    match c.update_one(doc! { "_id": id, "author": author }, update).await {
+        Ok(_) => Ok(()),
+        Err(_) => Err(Reply::error(500, "the database")),
     }
 }
 
@@ -281,12 +308,23 @@ fn named_files(text: &str) -> Vec<String> {
 /// A post's text read and checked: what's kept of it (its fields, not
 /// who posted it), its body, the posts it answers. `was`: the post it
 /// rewrites (see [`edit`]).
-async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles::User, lang: &str, was: Option<&Document>) -> Result<(Document, String, Vec<ObjectId>), Reply> {
+async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles::User, lang: &str, was: Option<&Document>) -> Result<(Document, String, Vec<ObjectId>, Vec<crate::proposals::Wanted>), Reply> {
     let text = text.trim().to_string();
     if text.chars().count() > TEXT_MAX {
         return Err(Reply::error(400, "the text: up to 100000 characters"));
     }
     let m = crate::meta::parse(&text).map_err(|e| Reply::error(400, &e))?;
+    // What it proposes to the post it answers (made once, with it).
+    let wanted = match was {
+        None => crate::proposals::wanted(&m, lang).await?,
+        Some(w) => {
+            let before = crate::meta::parse(w.get_str("text").unwrap_or("")).unwrap_or_default();
+            if (&before.tags_add, &before.tags_rm, &before.author_add, &before.author_rm) != (&m.tags_add, &m.tags_rm, &m.author_add, &m.author_rm) {
+                return Err(Reply::error(400, "what an answer proposes stays as it was (a new proposal: a new answer)"));
+            }
+            Vec::new()
+        }
+    };
     // Files: the new ones checked (there, the poster's); those it had pass.
     let had = was.and_then(|w| w.get_str("text").ok()).map(named_files).unwrap_or_default();
     let mut files: Vec<String> = m.files.clone();
@@ -372,7 +410,7 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
         post.insert("title", t);
     }
     post.extend(pictures);
-    Ok((post, m.body, answers))
+    Ok((post, m.body, answers, wanted))
 }
 
 /// The ids of the files in the user's map `map` (its post's id) and its
@@ -435,6 +473,7 @@ pub async fn delete(req: &Req, id: &str) -> Reply {
     let filter = if user.can(crate::roles::Right::DeletePosts) { doc! { "_id": id } } else { doc! { "_id": id, "author": &user.id } };
     match c.delete_one(filter).await {
         Ok(r) if r.deleted_count == 1 => {
+            crate::proposals::forget(id).await;
             crate::notify::post_gone(id).await;
             Reply::json(200, "null".into())
         }

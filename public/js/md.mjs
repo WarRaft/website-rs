@@ -209,18 +209,21 @@ function lineBlock(src, a, b) {
  * so a post is one text, a file's too (a map's README.md). Each at a
  * line's start, outside code blocks and `>>>` quotes (the document's
  * own level); `<name>` to `</name>`, lines between it may take; what's
- * after it on its line is text. The server reads them by the same
+ * after it on its line is text. An answer's proposals to the post it
+ * answers: `<tags add>`, `<tags rm>`, `<author add>`, `<author rm>`
+ * (closed by `</tags>`, `</author>`). The server reads them by the same
  * rules (website-rs src/meta.rs).
  */
-export const META = ['title', 'tags', 'reply', 'files', 'preview', 'minimap', 'author']
+export const META = ['title', 'tags', 'reply', 'files', 'preview', 'minimap', 'author', 'tags add', 'tags rm', 'author add', 'author rm']
 
 /** The element starting at `a` (a line's start): its name and end, or null. */
 function metaAt(src, a, to) {
-    const m = /^<([a-z]+)>/.exec(src.slice(a, Math.min(a + 10, to)))
+    const m = /^<([a-z]+(?: [a-z]+)?)>/.exec(src.slice(a, Math.min(a + 14, to)))
     if (!m || !META.includes(m[1])) return null
-    const close = src.indexOf(`</${m[1]}>`, a + m[0].length)
-    if (close < 0 || close + m[1].length + 3 > to) return null
-    return {name: m[1], open: a + m[0].length, close, end: close + m[1].length + 3}
+    const closer = m[1].split(' ')[0]
+    const close = src.indexOf(`</${closer}>`, a + m[0].length)
+    if (close < 0 || close + closer.length + 3 > to) return null
+    return {name: m[1], open: a + m[0].length, close, end: close + closer.length + 3}
 }
 
 export function blocks(src, from = 0, to = src.length, quotes = true, top = false) {
@@ -333,12 +336,12 @@ export const BLOCKS = new Set(['meta', 'heading', 'subtext', 'quote', 'list', 'i
 
 /**
  * A post's elements read: `{title, tags, reply, files, preview,
- * minimap, author}` (lists split at whitespace, those given more than
- * once together; a title, a preview, a minimap, an author the last
- * given).
+ * minimap, author, 'tags add', 'tags rm', 'author add', 'author rm'}`
+ * (lists split at whitespace, those given more than once together; a
+ * title, a preview, a minimap, an author the last given).
  */
 export function meta(src) {
-    const out = {title: null, tags: [], reply: [], files: [], preview: null, minimap: null, author: null}
+    const out = {title: null, tags: [], reply: [], files: [], preview: null, minimap: null, author: null, 'tags add': [], 'tags rm': [], 'author add': null, 'author rm': null}
     for (const p of parse(src).parts) {
         if (p.type !== 'meta') continue
         const value = p.parts.find(x => x.text) ? src.slice(...p.parts.find(x => x.text).text).trim() : ''

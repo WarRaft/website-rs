@@ -1228,3 +1228,46 @@ a.credit {
 .author-edit h3 {
     margin: 0;
 }
+
+/* An answer's proposals to the post it answers, each with its state. */
+.proposals {
+    display: grid;
+    gap: 4px;
+    margin: 8px 0;
+    padding: 8px 10px;
+    border-left: 3px solid var(--link);
+    background: color-mix(in srgb, currentColor 5%, transparent);
+    border-radius: 6px;
+}
+
+.proposal {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.proposal .actions {
+    display: inline-flex;
+    gap: 4px;
+}
+
+.proposal.rejected > span:first-child {
+    text-decoration: line-through;
+    opacity: .6;
+}
+
+/* A user's rights: their name, then a box for each right (wrapping). */
+.rights-row {
+    flex-wrap: wrap;
+}
+
+.rights-boxes {
+    flex-basis: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 18px;
+}
+
+.rights-boxes label {
+    white-space: nowrap;
+}

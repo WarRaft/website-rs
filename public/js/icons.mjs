@@ -23,6 +23,8 @@ const PATHS = {
     reply: 'M9 17l-5-5 5-5M20 18v-2a4 4 0 0 0-4-4H4',
     trash: 'M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6',
     edit: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z',
+    check: 'M20 6L9 17l-5-5',
+    close: 'M18 6L6 18M6 6l12 12',
     plus: 'M12 5v14M5 12h14',
     send: 'M22 2L11 13M22 2l-7 20-4-9-9-4z',
     download: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3',

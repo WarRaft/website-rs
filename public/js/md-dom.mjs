@@ -279,7 +279,7 @@ export function editor(o = {}) {
         if (inside) {
             const typedIn = value.slice(inside.parts[0].mark[1], b)
             // An author's name: all of it (up to 100).
-            const w = inside.name === 'author' ? (typedIn.includes('\n') ? null : typedIn.slice(-100)) : /[^\s]{0,32}$/u.exec(typedIn)[0]
+            const w = inside.name.startsWith('author') ? (typedIn.includes('\n') ? null : typedIn.slice(-100)) : /[^\s]{0,32}$/u.exec(typedIn)[0]
             if (w === null) return null
             const key = `<${inside.name}>`
             return o.complete[key] ? {mark: key, q: w, from: b - w.length, to: b, written: ''} : null

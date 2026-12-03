@@ -29,3 +29,25 @@ fn mentions_outside_code() {
     assert_eq!(names, ["Nazar_punk", "nazar_punk", "два"]);
     assert_eq!(ids, ["466179529573138440"]);
 }
+
+#[test]
+fn proposals_read_apart_from_its_own() {
+    let m = parse("<reply>a</reply>\n<tags>own</tags>\n<tags add>map  pve</tags>\n<tags rm>pvp</tags>\n<author add>Мой  кот</author>\nwhy").unwrap();
+    assert_eq!(m.tags, ["own"]);
+    assert_eq!(m.tags_add, ["map", "pve"]);
+    assert_eq!(m.tags_rm, ["pvp"]);
+    assert_eq!(m.author_add.as_deref(), Some("Мой кот"));
+    assert_eq!(m.author, None);
+    assert_eq!(m.body.trim(), "why");
+}
+
+#[test]
+fn texts_changed_by_meaning() {
+    let src = "<title>T</title>\n<tags>map</tags>\n\ntext <tags>no</tags>\n<tags>pvp x</tags> after\n";
+    assert_eq!(tag_added(src, "pve"), "<title>T</title>\n<tags>map pve</tags>\n\ntext <tags>no</tags>\n<tags>pvp x</tags> after\n");
+    assert_eq!(tags_removed(src, |w| w == "map" || w == "pvp"), "<title>T</title>\n\ntext <tags>no</tags>\n<tags>x</tags> after\n");
+    assert_eq!(tag_added("<title>T</title>\nbody", "map"), "<title>T</title>\n<tags>map</tags>\nbody");
+    assert_eq!(author_set("<title>T</title>\nbody", Some("Василий")), "<title>T</title>\n<author>Василий</author>\nbody");
+    assert_eq!(author_set("<title>T</title>\n<author>A</author>\nbody", Some("B")), "<title>T</title>\n<author>B</author>\nbody");
+    assert_eq!(author_set("<title>T</title>\n<author>A</author>\nbody", None), "<title>T</title>\nbody");
+}

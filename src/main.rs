@@ -7,6 +7,7 @@ mod mcp;
 mod meta;
 mod notify;
 mod posts;
+mod proposals;
 mod public;
 mod roles;
 mod tags;
@@ -82,6 +83,7 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::GET, "authors") => authors::search(req).await,
         (&Method::GET, p) if p.starts_with("authors/") => authors::one(req, &p["authors/".len()..]).await,
         (&Method::GET, "users") => roles::list(req).await,
+        (&Method::GET, "rights/log") => roles::log(req).await,
         (&Method::GET, "users/search") => roles::search(req).await,
         (&Method::GET, p) if p.starts_with("users/") => roles::one(req, &p["users/".len()..]).await,
         (&Method::GET, "notifications") => notify::list(req).await,
@@ -96,8 +98,9 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::GET, "tokens") => auth::tokens(req).await,
         (&Method::POST, "tokens") if json => auth::token_new(req).await,
         (&Method::DELETE, p) if p.starts_with("tokens/") => auth::token_delete(req, &p["tokens/".len()..]).await,
+        (&Method::PUT, p) if p.starts_with("proposals/") && json => proposals::put(req, &p["proposals/".len()..]).await,
         (&Method::PUT, p) if p.starts_with("authors/") && json => authors::edit(req, &p["authors/".len()..]).await,
-        (&Method::PUT, p) if p.starts_with("users/") && p.ends_with("/roles") && json => roles::set(req, &p["users/".len()..p.len() - "/roles".len()]).await,
+        (&Method::PUT, p) if p.starts_with("users/") && p.ends_with("/rights") && json => roles::set(req, &p["users/".len()..p.len() - "/rights".len()]).await,
         (&Method::GET, p) if p.starts_with("tags/") && p.ends_with("/edit") => tags::get_full(req, &p["tags/".len()..p.len() - "/edit".len()]).await,
         (&Method::GET, p) if p.starts_with("tags/") => tags::one(req, &p["tags/".len()..]).await,
         (&Method::PUT, p) if p.starts_with("tags/") && json => tags::edit(req, &p["tags/".len()..]).await,
@@ -141,6 +144,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         said("files' indexes", files::indexes(&db).await);
         said("notifications' indexes", notify::indexes(&db).await);
         said("authors' indexes", authors::indexes(&db).await);
+        said("proposals' indexes", proposals::indexes(&db).await);
         let _ = DB.set(db.clone());
         tokio::spawn(files::repair());
         tokio::spawn(bot::run(db));

@@ -1,8 +1,9 @@
-// /admin: what the signed-in user's rights allow — users' roles (the
-// right `roles`), tags' names, spellings and merging (`tags`).
+// /admin: what the signed-in user's rights allow — users' rights (a
+// superadmin's always, `rights`) and their log, tags' names, spellings and
+// merging (`tags`), the upload limits (`limits`).
 import {icon} from '../icons.mjs'
 import {h, api, me} from '../dom.mjs'
-import {t as tr} from '../i18n.mjs'
+import {t as tr, locale} from '../i18n.mjs'
 import {meter} from './files.mjs'
 
 export async function admin(main) {
@@ -10,39 +11,73 @@ export async function admin(main) {
     main.append(h('h1', {}, tr('Управление')))
     const user = await me()
     const rights = user?.rights ?? []
-    if (!rights.length) {
+    if (!rights.length && !user?.superadmin) {
         main.append(h('p.text-muted', {}, tr('Здесь ничего нет для вас.')))
         return
     }
     if (rights.includes('limits')) await limits(main)
-    if (rights.includes('roles')) await users(main)
+    if (user.superadmin || rights.includes('rights')) {
+        await users(main)
+        await rightsLog(main)
+    }
     if (rights.includes('tags')) await tags(main)
 }
 
+/** What each right lets do, as the page says it. */
+const RIGHT_NAMES = {
+    delete_posts: 'Удалять чужие посты',
+    tags: 'Теги и предложения тегов',
+    authors: 'Авторы и предложения авторов',
+    files: 'Чужие файлы',
+    limits: 'Лимиты загрузки',
+    rights: 'Выдавать права',
+}
+
+/** Users and their rights: a box each (those the user may set). */
 async function users(main) {
-    const box = h('section', {}, h('h2', {}, tr('Пользователи')))
+    const box = h('section', {}, h('h2', {}, tr('Пользователи')),
+        h('p.text-muted', {}, tr('Права — по действиям, каждое отдельно. Суперадмин выдаёт их любому и в любой момент, себе тоже; с правом «Выдавать права» — всем, кроме суперадмина. Каждая выдача и снятие записываются в журнал.')))
     main.append(box)
-    const {users, given} = await api('users')
+    const {users, rights} = await api('users')
     for (const u of users) {
-        const row = h('div.row.block', {},
+        const row = h('div.row.block.rights-row', {},
             h('img.avatar', {src: u.avatar, alt: '', width: 28, height: 28}),
             h('span.grow', {}, u.name, ' ', h('span.text-muted', {}, u.id)),
-            u.roles.includes('superadmin') ? h('span.text-muted', {}, 'superadmin') : null)
-        for (const role of given) {
-            const box = h('input', {type: 'checkbox', checked: u.roles.includes(role)})
-            box.addEventListener('change', async () => {
-                const want = given.filter(r => r === role ? box.checked : u.roles.includes(r))
+            u.superadmin ? h('span.text-muted', {}, tr('суперадмин')) : null)
+        const boxes = h('div.rights-boxes')
+        row.append(boxes)
+        for (const right of rights) {
+            const check = h('input', {type: 'checkbox', checked: u.rights.includes(right), disabled: !u.settable})
+            check.addEventListener('change', async () => {
+                const want = rights.filter(r => r === right ? check.checked : u.rights.includes(r))
                 try {
-                    u.roles = await api(`users/${u.id}/roles`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(want)})
+                    u.rights = await api(`users/${u.id}/rights`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(want)})
+                    // One's own rights changed: the page's are too.
+                    if (u.id === (await me())?.id) location.reload()
                 } catch (e) {
-                    box.checked = !box.checked
-                    alert(e.message)
+                    check.checked = !check.checked
+                    row.append(h('span.text-muted', {}, e.message))
                 }
             })
-            row.append(h('label', {}, box, ' ', role))
+            boxes.append(h('label', {}, check, ' ', tr(RIGHT_NAMES[right] ?? right)))
         }
         box.append(row)
     }
+}
+
+/** Who gave and took which rights of whom, the newest first. */
+async function rightsLog(main) {
+    const box = h('section', {}, h('h2', {}, tr('Журнал прав')))
+    main.append(box)
+    const list = await api('rights/log')
+    if (!list.length) return box.append(h('p.text-muted', {}, tr('Пока пусто.')))
+    const names = rs => rs.map(r => tr(RIGHT_NAMES[r] ?? r)).join(', ')
+    for (const e of list) box.append(h('div.row.block', {},
+        h('span.text-muted', {}, new Date(e.at).toLocaleString(locale(), {dateStyle: 'medium', timeStyle: 'short'})),
+        h('span.grow', {}, h('b', {}, e.by.name), ' → ', h('b', {}, e.user.name), ': ',
+            e.given.length ? h('span', {}, `+ ${names(e.given)}`) : '',
+            e.given.length && e.taken.length ? '; ' : '',
+            e.taken.length ? h('span', {}, `− ${names(e.taken)}`) : '')))
 }
 
 async function tags(main) {

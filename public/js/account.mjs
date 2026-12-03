@@ -103,7 +103,7 @@ export async function account(box) {
             h('img.avatar', {src: user.avatar, alt: '', width: 28, height: 28}),
             h('span.name', {}, user.name)),
         h('a.icon-button', {href: '/files', 'data-tip': t('Мои файлы'), 'aria-label': t('Мои файлы')}, icon('folder')),
-        user.rights?.length ? h('a.icon-button', {href: '/admin', 'data-tip': t('Управление'), 'aria-label': t('Управление')}, icon('shield')) : null,
+        user.rights?.length || user.superadmin ? h('a.icon-button', {href: '/admin', 'data-tip': t('Управление'), 'aria-label': t('Управление')}, icon('shield')) : null,
         h('button.icon-button', {type: 'button', 'data-tip': t('Выйти'), 'aria-label': t('Выйти'), onclick: async () => {
             await fetch('/api/auth/logout', {method: 'POST'})
             location.reload()

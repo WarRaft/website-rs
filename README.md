@@ -110,11 +110,26 @@ has yet is made by its first post, named in the poster's language. Kinds
 are tags too: `model` + `asset` and `model` + `article` are different
 searches.
 
-Rights (`src/roles.rs`): a user's roles (`roles` in `user`); anyone
-signed in posts and deletes their own; `admin` deletes any post and
-edits tags; `superadmin` (given only in the database, by hand) also
-gives and takes `admin` and sets the upload limits at `/admin`. Files:
-an admin deletes anyone's and marks them exempt.
+Rights (`src/roles.rs`): each an action, given and taken one by one
+(`rights` in `user`; no sets of them): `delete_posts` (anyone's),
+`tags` (names, spellings, merging; tag proposals decided), `authors`
+(the authors' table; author proposals decided), `files` (anyone's
+deleted, marked exempt), `limits` (the upload limits), `rights` (giving
+and taking rights, anyone's but a superadmin's). Anyone signed in
+posts, edits and deletes their own posts and proposes changes to
+others'. The one role is superadmin (`superadmin: true`, set only in
+the database by hand): no right by itself, but sure to give any rights
+to anyone at any time, its own too. Every right given or taken is
+logged (`rights_log`, shown at `/admin`).
+
+Proposals (`src/proposals.rs`): an answer proposes to the post it
+answers tags added `<tags add>`, taken away `<tags rm>`, its author
+`<author add>`, no author `<author rm>` (its own `<tags>`, `<author>`
+stay its own). The post's author decides each, or the right of what it
+changes (`tags`, `authors`): accepted, the post's text changes as if
+its author wrote it; rejected, it stays shown as rejected. One made by
+whoever may decide it is accepted at once; one changing nothing isn't
+made. `PUT /api/proposals/<id>` (`{accept}`).
 
 Signing in: `src/auth.rs` (Discord's OAuth2, `identify` only; the
 session a random key in an HttpOnly cookie, only its SHA-256 in
@@ -154,7 +169,7 @@ member's number (any of its link forms), XGM's name, an e-mail (to
 write to them, no sign-up), this site's user (their Discord id). Links
 are made from it when shown, so a site changing its links changes
 nothing. Edited on the author's page (`PUT /api/authors/<name>`) by the
-right `Authors` (admins), and by the site's user a record names (theirs,
+right `authors`, and by the site's user a record names (theirs,
 all but who they are). A name nobody linked is an author all the same.
 `/authors` finds them by any name, `/authors/<name>` shows one with
 their profiles and works (`GET /api/posts?credit=<name>`: all their
@@ -249,7 +264,7 @@ only go up: a post of the user's answering their own (a map's) with
 files of a version gets 409 unless each is higher than every version of
 that post's files and of its answers' by them.
 
-Limits, Discord's way (`settings` `limits`, the superadmin's at `/admin`):
+Limits, Discord's way (`settings` `limits`, the right `limits` at `/admin`):
 a user's files together (100 MB), the server's (20 GB), a file (100 MB:
 what Cloudflare passes), an image (10 MB). An admin marks a file `exempt`:
 not counted in its owner's limit (still in the server's). A user sees

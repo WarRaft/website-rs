@@ -8,10 +8,10 @@
 //! 0-9: `/files/<id>/<name>`), the owner, the name, the hash, the size,
 //! the type, a version, when.
 //!
-//! Limits (Discord's way; `settings` `limits`, the superadmin's to
-//! change): a user's files together (`user`), the server's (`total`), a
+//! Limits (Discord's way; `settings` `limits`, the right `limits`
+//! changes them): a user's files together (`user`), the server's (`total`), a
 //! file (`file`; Cloudflare passes 100 MB at most), an image (`image`).
-//! A file an admin marks `exempt` isn't counted in its owner's limit
+//! A file the right `files` marks `exempt` isn't counted in its owner's limit
 //! (still in the server's).
 //!
 //! Served at `/files/<id>/<name>`: an image as itself, anything else as

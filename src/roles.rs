@@ -1,7 +1,14 @@
-//! Who may do what: a user's roles (`roles` in their `user`), each a set
-//! of rights. Anyone signed in posts and deletes their own posts; the
-//! rest is by roles. `superadmin` is given only in the database (by
-//! hand): it gives the other roles on the site.
+//! Who may do what: a user's rights (`rights` in their `user`), each an
+//! action, given and taken one by one (no sets of them). Anyone signed
+//! in posts, edits and deletes their own posts, proposes changes to
+//! others' (proposals.rs); the rest is by rights.
+//!
+//! The one role is superadmin's (`superadmin: true` in their `user`, set
+//! only in the database by hand). It gives no right by itself: what it's
+//! sure of is giving rights, anyone's and at any time, its own too
+//! (taking everything from itself and giving it back). Giving rights is
+//! also a right (`Rights`) others may have: theirs and anyone's but a
+//! superadmin's. Every right given or taken is logged (`rights_log`).
 
 use crate::http::{Reply, Req};
 use mongodb::bson::{Bson, Document, doc};
@@ -10,52 +17,62 @@ use mongodb::bson::{Bson, Document, doc};
 pub enum Right {
     /// Delete anyone's post.
     DeletePosts,
-    /// Tags' names, spellings, merging.
+    /// Tags' names, spellings, merging; proposals of tags decided.
     Tags,
-    /// Giving and taking `admin`.
-    Roles,
     /// Files: anyone's deleted, marked not counted in the limit.
     Files,
     /// The upload limits.
     Limits,
-    /// The authors' table: who a name is, their profiles.
+    /// Rights given and taken (anyone's but a superadmin's).
+    Rights,
+    /// The authors' table; proposals of authors decided.
     Authors,
 }
 
-/// The roles there are (what the site offers to give) and their rights.
-pub const ROLES: &[(&str, &[Right])] = &[
-    ("superadmin", &[Right::DeletePosts, Right::Tags, Right::Roles, Right::Files, Right::Limits, Right::Authors]),
-    ("admin", &[Right::DeletePosts, Right::Tags, Right::Files, Right::Authors]),
-];
-
-/// The roles given on the site (not `superadmin`).
-const GIVEN: &[&str] = &["admin"];
+/// Every right and its name (the pages', the database's).
+pub const RIGHTS: &[(Right, &str)] = &[(Right::DeletePosts, "delete_posts"), (Right::Tags, "tags"), (Right::Authors, "authors"), (Right::Files, "files"), (Right::Limits, "limits"), (Right::Rights, "rights")];
 
 pub struct User {
     pub id: String,
-    pub roles: Vec<String>,
+    pub rights: Vec<String>,
+    pub superadmin: bool,
 }
 
 impl User {
     pub fn can(&self, right: Right) -> bool {
-        self.roles.iter().any(|r| ROLES.iter().any(|(name, rights)| name == r && rights.contains(&right)))
+        RIGHTS.iter().any(|(r, n)| *r == right && self.rights.iter().any(|h| h == n))
     }
 
-    /// The rights' names, for the pages.
+    /// Their rights' names, for the pages.
     pub fn rights(&self) -> Vec<&'static str> {
-        [(Right::DeletePosts, "delete_posts"), (Right::Tags, "tags"), (Right::Roles, "roles"), (Right::Files, "files"), (Right::Limits, "limits"), (Right::Authors, "authors")].into_iter().filter(|(r, _)| self.can(*r)).map(|(_, n)| n).collect()
+        RIGHTS.iter().filter(|(r, _)| self.can(*r)).map(|(_, n)| *n).collect()
+    }
+
+    /// Whether they give rights at all.
+    fn gives(&self) -> bool {
+        self.superadmin || self.can(Right::Rights)
+    }
+
+    /// Whether they set `whose` rights (a superadmin: anyone's).
+    fn sets_rights_of(&self, whose: &User) -> bool {
+        self.superadmin || (self.can(Right::Rights) && !whose.superadmin)
     }
 }
 
-fn roles_of(u: &Document) -> Vec<String> {
-    u.get_array("roles").map(|a| a.iter().filter_map(Bson::as_str).map(String::from).collect()).unwrap_or_default()
+/// A user's record read: their rights, whether they're a superadmin.
+pub fn of(id: &str, u: &Document) -> User {
+    User {
+        id: id.to_string(),
+        rights: u.get_array("rights").map(|a| a.iter().filter_map(Bson::as_str).map(String::from).collect()).unwrap_or_default(),
+        superadmin: u.get_bool("superadmin").unwrap_or(false),
+    }
 }
 
-/// The user signed in, with their roles.
+/// The user signed in, with their rights.
 pub async fn user(req: &Req) -> Option<User> {
     let id = crate::auth::user_id(req).await?;
     let u = crate::db()?.collection::<Document>("user").find_one(doc! { "_id": &id }).await.ok()??;
-    Some(User { roles: roles_of(&u), id })
+    Some(of(&id, &u))
 }
 
 /// The signed-in user if they have `right`, else the reply saying no.
@@ -67,11 +84,22 @@ pub async fn need(req: &Req, right: Right) -> Result<User, Reply> {
     }
 }
 
-/// GET /api/users (Roles): everyone, with their roles.
-pub async fn list(req: &Req) -> Reply {
-    if let Err(r) = need(req, Right::Roles).await {
-        return r;
+/// The signed-in user who gives rights (a superadmin, `Rights`), else the reply saying no.
+async fn giver(req: &Req) -> Result<User, Reply> {
+    match user(req).await {
+        None => Err(Reply::error(401, "sign in")),
+        Some(u) if u.gives() => Ok(u),
+        Some(_) => Err(Reply::error(403, "not allowed")),
     }
+}
+
+/// GET /api/users (a superadmin, `Rights`): everyone, with their rights;
+/// whose the asker sets; every right there is.
+pub async fn list(req: &Req) -> Reply {
+    let me = match giver(req).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
     use futures_util::TryStreamExt;
     let Some(db) = crate::db() else { return Reply::json(200, "[]".into()) };
     let list: Vec<Document> = match db.collection::<Document>("user").find(doc! {}).sort(doc! { "joined": 1 }).await {
@@ -82,35 +110,92 @@ pub async fn list(req: &Req) -> Reply {
         .iter()
         .filter_map(|u| {
             let id = u.get_str("_id").ok()?;
+            let them = of(id, u);
             let mut j = crate::auth::user_json(id, u);
-            j["roles"] = serde_json::json!(roles_of(u));
+            j["rights"] = serde_json::json!(them.rights());
+            j["superadmin"] = serde_json::json!(them.superadmin);
+            j["settable"] = serde_json::json!(me.sets_rights_of(&them));
             Some(j)
         })
         .collect();
-    Reply::json(200, serde_json::json!({ "users": v, "given": GIVEN }).to_string())
+    let names: Vec<&str> = RIGHTS.iter().map(|(_, n)| *n).collect();
+    Reply::json(200, serde_json::json!({ "users": v, "rights": names }).to_string())
 }
 
-/// PUT /api/users/<id>/roles (Roles; JSON: the roles given on the site
-/// the user is to have): `superadmin` neither given nor taken here.
+/// PUT /api/users/<id>/rights (JSON: the rights they're to have): by a
+/// superadmin for anyone (themselves too), by `Rights` for anyone but a
+/// superadmin; what changed logged.
 pub async fn set(req: &Req, id: &str) -> Reply {
-    if let Err(r) = need(req, Right::Roles).await {
-        return r;
-    }
-    let Ok(want) = serde_json::from_slice::<Vec<String>>(&req.body) else { return Reply::error(400, "a list of roles") };
-    if want.iter().any(|r| !GIVEN.contains(&r.as_str())) {
-        return Reply::error(400, "only: admin");
+    let me = match giver(req).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let Ok(want) = serde_json::from_slice::<Vec<String>>(&req.body) else { return Reply::error(400, "a list of rights") };
+    if let Some(bad) = want.iter().find(|r| !RIGHTS.iter().any(|(_, n)| n == r)) {
+        return Reply::error(400, &format!("no right {bad}"));
     }
     let Some(db) = crate::db() else { return Reply::error(503, "no database") };
     let users = db.collection::<Document>("user");
     let Ok(Some(u)) = users.find_one(doc! { "_id": id }).await else { return Reply::error(404, "no such user") };
-    let mut roles: Vec<String> = roles_of(&u).into_iter().filter(|r| !GIVEN.contains(&r.as_str())).collect();
-    roles.extend(want);
-    roles.sort();
-    roles.dedup();
-    match users.update_one(doc! { "_id": id }, doc! { "$set": { "roles": &roles } }).await {
-        Ok(_) => Reply::json(200, serde_json::json!(roles).to_string()),
-        Err(_) => Reply::error(500, "the database"),
+    let them = of(id, &u);
+    if !me.sets_rights_of(&them) {
+        return Reply::error(403, "a superadmin's rights are theirs to set");
     }
+    // Kept in the list's order, each once.
+    let rights: Vec<&str> = RIGHTS.iter().map(|(_, n)| *n).filter(|n| want.iter().any(|w| w == n)).collect();
+    let given: Vec<&str> = rights.iter().copied().filter(|r| !them.rights.iter().any(|h| h == r)).collect();
+    let taken: Vec<&str> = them.rights.iter().map(String::as_str).filter(|h| !rights.contains(h)).collect();
+    if let Err(_) = users.update_one(doc! { "_id": id }, doc! { "$set": { "rights": &rights } }).await {
+        return Reply::error(500, "the database");
+    }
+    if !given.is_empty() || !taken.is_empty() {
+        let entry = doc! { "at": mongodb::bson::DateTime::now(), "by": &me.id, "user": id, "given": &given, "taken": &taken };
+        if db.collection::<Document>("rights_log").insert_one(entry).await.is_err() {
+            eprintln!("[rights] not logged: {} gave {given:?}, took {taken:?} of {id}", me.id);
+        }
+    }
+    Reply::json(200, serde_json::json!(rights).to_string())
+}
+
+/// GET /api/rights/log (a superadmin, `Rights`): who gave and took which
+/// rights of whom, the newest first (200).
+pub async fn log(req: &Req) -> Reply {
+    use futures_util::TryStreamExt;
+    if let Err(r) = giver(req).await {
+        return r;
+    }
+    let Some(db) = crate::db() else { return Reply::json(200, "[]".into()) };
+    let list: Vec<Document> = match db.collection::<Document>("rights_log").find(doc! {}).sort(doc! { "_id": -1 }).limit(200).await {
+        Ok(cur) => cur.try_collect().await.unwrap_or_default(),
+        Err(_) => return Reply::error(500, "the database"),
+    };
+    // Who's who: names with the ids.
+    let mut ids: Vec<&str> = list.iter().flat_map(|e| [e.get_str("by").ok(), e.get_str("user").ok()]).flatten().collect();
+    ids.sort();
+    ids.dedup();
+    let mut names = std::collections::HashMap::new();
+    if let Ok(cur) = db.collection::<Document>("user").find(doc! { "_id": { "$in": &ids } }).await {
+        for u in cur.try_collect::<Vec<_>>().await.unwrap_or_default() {
+            if let Ok(id) = u.get_str("_id") {
+                names.insert(id.to_string(), crate::auth::user_json(id, &u));
+            }
+        }
+    }
+    let who = |id: &str| names.get(id).cloned().unwrap_or(serde_json::json!({ "id": id, "name": "?" }));
+    let strs = |e: &Document, k: &str| e.get_array(k).map(|a| a.iter().filter_map(Bson::as_str).map(String::from).collect::<Vec<_>>()).unwrap_or_default();
+    let v: Vec<serde_json::Value> = list
+        .iter()
+        .map(|e| {
+            serde_json::json!({
+                "at": e.get_datetime("at").ok().map(|d| d.timestamp_millis()),
+                "by": who(e.get_str("by").unwrap_or("")),
+                "user": who(e.get_str("user").unwrap_or("")),
+                "given": strs(e, "given"),
+                "taken": strs(e, "taken"),
+            })
+        })
+        .collect();
+    Reply::json(200, serde_json::Value::Array(v).to_string())
 }
 
 /// GET /api/users/<id or Discord name> (anyone): a user's public page:

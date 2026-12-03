@@ -1,6 +1,9 @@
 //! A post's own elements in its text: `<title>`, `<tags>`, `<reply>`,
-//! `<files>`, `<preview>`, `<minimap>`, `<author>` (HTML-like, as GitHub's markdown
-//! takes HTML: a post is one text, a file's too, a map's README.md).
+//! `<files>`, `<preview>`, `<minimap>`, `<author>` (HTML-like, as GitHub's
+//! markdown takes HTML: a post is one text, a file's too, a map's
+//! README.md); and in an answer, proposals to the post it answers:
+//! `<tags add>`, `<tags rm>`, `<author add>`, `<author rm>` (closed by
+//! `</tags>`, `</author>`; proposals.rs).
 //! Read by the rules of the page's parser (public/js/md.mjs `META`): at a
 //! line's start, outside code blocks and a `>>> ` quote; `<name>` to
 //! `</name>`, across lines; what's after it on its line is text.
@@ -17,20 +20,51 @@ pub struct Meta {
     pub minimap: Option<String>,
     /// `<author>`: who made it, as written (one).
     pub author: Option<String>,
+    /// Proposed to the answered post: tags added, taken away.
+    pub tags_add: Vec<String>,
+    pub tags_rm: Vec<String>,
+    /// Proposed to the answered post: its author (one), its author taken away.
+    pub author_add: Option<String>,
+    pub author_rm: Option<String>,
     /// The text without them (whether there's any is what counts).
     pub body: String,
 }
 
-const NAMES: [&str; 7] = ["title", "tags", "reply", "files", "preview", "minimap", "author"];
+/// The elements: each as it opens (`<tags add>`) and the name it closes with (`</tags>`).
+const NAMES: [(&str, &str); 11] = [
+    ("title", "title"),
+    ("tags", "tags"),
+    ("tags add", "tags"),
+    ("tags rm", "tags"),
+    ("reply", "reply"),
+    ("files", "files"),
+    ("preview", "preview"),
+    ("minimap", "minimap"),
+    ("author", "author"),
+    ("author add", "author"),
+    ("author rm", "author"),
+];
 
-/// The element at `at` (a line's start): its name, its content's range,
-/// its end.
-fn element(src: &str, at: usize) -> Option<(&'static str, usize, usize, usize)> {
+/// An element in a text: its name, where it starts, its content's
+/// range, where it ends, where its line ends.
+#[derive(Debug, Clone, Copy)]
+pub struct Span {
+    pub name: &'static str,
+    pub start: usize,
+    pub open: usize,
+    pub close: usize,
+    pub after: usize,
+    pub line_end: usize,
+}
+
+/// The element at `at` (a line's start).
+fn element(src: &str, at: usize) -> Option<Span> {
     let rest = &src[at..];
-    let name = NAMES.iter().find(|n| rest.starts_with('<') && rest[1..].starts_with(**n) && rest[1 + n.len()..].starts_with('>'))?;
+    let (name, closer) = NAMES.iter().find(|(n, _)| rest.starts_with('<') && rest[1..].starts_with(*n) && rest[1 + n.len()..].starts_with('>'))?;
     let open = at + name.len() + 2;
-    let close = open + src[open..].find(&format!("</{name}>"))?;
-    Some((name, open, close, close + name.len() + 3))
+    let close = open + src[open..].find(&format!("</{closer}>"))?;
+    let after = close + closer.len() + 3;
+    Some(Span { name, start: at, open, close, after, line_end: line_end(src, after) })
 }
 
 /// The line's end after `at` (its `\n`, or the text's end).
@@ -38,11 +72,16 @@ fn line_end(src: &str, at: usize) -> usize {
     src[at..].find('\n').map_or(src.len(), |i| at + i)
 }
 
-/// `src` read; an error for an element given twice that's one
-/// (a title, a preview, a minimap).
-pub fn parse(src: &str) -> Result<Meta, String> {
-    let mut m = Meta::default();
+/// A text's pieces in order: its elements, and the text between (what's
+/// after an element on its line is text).
+enum Piece<'a> {
+    Text(&'a str),
+    Element(Span),
+}
+
+fn walk<'a>(src: &'a str, mut f: impl FnMut(Piece<'a>) -> Result<(), String>) -> Result<(), String> {
     let mut at = 0;
+    let upto = |e: usize| (e + 1).min(src.len());
     while at < src.len() {
         let end = line_end(src, at);
         let line = &src[at..end];
@@ -51,43 +90,131 @@ pub fn parse(src: &str) -> Result<Meta, String> {
             && let Some(c) = src[at + 3..].find("```")
         {
             let e = line_end(src, at + 3 + c + 3);
-            m.body.push_str(&src[at..(e + 1).min(src.len())]);
+            f(Piece::Text(&src[at..upto(e)]))?;
             at = e + 1;
             continue;
         }
         // The rest quoted: nothing in it is the post's.
         if line.starts_with(">>> ") {
-            m.body.push_str(&src[at..]);
-            break;
+            return f(Piece::Text(&src[at..]));
         }
-        if let Some((name, open, close, after)) = element(src, at) {
-            let value = src[open..close].trim();
-            let one = |slot: &mut Option<String>| match slot {
-                Some(_) => Err(format!("one <{name}>")),
-                None => {
-                    *slot = Some(value.to_string());
-                    Ok(())
-                }
-            };
-            let list = |v: &mut Vec<String>| v.extend(value.split_whitespace().map(String::from));
-            match name {
-                "title" => one(&mut m.title)?,
-                "preview" => one(&mut m.preview)?,
-                "minimap" => one(&mut m.minimap)?,
-                "tags" => list(&mut m.tags),
-                "reply" => list(&mut m.reply),
-                "author" => one(&mut m.author)?,
-                _ => list(&mut m.files),
-            }
-            let e = line_end(src, after);
-            m.body.push_str(&src[after..(e + 1).min(src.len())]);
-            at = e + 1;
+        if let Some(e) = element(src, at) {
+            f(Piece::Element(e))?;
+            f(Piece::Text(&src[e.after..upto(e.line_end)]))?;
+            at = e.line_end + 1;
             continue;
         }
-        m.body.push_str(&src[at..(end + 1).min(src.len())]);
+        f(Piece::Text(&src[at..upto(end)]))?;
         at = end + 1;
     }
+    Ok(())
+}
+
+/// The elements of `src`, in order.
+pub fn spans(src: &str) -> Vec<Span> {
+    let mut out = Vec::new();
+    let _ = walk(src, |p| {
+        if let Piece::Element(e) = p {
+            out.push(e);
+        }
+        Ok(())
+    });
+    out
+}
+
+/// `src` read; an error for an element given twice that's one
+/// (a title, a preview, a minimap, an author, an author proposed).
+pub fn parse(src: &str) -> Result<Meta, String> {
+    let mut m = Meta::default();
+    walk(src, |p| {
+        let e = match p {
+            Piece::Text(t) => {
+                m.body.push_str(t);
+                return Ok(());
+            }
+            Piece::Element(e) => e,
+        };
+        let name = e.name;
+        let value = src[e.open..e.close].trim();
+        let one = |slot: &mut Option<String>| match slot {
+            Some(_) => Err(format!("one <{name}>")),
+            None => {
+                *slot = Some(value.split_whitespace().collect::<Vec<_>>().join(" "));
+                Ok(())
+            }
+        };
+        let list = |v: &mut Vec<String>| v.extend(value.split_whitespace().map(String::from));
+        match name {
+            "title" => one(&mut m.title)?,
+            "preview" => one(&mut m.preview)?,
+            "minimap" => one(&mut m.minimap)?,
+            "tags" => list(&mut m.tags),
+            "tags add" => list(&mut m.tags_add),
+            "tags rm" => list(&mut m.tags_rm),
+            "reply" => list(&mut m.reply),
+            "author" => one(&mut m.author)?,
+            "author add" => one(&mut m.author_add)?,
+            "author rm" => one(&mut m.author_rm)?,
+            _ => list(&mut m.files),
+        }
+        Ok(())
+    })?;
     Ok(m)
+}
+
+/// Where a new element goes: after the title's line, else first.
+fn insert_at(src: &str) -> usize {
+    spans(src).iter().find(|e| e.name == "title").map_or(0, |e| (e.line_end + 1).min(src.len()))
+}
+
+/// `src` with the element `e` taken out (its line too, if nothing else is on it).
+fn without(src: &str, e: &Span) -> String {
+    let rest = &src[e.after..e.line_end];
+    let end = if rest.trim().is_empty() { (e.line_end + 1).min(src.len()) } else { e.after };
+    format!("{}{}", &src[..e.start], &src[end..])
+}
+
+/// `src` with `word` added to its first `<tags>` (one made if none).
+pub fn tag_added(src: &str, word: &str) -> String {
+    match spans(src).into_iter().find(|e| e.name == "tags") {
+        Some(e) => {
+            let inner = src[e.open..e.close].trim_end();
+            let gap = if inner.trim().is_empty() { "" } else { " " };
+            format!("{}{inner}{gap}{word}{}", &src[..e.open], &src[e.close..])
+        }
+        None => {
+            let at = insert_at(src);
+            format!("{}<tags>{word}</tags>\n{}", &src[..at], &src[at..])
+        }
+    }
+}
+
+/// `src` with the words of its `<tags>` that `gone` says taken out (an
+/// element left empty taken out too).
+pub fn tags_removed(src: &str, gone: impl Fn(&str) -> bool) -> String {
+    let mut out = src.to_string();
+    for e in spans(src).iter().rev().filter(|e| e.name == "tags") {
+        let words: Vec<&str> = src[e.open..e.close].split_whitespace().collect();
+        let kept: Vec<&str> = words.iter().copied().filter(|w| !gone(w)).collect();
+        if kept.len() == words.len() {
+            continue;
+        }
+        out = if kept.is_empty() { without(&out, e) } else { format!("{}{}{}", &out[..e.open], kept.join(" "), &out[e.close..]) };
+    }
+    out
+}
+
+/// `src` with its `<author>` this name (made if none), or taken out (`None`).
+pub fn author_set(src: &str, name: Option<&str>) -> String {
+    match (spans(src).into_iter().find(|e| e.name == "author"), name) {
+        (Some(e), Some(n)) => format!("{}{n}{}", &src[..e.open], &src[e.close..]),
+        (Some(e), None) => without(src, &e),
+        (None, Some(n)) => {
+            let at = insert_at(src);
+            format!("{}<author>{n}</author>\n{}", &src[..at], &src[at..])
+        }
+        (None, None) => src.to_string(),
+    }
 }
 
 /// Who a text mentions, as the page's parser reads it (md.mjs): `@name`

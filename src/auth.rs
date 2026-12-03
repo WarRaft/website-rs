@@ -244,8 +244,9 @@ pub async fn me(req: &Req) -> Reply {
     match db.collection::<mongodb::bson::Document>("user").find_one(doc! { "_id": &id }).await {
         Ok(Some(u)) => {
             let mut j = user_json(&id, &u);
-            let roles: Vec<String> = u.get_array("roles").map(|a| a.iter().filter_map(|b| b.as_str().map(String::from)).collect()).unwrap_or_default();
-            j["rights"] = serde_json::json!(crate::roles::User { id, roles }.rights());
+            let who = crate::roles::of(&id, &u);
+            j["rights"] = serde_json::json!(who.rights());
+            j["superadmin"] = serde_json::json!(who.superadmin);
             Reply::json(200, j.to_string())
         }
         _ => Reply::json(200, "null".into()),

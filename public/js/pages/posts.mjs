@@ -186,6 +186,37 @@ function keepInPlace(el, top) {
 /** Who made it (`<author>`, as written): to the author's page. */
 const credits = p => [tr('Автор: '), h('a.credit', {href: `/authors/${encodeURIComponent(p.credit)}`}, p.credit)]
 
+/**
+ * What an answer proposes to the post it answers (`<tags add>` …): each
+ * with its state; whoever decides it (the post's author, the right to)
+ * accepts or rejects it there.
+ */
+function proposalsOf(p, user, onDecided) {
+    if (!p.proposals?.length) return null
+    const says = pr => pr.what === 'tags'
+        ? [pr.op === 'add' ? '+ ' : '− ', h('a.tag', {href: `/t/${encodeURIComponent(pr.value)}`}, `#${pr.name}`)]
+        : [pr.op === 'add' ? tr('автор: ') : tr('убрать автора: '), h('b', {}, pr.name)]
+    const row = pr => {
+        const decides = user && (user.id === pr.post_author || user.rights?.includes(pr.what === 'tags' ? 'tags' : 'authors'))
+        const decide = accept => async () => {
+            try {
+                await api(`proposals/${pr.id}`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({accept})})
+                onDecided()
+            } catch (e) {
+                el.append(h('span.text-muted', {}, ` ${e.message}`))
+            }
+        }
+        const button = (name, tip, accept) => h('button.icon-button.small', {type: 'button', 'aria-label': tip, 'data-tip': tip, onclick: decide(accept)}, icon(name))
+        const el = h(`div.proposal.${pr.state}`, {},
+            h('span', {}, ...says(pr)),
+            pr.state === 'open'
+                ? (decides ? h('span.actions', {}, button('check', tr('Принять'), true), button('close', tr('Отклонить'), false)) : h('span.text-muted', {}, tr('ждёт решения')))
+                : h('span.text-muted', {}, pr.state === 'accepted' ? tr('принято') : tr('отклонено')))
+        return el
+    }
+    return h('div.proposals', {}, h('div.text-muted', {}, tr('Предлагает изменить пост:')), ...p.proposals.map(row))
+}
+
 /** "edited", its time in the tip. */
 const edited = p => p.edited ? h('span', {}, ' · ', h('span', {'data-tip': when(p.edited)}, tr('изменено'))) : ''
 
@@ -251,6 +282,7 @@ export async function post(main, id) {
             actions(p, user, {onReply: () => replyUnder(head, p.id, 0), onEdit: () => editIn(head, p), onDeleted: () => history.back()})),
         pictures(p),
         p.text ? render(p.text) : null,
+        proposalsOf(p, user, () => again()),
         filesOf(p),
         p.tags.length ? h('div.tags', {}, ...p.tags.map(t => tagLink([t]))) : null)
     if (user && hasDraft(p.id)) replyUnder(head, p.id, 0, false)
@@ -275,6 +307,7 @@ export async function post(main, id) {
             t.title ? h('div.post-head', {}, h('h4', {}, t.title), versionBadge(t)) : null,
             pictures(t),
             t.text ? render(t.text) : null,
+            proposalsOf(t, user, () => again(`p-${t.id}`)),
             filesOf(t),
             t.tags.length ? h('div.tags', {}, ...t.tags.map(tag => tagLink([tag]))) : null)
         if (user && hasDraft(t.id)) replyUnder(body, t.id, depth, false)
@@ -393,6 +426,13 @@ function composer(o) {
         insert: /^[\p{L}\p{N}_-]+$/u.test(t.name) ? t.name : t.id,
         hint: t.count ? `${t.count}` : '',
     }))
+    // Known authors (any of their names): the name written in.
+    const authorItems = async q => (await api(`authors?${new URLSearchParams(q.trim() ? {q: q.trim()} : {})}`)).slice(0, 10).map(a => ({
+        label: a.name,
+        hint: [a.linked && [a.user && tr('этот сайт'), a.hive && 'Hive', a.xgm && 'XGM', a.email && 'e-mail'].filter(Boolean).join(', '), tr('постов: {n}', {n: a.posts})].filter(Boolean).join(' · '),
+        insert: a.name,
+        after: '',
+    }))
     // What's typed shown as it will be; images pasted or dropped uploaded.
     const text = editor({
         value: draft ?? start,
@@ -405,13 +445,11 @@ function composer(o) {
         complete: {
             '#': tagItems,
             '<tags>': tagItems,
-            // Known authors (any of their names): the name written in.
-            '<author>': async q => (await api(`authors?${new URLSearchParams(q.trim() ? {q: q.trim()} : {})}`)).slice(0, 10).map(a => ({
-                label: a.name,
-                hint: [a.linked && [a.user && tr('этот сайт'), a.hive && 'Hive', a.xgm && 'XGM', a.email && 'e-mail'].filter(Boolean).join(', '), tr('постов: {n}', {n: a.posts})].filter(Boolean).join(' · '),
-                insert: a.name,
-                after: '',
-            })),
+            '<tags add>': tagItems,
+            '<tags rm>': tagItems,
+            '<author>': authorItems,
+            '<author add>': authorItems,
+            '<author rm>': authorItems,
             '@': async q => (await api(`users/search?q=${encodeURIComponent(q)}`)).filter(u => u.username).map(u => ({
                 label: u.name,
                 insert: u.username,
@@ -434,7 +472,9 @@ function composer(o) {
             tr('Пост — это текст (markdown как в Discord). Его поля — элементы в начале строки: '),
             code(`<title>${tr('Заголовок')}</title>`), tr(' (у комментария не нужен), '), code('<tags>map jass</tags>'), tr(' (через пробел, любое написание), '),
             code(`<reply>${tr('id поста')}</reply>`), ', ', code('<files>…</files>'), tr(' (файлы, перетащенные в текст, добавляются сюда сами), '),
-            code(`<author>${tr('Имя')}</author>`), tr(' (кто сделал; известные авторы подсказываются). Ctrl+B, I, U; # и @ подсказывают.')),
+            code(`<author>${tr('Имя')}</author>`), tr(' (кто сделал; известные авторы подсказываются). Ctrl+B, I, U; # и @ подсказывают. '),
+            tr('В ответе можно предложить правку поста, на который отвечаете: '), code('<tags add>…</tags>'), ', ', code('<tags rm>…</tags>'), ', ', code(`<author add>${tr('Имя')}</author>`), ', ', code(`<author rm>${tr('Имя')}</author>`),
+            tr(' — решает автор поста или модератор.')),
         text.element,
         suggest,
         h('label', {}, o.compact ? tr('Файлы (или перетащите в текст)') : tr('Файлы и картинки (или перетащите и вставьте прямо в текст)'), picker),
