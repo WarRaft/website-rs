@@ -35,11 +35,13 @@ $SSH "$HOST" "mkdir -p '$DIR/bin' '$DIR/public'"
 # The binary sent beside the old one, then put in its place at once (a
 # rename: the running one isn't touched till the restart).
 rsync -a --no-owner --no-group -e "$SSH" target/x86_64-unknown-linux-musl/release/warraft "$HOST:$DIR/bin/warraft-linux.new"
-# public/ as it goes out: index.html's ?v=dev the commit (Cloudflare
-# keeps .css, .js and images for hours: new addresses each deploy).
+# public/ as it goes out: index.html's version /0/ a new number (nginx
+# takes it off, as the venus sites' /flutter/<n>/): every file's address
+# new, so browsers and Cloudflare keep them for ever.
 rm -rf target/public && cp -R public target/public
+VERSION=$(date +%s)
+sed -i '' "s#=\"/0/#=\"/$VERSION/#g" target/public/index.html
 REV=$(git rev-parse --short HEAD)
-sed -i '' "s/?v=dev/?v=$REV/g" target/public/index.html
 rsync -a --no-owner --no-group --delete --exclude=".*" -e "$SSH" target/public/ "$HOST:$DIR/public/"
 $SSH "$HOST" "set -e
     mv -f '$DIR/bin/warraft-linux.new' '$DIR/bin/warraft-linux'

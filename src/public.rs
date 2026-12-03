@@ -1,7 +1,6 @@
 //! The files of `public/` (beside the binary's `bin/`), served by the
 //! server itself: the same here as on the server (where nginx gives them
-//! first). Never kept without asking again (`no-cache`: a deploy is seen
-//! at once).
+//! first).
 
 use std::path::{Component, Path, PathBuf};
 use std::sync::OnceLock;
@@ -22,9 +21,16 @@ pub struct File {
 }
 
 /// The file `path` names, if it's one of `public/`'s (not a folder, not
-/// a hidden file, nothing outside).
+/// a hidden file, nothing outside). A first part all digits is the
+/// version (index.html's /0/, a new number each deploy): taken off, as
+/// nginx does.
 pub fn file(path: &str) -> Option<File> {
-    let rel = Path::new(path.strip_prefix('/')?);
+    let path = path.strip_prefix('/')?;
+    let path = match path.split_once('/') {
+        Some((v, rest)) if !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()) => rest,
+        _ => path,
+    };
+    let rel = Path::new(path);
     let plain = rel.components().all(|c| matches!(c, Component::Normal(n) if !n.to_string_lossy().starts_with('.')));
     if !plain || rel.as_os_str().is_empty() {
         return None;
