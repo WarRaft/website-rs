@@ -63,11 +63,39 @@ searches.
 Rights (`src/roles.rs`): a user's roles (`roles` in `user`); anyone
 signed in posts and deletes their own; `admin` deletes any post and
 edits tags; `superadmin` (given only in the database, by hand) also
-gives and takes `admin` at `/admin`.
+gives and takes `admin` and sets the upload limits at `/admin`. Files:
+an admin deletes anyone's and marks them exempt.
 
 Signing in: `src/auth.rs` (Discord's OAuth2, `identify` only; the
 session a random key in an HttpOnly cookie, only its SHA-256 in
 `session`, 30 days).
+
+## Files
+
+`src/files.rs`: uploaded by users (maps, models ... from VS Code, the
+WarRaft extension's "Publish to WarRaft", with a version; images in
+posts from the site), on disk by their SHA-256 (`FILES_DIR`, the server's
+`/var/www/html/warraft/files`; the same bytes once), described in
+`file`. Served at `/files/<id>/<name>`: an image as itself, the rest a
+download (never a page of the site).
+
+Limits, Discord's way (`settings` `limits`, the superadmin's at `/admin`):
+a user's files together (100 MB), the server's (20 GB), a file (100 MB:
+what Cloudflare passes), an image (10 MB). An admin marks a file `exempt`:
+not counted in its owner's limit (still in the server's). A user sees
+their files and what they use at `/files`.
+
+- `POST /api/files`: the body the file; `X-Name`, `X-Version`
+  (percent-encoded), `Content-Length`. Taken by extension (Warcraft
+  III's, images, sounds, archives, text); an image checked by its bytes.
+- `GET /api/files`, `DELETE /api/files/<id>`, `PUT /api/files/<id>`
+  (`{exempt}`), `GET`/`PUT /api/limits`.
+
+VS Code signs in by a token: it opens `/link?state=…&scheme=vscode`, the
+user agrees, the site makes a token (a year; `session` of the kind
+`token`, only its hash) and sends it to `vscode://warraft.wc3/auth`. The
+extension sends it as `Authorization: Bearer`; it does what the user does
+but make tokens. The user's tokens are at `/files` (revoked there).
 
 ## The Discord bot
 

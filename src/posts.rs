@@ -54,9 +54,15 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
             }
         }
     }
+    let mut out = Vec::new();
+    for p in &list {
+        out.push(crate::files::json_of(&p.get_array("files").cloned().unwrap_or_default()).await);
+    }
+    let mut out = out.into_iter();
     Value::Array(
         list.iter()
             .map(|p| {
+                let files = out.next().unwrap_or_default();
                 let author = p.get_str("author").unwrap_or("");
                 json!({
                     "id": p.get_object_id("_id").map(|o| o.to_hex()).unwrap_or_default(),
@@ -66,6 +72,7 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
                     "title": p.get_str("title").ok(),
                     "text": p.get_str("text").unwrap_or(""),
                     "tags": p.get_array("tags").map(|a| a.iter().filter_map(Bson::as_str).map(|t| crate::tags::json(t, &tag_names)).collect::<Vec<_>>()).unwrap_or_default(),
+                    "files": files,
                     "answers": p.get_array("answers").map(|a| a.iter().filter_map(|b| b.as_object_id().map(|o| o.to_hex())).collect::<Vec<_>>()).unwrap_or_default(),
                 })
             })
@@ -126,13 +133,20 @@ struct New {
     tags: Vec<String>,
     #[serde(default)]
     answers: Vec<String>,
+    /// Files of the poster's (uploaded first).
+    #[serde(default)]
+    files: Vec<String>,
 }
 
 /// POST /api/posts (JSON, signed in): a new post; its id.
 pub async fn create(req: &Req) -> Reply {
-    let Some(user) = crate::auth::user_id(req).await else { return Reply::error(401, "sign in") };
+    let Some(user) = crate::roles::user(req).await else { return Reply::error(401, "sign in") };
     let Some(c) = posts() else { return Reply::error(503, "no database") };
     let Ok(new) = serde_json::from_slice::<New>(&req.body) else { return Reply::error(400, "not a post") };
+    let files = match crate::files::for_post(&new.files, &user).await {
+        Ok(f) => f,
+        Err(r) => return r,
+    };
     let title = new.title.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
     let text = new.text.trim().to_string();
     if text.is_empty() || text.chars().count() > TEXT_MAX || title.as_ref().is_some_and(|t| t.chars().count() > TITLE_MAX) {
@@ -158,7 +172,7 @@ pub async fn create(req: &Req) -> Reply {
     if !answers.is_empty() && c.count_documents(doc! { "_id": { "$in": &answers } }).await.ok() != Some(answers.len() as u64) {
         return Reply::error(400, "an answered post isn't there");
     }
-    let mut post = doc! { "author": user, "text": text, "tags": tags, "answers": answers };
+    let mut post = doc! { "author": &user.id, "text": text, "tags": tags, "answers": answers, "files": files };
     if let Some(t) = title {
         post.insert("title", t);
     }

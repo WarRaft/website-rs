@@ -3,7 +3,8 @@
 //! redirect).
 
 use bytes::Bytes;
-use http_body_util::Full;
+use http_body_util::{BodyExt, Full, StreamBody, combinators::BoxBody};
+use hyper::body::Frame;
 use hyper::header::HeaderValue;
 use hyper::{HeaderMap, Response, StatusCode};
 use std::collections::HashMap;
@@ -21,14 +22,21 @@ pub struct Req {
 pub const BODY_MAX: usize = 64 * 1024;
 
 impl Req {
-    /// The request read (its body too, if it's at most [`BODY_MAX`]: else
-    /// None).
-    pub async fn read(req: hyper::Request<hyper::body::Incoming>) -> Option<Self> {
-        use http_body_util::{BodyExt, Limited};
-        let (parts, body) = req.into_parts();
-        let body = Limited::new(body, BODY_MAX).collect().await.ok()?.to_bytes();
+    /// A request's head (no body yet).
+    pub fn head(parts: &hyper::http::request::Parts) -> Self {
         let query = parts.uri.query().map(|q| form_urlencoded::parse(q.as_bytes()).into_owned().collect()).unwrap_or_default();
-        Some(Self { method: parts.method, path: parts.uri.path().to_string(), query, headers: parts.headers, body })
+        Self { method: parts.method.clone(), path: parts.uri.path().to_string(), query, headers: parts.headers.clone(), body: Bytes::new() }
+    }
+
+    /// Its body read, if it's at most [`BODY_MAX`] (else false).
+    pub async fn read_body(&mut self, body: hyper::body::Incoming) -> bool {
+        match http_body_util::Limited::new(body, BODY_MAX).collect().await {
+            Ok(b) => {
+                self.body = b.to_bytes();
+                true
+            }
+            Err(_) => false,
+        }
     }
 
     pub fn query(&self, key: &str) -> Option<String> {
@@ -47,16 +55,26 @@ impl Req {
     }
 }
 
+pub type Body = BoxBody<Bytes, std::io::Error>;
+
 pub struct Reply {
     status: u16,
-    kind: &'static str,
-    body: Bytes,
+    kind: String,
+    body: Body,
     headers: Vec<(&'static str, String)>,
 }
 
 impl Reply {
-    pub fn new(status: u16, kind: &'static str, body: impl Into<Bytes>) -> Self {
-        Self { status, kind, body: body.into(), headers: Vec::new() }
+    pub fn new(status: u16, kind: &str, body: impl Into<Bytes>) -> Self {
+        let body = Full::new(body.into()).map_err(|never| match never {}).boxed();
+        Self { status, kind: kind.to_string(), body, headers: Vec::new() }
+    }
+
+    /// A file on disk, sent as it's read.
+    pub fn file(kind: &str, file: tokio::fs::File, len: u64) -> Self {
+        let stream = tokio_util::io::ReaderStream::new(file);
+        let body = StreamBody::new(futures_util::StreamExt::map(stream, |r| r.map(Frame::data))).boxed();
+        Self { status: 200, kind: kind.to_string(), body, headers: vec![("Content-Length", len.to_string())] }
     }
 
     pub fn json(status: u16, body: String) -> Self {
@@ -80,11 +98,13 @@ impl Reply {
         self.header("Set-Cookie", cookie)
     }
 
-    pub fn into_response(self) -> Response<Full<Bytes>> {
-        let mut r = Response::new(Full::new(self.body));
+    pub fn into_response(self) -> Response<Body> {
+        let mut r = Response::new(self.body);
         *r.status_mut() = StatusCode::from_u16(self.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
         let h = r.headers_mut();
-        h.insert("Content-Type", HeaderValue::from_static(self.kind));
+        if let Ok(v) = HeaderValue::from_str(&self.kind) {
+            h.insert("Content-Type", v);
+        }
         h.insert("X-Content-Type-Options", HeaderValue::from_static("nosniff"));
         for (k, v) in self.headers {
             if let Ok(v) = HeaderValue::from_str(&v) {

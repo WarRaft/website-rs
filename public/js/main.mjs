@@ -9,6 +9,7 @@ import {notFound} from './pages/stub.mjs'
 import {tagged, byTags, post, newPost, allTags, postList} from './pages/posts.mjs'
 import {h} from './dom.mjs'
 import {admin} from './pages/admin.mjs'
+import {files, link} from './pages/files.mjs'
 
 /** @type {Record<string, (main: HTMLElement) => void>} */
 const routes = {
@@ -24,6 +25,8 @@ const routes = {
     '/new': newPost,
     '/settings': settings,
     '/admin': admin,
+    '/files': files,
+    '/link': link,
 }
 
 /** Paths with a part: /t/<tags>, /post/<id>. */

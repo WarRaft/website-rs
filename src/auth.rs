@@ -8,6 +8,11 @@
 //! user, kept in `user`; a session made: a random key in an HttpOnly
 //! cookie, only its SHA-256 in `session` (a stolen database can't sign
 //! in). `/api/me` says who's signed in, `/api/auth/logout` (POST) ends it.
+//!
+//! The extension (VS Code) signs in by a token the site makes (`/link`:
+//! the user agrees, the token goes to VS Code by its URI): a session of
+//! the kind `token` (a year), sent as `Authorization: Bearer`; a token
+//! does what the user does but make tokens.
 
 use crate::http::{Reply, Req};
 use mongodb::bson::{DateTime, doc};
@@ -16,6 +21,10 @@ use sha2::{Digest, Sha256};
 
 const SESSION_COOKIE: &str = "session";
 const STATE_COOKIE: &str = "oauth_state";
+/// Where to go back to after signing in (a path of this site).
+const BACK_COOKIE: &str = "oauth_back";
+/// A token's life (the extension's): a year.
+const TOKEN_DAYS: i64 = 365;
 /// A session's life: 30 days.
 const SESSION_DAYS: i64 = 30;
 
@@ -23,7 +32,7 @@ fn env(key: &str) -> Option<String> {
     std::env::var(key).ok().filter(|v| !v.is_empty())
 }
 
-fn random_key() -> String {
+pub fn random_key() -> String {
     let mut b = [0u8; 32];
     getrandom::fill(&mut b).expect("the system's random numbers");
     b.iter().map(|x| format!("{x:02x}")).collect()
@@ -62,8 +71,12 @@ pub fn login(req: &Req) -> Reply {
         .append_pair("state", &state)
         .append_pair("prompt", "none")
         .finish();
+    // Back to a path of this site only (not `//elsewhere`).
+    let back = req.query("back").filter(|b| b.starts_with('/') && !b.starts_with("//") && !b.contains('\\') && b.len() <= 512).unwrap_or_else(|| "/".into());
+    let back: String = form_urlencoded::byte_serialize(back.as_bytes()).collect();
     Reply::redirect(&format!("https://discord.com/oauth2/authorize?{query}"))
         .cookie(cookie(req, STATE_COOKIE, &state, "/api/auth", 600))
+        .cookie(cookie(req, BACK_COOKIE, &back, "/api/auth", 600))
 }
 
 #[derive(Deserialize)]
@@ -124,18 +137,91 @@ pub async fn callback(req: &Req) -> Reply {
         eprintln!("[auth] session not kept: {e}");
         return back("failed");
     }
-    Reply::redirect("/")
+    let back = req.cookie(BACK_COOKIE).and_then(|b| form_urlencoded::parse(format!("b={b}").as_bytes()).next().map(|(_, v)| v.into_owned()));
+    let back = back.filter(|b| b.starts_with('/') && !b.starts_with("//") && !b.contains('\\')).unwrap_or_else(|| "/".into());
+    Reply::redirect(&back)
         .cookie(cookie(req, STATE_COOKIE, "", "/api/auth", 0))
+        .cookie(cookie(req, BACK_COOKIE, "", "/api/auth", 0))
         .cookie(cookie(req, SESSION_COOKIE, &key, "/", SESSION_DAYS * 86_400))
 }
 
-/// The signed-in user's id, if the request's session is one (and not
-/// expired).
-pub async fn user_id(req: &Req) -> Option<String> {
-    let key = req.cookie(SESSION_COOKIE)?;
+/// A session's user (not expired): the session's key's hash, its kind
+/// (`token`: the extension's; else the site's cookie).
+async fn session_user(key: &str, token: bool) -> Option<String> {
     let db = crate::db()?;
-    let s = db.collection::<mongodb::bson::Document>("session").find_one(doc! { "_id": hash(&key), "expires": { "$gt": DateTime::now() } }).await.ok()??;
+    let kind = if token { doc! { "kind": "token" } } else { doc! { "kind": { "$ne": "token" } } };
+    let mut filter = doc! { "_id": hash(key), "expires": { "$gt": DateTime::now() } };
+    filter.extend(kind);
+    let s = db.collection::<mongodb::bson::Document>("session").find_one(filter).await.ok()??;
     s.get_str("user").ok().map(String::from)
+}
+
+/// The signed-in user's id: by the site's cookie, or the extension's
+/// token (`Authorization: Bearer <token>`).
+pub async fn user_id(req: &Req) -> Option<String> {
+    if let Some(token) = req.header("authorization").and_then(|a| a.strip_prefix("Bearer ")) {
+        return session_user(token.trim(), true).await;
+    }
+    cookie_user(req).await
+}
+
+/// The user by the site's cookie only (what only the site does: making
+/// tokens).
+async fn cookie_user(req: &Req) -> Option<String> {
+    session_user(&req.cookie(SESSION_COOKIE)?, false).await
+}
+
+/// POST /api/tokens (the site's sign-in; JSON `{name}`): a token for the
+/// extension (a year), given once (only its hash kept).
+pub async fn token_new(req: &Req) -> Reply {
+    let Some(user) = cookie_user(req).await else { return Reply::error(401, "sign in") };
+    let Some(db) = crate::db() else { return Reply::error(503, "no database") };
+    #[derive(Deserialize)]
+    struct New {
+        name: String,
+    }
+    let name = serde_json::from_slice::<New>(&req.body).map(|n| n.name.trim().chars().take(64).collect::<String>()).unwrap_or_default();
+    let name = if name.is_empty() { "VS Code".to_string() } else { name };
+    let key = random_key();
+    let now = DateTime::now();
+    let expires = DateTime::from_millis(now.timestamp_millis() + TOKEN_DAYS * 86_400_000);
+    let t = doc! { "_id": hash(&key), "user": &user, "kind": "token", "name": &name, "created": now, "expires": expires };
+    match db.collection::<mongodb::bson::Document>("session").insert_one(t).await {
+        Ok(_) => Reply::json(201, serde_json::json!({ "token": key }).to_string()),
+        Err(_) => Reply::error(500, "the database"),
+    }
+}
+
+/// GET /api/tokens (the site's sign-in): the user's tokens.
+pub async fn tokens(req: &Req) -> Reply {
+    use futures_util::TryStreamExt;
+    let (Some(user), Some(db)) = (cookie_user(req).await, crate::db()) else { return Reply::error(401, "sign in") };
+    let list: Vec<mongodb::bson::Document> = match db.collection("session").find(doc! { "user": &user, "kind": "token" }).sort(doc! { "created": -1 }).await {
+        Ok(cur) => cur.try_collect().await.unwrap_or_default(),
+        Err(_) => return Reply::error(500, "the database"),
+    };
+    let v: Vec<serde_json::Value> = list
+        .iter()
+        .map(|t| {
+            serde_json::json!({
+                "id": t.get_str("_id").unwrap_or(""),
+                "name": t.get_str("name").unwrap_or(""),
+                "created": t.get_datetime("created").map(|d| d.timestamp_millis()).ok(),
+                "expires": t.get_datetime("expires").map(|d| d.timestamp_millis()).ok(),
+            })
+        })
+        .collect();
+    Reply::json(200, serde_json::Value::Array(v).to_string())
+}
+
+/// DELETE /api/tokens/<id> (the site's sign-in): a token of the user's
+/// revoked.
+pub async fn token_delete(req: &Req, id: &str) -> Reply {
+    let (Some(user), Some(db)) = (cookie_user(req).await, crate::db()) else { return Reply::error(401, "sign in") };
+    match db.collection::<mongodb::bson::Document>("session").delete_one(doc! { "_id": id, "user": &user, "kind": "token" }).await {
+        Ok(r) if r.deleted_count == 1 => Reply::json(200, "null".into()),
+        _ => Reply::error(404, "no such token"),
+    }
 }
 
 /// A user as the pages show them: the id, the name, the avatar's address.

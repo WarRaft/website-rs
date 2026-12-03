@@ -1,14 +1,13 @@
 mod auth;
 mod bot;
+mod files;
 mod http;
 mod posts;
 mod public;
 mod roles;
 mod tags;
 
-use bytes::Bytes;
 use http::{Reply, Req};
-use http_body_util::Full;
 use hyper::{Method, Response, server::conn::http1, service::service_fn};
 use hyper_util::rt::TokioIo;
 use mongodb::Database;
@@ -27,9 +26,19 @@ const CSP: &str = "default-src 'self'; img-src 'self' data: https://cdn.discorda
 
 /// No HTML made here: `/api/` is JSON (and the sign-in's redirects), a
 /// file of `public/` is itself, every other path the SPA's index.html.
-async fn handle(req: hyper::Request<hyper::body::Incoming>) -> Result<Response<Full<Bytes>>, hyper::http::Error> {
-    let Some(req) = Req::read(req).await else { return Ok(Reply::error(413, "too big").into_response()) };
-    let reply = if let Some(api) = req.path.strip_prefix("/api/") {
+async fn handle(req: hyper::Request<hyper::body::Incoming>) -> Result<Response<http::Body>, hyper::http::Error> {
+    let (parts, body) = req.into_parts();
+    let mut req = Req::head(&parts);
+    // An upload: the body to the disk as it comes.
+    if req.method == Method::POST && req.path == "/api/files" {
+        return Ok(files::upload(&req, body).await.into_response());
+    }
+    if !req.read_body(body).await {
+        return Ok(Reply::error(413, "too big").into_response());
+    }
+    let reply = if let Some(path) = req.path.strip_prefix("/files/").filter(|_| req.method == Method::GET) {
+        files::serve(path).await
+    } else if let Some(api) = req.path.strip_prefix("/api/") {
         api_reply(api, &req).await
     } else if req.method != Method::GET && req.method != Method::HEAD {
         Reply::new(405, "text/plain", "")
@@ -59,6 +68,14 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::GET, "posts") => posts::list(req).await,
         (&Method::GET, "tags") => tags::list(req).await,
         (&Method::GET, "users") => roles::list(req).await,
+        (&Method::GET, "files") => files::mine(req).await,
+        (&Method::DELETE, p) if p.starts_with("files/") => files::delete(req, &p["files/".len()..]).await,
+        (&Method::PUT, p) if p.starts_with("files/") && json => files::set_exempt(req, &p["files/".len()..]).await,
+        (&Method::GET, "limits") => files::get_limits(req).await,
+        (&Method::PUT, "limits") if json => files::set_limits(req).await,
+        (&Method::GET, "tokens") => auth::tokens(req).await,
+        (&Method::POST, "tokens") if json => auth::token_new(req).await,
+        (&Method::DELETE, p) if p.starts_with("tokens/") => auth::token_delete(req, &p["tokens/".len()..]).await,
         (&Method::PUT, p) if p.starts_with("users/") && p.ends_with("/roles") && json => roles::set(req, &p["users/".len()..p.len() - "/roles".len()]).await,
         (&Method::GET, p) if p.starts_with("tags/") && p.ends_with("/edit") => tags::get_full(req, &p["tags/".len()..p.len() - "/edit".len()]).await,
         (&Method::GET, p) if p.starts_with("tags/") => tags::one(req, &p["tags/".len()..]).await,
@@ -92,6 +109,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         db.collection::<mongodb::bson::Document>("session").create_index(ttl).await?;
         posts::indexes(&db).await?;
         tags::canonical(&db).await?;
+        files::indexes(&db).await?;
         let _ = DB.set(db.clone());
         tokio::spawn(bot::run(db));
     } else {

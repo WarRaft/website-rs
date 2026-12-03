@@ -1,6 +1,7 @@
 // Posts: lists by tags, a post with what it answers and its answers, a
 // new post, every tag.
 import {h, api, me} from '../dom.mjs'
+import {size} from './files.mjs'
 
 const when = ms => new Date(ms).toLocaleString('ru', {dateStyle: 'medium', timeStyle: 'short'})
 
@@ -10,6 +11,16 @@ const tagLink = tags => h('a.tag', {href: `/t/${tags.map(t => encodeURIComponent
 /** Tags by their ids (any spelling works too), named in the page's language. */
 const tagsOf = ids => Promise.all(ids.map(id => api(`tags/${encodeURIComponent(id)}`).catch(() => null).then(t => t ?? {id, name: id})))
 
+/** A post's files: images shown, the rest as downloads. */
+function filesOf(p) {
+    if (!p.files?.length) return null
+    const images = p.files.filter(f => f.image)
+    const other = p.files.filter(f => !f.image)
+    return h('div.files', {},
+        images.length ? h('div.images', {}, ...images.map(f => h('a', {href: f.url, target: '_blank'}, h('img', {src: f.url, alt: f.name, loading: 'lazy'})))) : null,
+        ...other.map(f => h('div.download', {}, h('a', {href: f.url}, f.name), h('span.text-muted', {}, ` ${size(f.size)}`, f.version ? ` · версия ${f.version}` : ''))))
+}
+
 /** A post in a list: its title or the start of its text, who, when, tags. */
 export function card(p) {
     const head = p.title ?? (p.text.length > 140 ? p.text.slice(0, 140) + '…' : p.text)
@@ -17,7 +28,8 @@ export function card(p) {
         h('a.card-title', {href: `/post/${p.id}`}, head),
         h('div.meta.text-muted', {},
             h('img.avatar', {src: p.author.avatar, alt: '', width: 20, height: 20}), ' ', p.author.name, ' · ', when(p.created),
-            p.answers.length ? ` · ответ на ${p.answers.length}` : ''),
+            p.answers.length ? ` · ответ на ${p.answers.length}` : '',
+            p.files?.length ? ` · файлов: ${p.files.length}` : ''),
         p.tags.length ? h('div.tags', {}, ...p.tags.map(t => tagLink([t]))) : null)
 }
 
@@ -90,6 +102,7 @@ export async function post(main, id) {
         p.title ? h('h1', {}, p.title) : null,
         h('div.meta.text-muted', {}, h('img.avatar', {src: p.author.avatar, alt: '', width: 20, height: 20}), ' ', p.author.name, ' · ', when(p.created)),
         h('div.text', {}, p.text),
+        filesOf(p),
         p.tags.length ? h('div.tags', {}, ...p.tags.map(t => tagLink([t]))) : null,
         h('div.actions', {},
             user ? h('a.button', {href: `/new?answers=${p.id}`}, 'Ответить') : null,
@@ -111,6 +124,28 @@ export async function newPost(main) {
     }
     const q = new URLSearchParams(location.search)
     const status = h('p.text-muted')
+    // Images: uploaded as they're picked (or pasted), sent with the post.
+    const files = []
+    const attached = h('div.images')
+    const upload = async file => {
+        status.textContent = `Загрузка ${file.name || 'картинки'}…`
+        try {
+            const name = file.name || `image.${(file.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`
+            const r = await fetch('/api/files', {method: 'POST', headers: {'X-Name': encodeURIComponent(name), 'Content-Type': file.type || 'application/octet-stream'}, body: file})
+            const v = await r.json()
+            if (!r.ok) throw new Error(v?.error ?? r.statusText)
+            files.push(v.id)
+            attached.append(h('img', {src: v.url, alt: v.name}))
+            status.textContent = ''
+        } catch (e) {
+            status.textContent = `Не загружено: ${e.message}`
+        }
+    }
+    const picker = h('input', {type: 'file', accept: 'image/png,image/jpeg,image/gif,image/webp', multiple: true})
+    picker.addEventListener('change', async () => {
+        for (const f of picker.files) await upload(f)
+        picker.value = ''
+    })
     // Known tags: a click adds one.
     const suggest = h('div.tags.suggest')
     api('tags').then(list => suggest.append(...list.slice(0, 30).map(t => h('button.tag', {type: 'button', onclick: () => {
@@ -124,8 +159,16 @@ export async function newPost(main) {
         h('label', {}, 'Теги через запятую (любое написание: «модели», «models», «mdx» — один тег)', h('input', {name: 'tags', value: q.get('tags') ?? ''})),
         suggest,
         h('label', {}, 'Ответ на (id постов через запятую)', h('input', {name: 'answers', value: q.get('answers') ?? ''})),
+        h('label', {}, 'Картинки (или вставьте из буфера в текст)', picker),
+        attached,
         h('button', {type: 'submit'}, 'Опубликовать'),
         status)
+    form.elements.text.addEventListener('paste', e => {
+        const images = [...e.clipboardData.files].filter(f => f.type.startsWith('image/'))
+        if (!images.length) return
+        e.preventDefault()
+        images.forEach(upload)
+    })
     form.addEventListener('submit', async e => {
         e.preventDefault()
         const f = form.elements
@@ -134,7 +177,7 @@ export async function newPost(main) {
             const {id} = await api('posts', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({title: f.title.value, text: f.text.value, tags: split(f.tags.value), answers: split(f.answers.value)}),
+                body: JSON.stringify({title: f.title.value, text: f.text.value, tags: split(f.tags.value), answers: split(f.answers.value), files}),
             })
             history.replaceState(null, '', `/post/${id}`)
             dispatchEvent(new PopStateEvent('popstate'))

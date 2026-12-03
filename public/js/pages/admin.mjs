@@ -1,6 +1,7 @@
 // /admin: what the signed-in user's rights allow — users' roles (the
 // right `roles`), tags' names, spellings and merging (`tags`).
 import {h, api, me} from '../dom.mjs'
+import {meter} from './files.mjs'
 
 export async function admin(main) {
     document.title = 'Управление · WarRaft'
@@ -11,6 +12,7 @@ export async function admin(main) {
         main.append(h('p.text-muted', {}, 'Здесь ничего нет для вас.'))
         return
     }
+    if (rights.includes('limits')) await limits(main)
     if (rights.includes('roles')) await users(main)
     if (rights.includes('tags')) await tags(main)
 }
@@ -75,4 +77,32 @@ async function tagRow(t) {
         }
     })
     return form
+}
+
+/** The upload limits (in MB), the server's use. */
+async function limits(main) {
+    const MB = 1024 * 1024
+    const l = await api('limits')
+    const box = h('section', {}, h('h2', {}, 'Лимиты загрузки'), h('p.text-muted', {}, 'Сервер занят:'), meter(l.total_used ?? 0, l.total))
+    const field = (key, label) => h('label', {}, label, h('input', {name: key, type: 'number', min: 0, step: 1, value: Math.round(l[key] / MB)}))
+    const status = h('span.text-muted')
+    const form = h('form.tag-edit.block', {},
+        field('user', 'На пользователя, МБ'),
+        field('total', 'Всего на сервере, МБ'),
+        field('file', 'Файл, МБ (до 100)'),
+        field('image', 'Картинка, МБ (до 100)'),
+        h('div.actions', {}, h('button', {type: 'submit'}, 'Сохранить'), status))
+    form.addEventListener('submit', async e => {
+        e.preventDefault()
+        const f = form.elements
+        const body = Object.fromEntries(['user', 'total', 'file', 'image'].map(k => [k, Math.round(Number(f[k].value) * MB)]))
+        try {
+            await api('limits', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
+            status.textContent = 'Сохранено'
+        } catch (err) {
+            status.textContent = err.message
+        }
+    })
+    box.append(form)
+    main.append(box)
 }

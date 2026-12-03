@@ -14,12 +14,16 @@ pub enum Right {
     Tags,
     /// Giving and taking `admin`.
     Roles,
+    /// Files: anyone's deleted, marked not counted in the limit.
+    Files,
+    /// The upload limits.
+    Limits,
 }
 
 /// The roles there are (what the site offers to give) and their rights.
 pub const ROLES: &[(&str, &[Right])] = &[
-    ("superadmin", &[Right::DeletePosts, Right::Tags, Right::Roles]),
-    ("admin", &[Right::DeletePosts, Right::Tags]),
+    ("superadmin", &[Right::DeletePosts, Right::Tags, Right::Roles, Right::Files, Right::Limits]),
+    ("admin", &[Right::DeletePosts, Right::Tags, Right::Files]),
 ];
 
 /// The roles given on the site (not `superadmin`).
@@ -37,7 +41,7 @@ impl User {
 
     /// The rights' names, for the pages.
     pub fn rights(&self) -> Vec<&'static str> {
-        [(Right::DeletePosts, "delete_posts"), (Right::Tags, "tags"), (Right::Roles, "roles")].into_iter().filter(|(r, _)| self.can(*r)).map(|(_, n)| n).collect()
+        [(Right::DeletePosts, "delete_posts"), (Right::Tags, "tags"), (Right::Roles, "roles"), (Right::Files, "files"), (Right::Limits, "limits")].into_iter().filter(|(r, _)| self.can(*r)).map(|(_, n)| n).collect()
     }
 }
 
