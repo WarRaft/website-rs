@@ -34,8 +34,8 @@ SSH="ssh -o BatchMode=yes -o StrictHostKeyChecking=yes"
 $SSH "$HOST" "mkdir -p '$DIR/bin' '$DIR/public'"
 # The binary sent beside the old one, then put in its place at once (a
 # rename: the running one isn't touched till the restart).
-rsync -a -e "$SSH" target/x86_64-unknown-linux-musl/release/warraft "$HOST:$DIR/bin/warraft-linux.new"
-rsync -a --delete --exclude=".*" -e "$SSH" public/ "$HOST:$DIR/public/"
+rsync -a --no-owner --no-group -e "$SSH" target/x86_64-unknown-linux-musl/release/warraft "$HOST:$DIR/bin/warraft-linux.new"
+rsync -a --no-owner --no-group --delete --exclude=".*" -e "$SSH" public/ "$HOST:$DIR/public/"
 $SSH "$HOST" "set -e
     mv -f '$DIR/bin/warraft-linux.new' '$DIR/bin/warraft-linux'
     if [ \$(id -u) = 0 ]; then systemctl restart '$SERVICE'; else sudo -n systemctl restart '$SERVICE'; fi
