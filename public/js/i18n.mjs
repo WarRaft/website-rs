@@ -100,6 +100,8 @@ const STRINGS = {
     'КБ': ['KB', 'KB'],
     '{used} из {limit}': ['{used} of {limit}', '{used} / {limit}'],
     'не учитывается в лимите': ['not counted in the limit', '不计入限额'],
+    'заменена новой версией: не учитывается в лимите, удалится {date}': ['replaced by a newer version: not counted in the limit, removed {date}', '已被新版本取代：不计入限额，将于 {date} 删除'],
+    'заменила {v}': ['replaced {v}', '取代了 {v}'],
     'Не учитывать в лимите владельца': ['Not counted in the owner’s limit', '不计入所有者的限额'],
     'вне лимита': ['outside the limit', '不计限额'],
     'Удалить {name}?': ['Delete {name}?', '删除 {name}？'],

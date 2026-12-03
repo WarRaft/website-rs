@@ -135,6 +135,18 @@ the most used first (`GET /api/tags/search?q=`), users by name
 words are typed. A shown `#tag` is a link to its
 posts (`/t/<as written>`: any spelling finds the tag).
 
+## Map versions
+
+A map's versions are semver: a major (2.0.0 after 1.x) is a remade map,
+kept beside the old; a minor or a patch is an update. A version's upload
+(`X-Map`: the map's post) replaces the map's earlier files of its major
+(`replaced_by`): they're counted in the owner's limit no more at once
+(the room checked with them gone: `GET /api/files?map=&version=` says
+how much is `freed`), their links redirect to the newest, and their
+bytes go 7 days later (`KEEP_DAYS`, an hourly sweep; the record stays,
+`gone`, so old links still lead on). "Мои файлы" shows a replaced file
+and when it goes; a post shows the newest in its place.
+
 ## Languages
 
 The site speaks Russian, English and Chinese (`public/js/i18n.mjs`): a

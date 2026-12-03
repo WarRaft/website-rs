@@ -34,7 +34,10 @@ function filesOf(p) {
     const other = p.files.filter(f => !f.image)
     return h('div.files', {},
         images.length ? h('div.images', {}, ...images.map(f => h('a', {href: f.url, target: '_blank'}, h('img', {src: f.url, alt: f.name, loading: 'lazy'})))) : null,
-        ...other.map(f => h('div.download', {}, h('a', {href: f.url}, icon('download'), ' ', f.name), h('span.text-muted', {}, ` ${size(f.size)}`, f.version ? ` · ${tr('версия {v}', {v: f.version})}` : ''))))
+        ...other.map(f => f.latest
+            // A replaced version: its link leads to the newest.
+            ? h('div.download', {}, h('a', {href: f.latest.url}, icon('download'), ' ', f.latest.name), h('span.text-muted', {}, ` ${size(f.latest.size)} · ${tr('версия {v}', {v: f.latest.version})} · ${tr('заменила {v}', {v: f.version})}`))
+            : h('div.download', {}, h('a', {href: f.url}, icon('download'), ' ', f.name), h('span.text-muted', {}, ` ${size(f.size)}`, f.version ? ` · ${tr('версия {v}', {v: f.version})}` : ''))))
 }
 
 /**

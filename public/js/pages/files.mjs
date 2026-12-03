@@ -24,7 +24,8 @@ export function fileRow(f, user, onGone) {
     const row = h('div.row.block', {},
         f.image ? h('img.thumb', {src: f.url, alt: '', loading: 'lazy'}) : null,
         h('span.grow', {}, h('a', {href: f.url, target: '_blank'}, f.name), ' ',
-            h('span.text-muted', {}, size(f.size), f.version ? ` · ${t('версия {v}', {v: f.version})}` : '', f.created ? ` · ${when(f.created)}` : '', f.exempt ? ` · ${t('не учитывается в лимите')}` : '')))
+            h('span.text-muted', {}, size(f.size), f.version ? ` · ${t('версия {v}', {v: f.version})}` : '', f.created ? ` · ${when(f.created)}` : '', f.exempt ? ` · ${t('не учитывается в лимите')}` : '',
+                f.replaced_by ? ` · ${t('заменена новой версией: не учитывается в лимите, удалится {date}', {date: when(f.removes)})}` : '')))
     if (user?.rights?.includes('files')) {
         const box = h('input', {type: 'checkbox', checked: f.exempt})
         box.addEventListener('change', async () => {

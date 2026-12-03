@@ -16,6 +16,14 @@
 //!
 //! Served at `/files/<id>/<name>`: an image as itself, anything else as
 //! a download (never a page of this site: a file's HTML can't run here).
+//!
+//! A map's versions (semver): a new one of the same major (a minor or a
+//! patch: an update; a major is another map, kept) replaces the ones
+//! before it in its map's thread (the upload's `X-Map`, the map's post):
+//! they're marked (`replaced_by` the new one, `replaced` when), counted
+//! in the owner's limit no more (from that upload on), their links lead
+//! to the newest (a redirect along `replaced_by`), and after
+//! [`KEEP_DAYS`] their bytes go (`gone`: the record kept, for the links).
 
 use crate::http::{Reply, Req};
 use crate::roles::Right;
@@ -33,6 +41,8 @@ const MB: i64 = 1024 * 1024;
 const REQUEST_MAX: i64 = 100 * MB;
 const NAME_MAX: usize = 128;
 const VERSION_MAX: usize = 32;
+/// How long a replaced version's bytes stay (a download begun finishes).
+pub const KEEP_DAYS: i64 = 7;
 
 /// The kinds of files taken (by the name's extension): Warcraft III's,
 /// images, sounds, archives, text.
@@ -106,12 +116,13 @@ pub async fn limits() -> Limits {
     Limits { user: get("user", DEFAULT.user), total: get("total", DEFAULT.total), file: get("file", DEFAULT.file), image: get("image", DEFAULT.image) }
 }
 
-/// Bytes counted: a user's (not exempt), or every file's (`None`).
+/// Bytes counted: a user's (not exempt, not replaced), or every file's
+/// on disk (`None`).
 async fn used(owner: Option<&str>) -> i64 {
     let Some(c) = files() else { return 0 };
     let filter = match owner {
-        Some(o) => doc! { "owner": o, "exempt": { "$ne": true } },
-        None => doc! {},
+        Some(o) => doc! { "owner": o, "exempt": { "$ne": true }, "replaced_by": { "$exists": false } },
+        None => doc! { "gone": { "$ne": true } },
     };
     let pipeline = [doc! { "$match": filter }, doc! { "$group": { "_id": null, "n": { "$sum": "$size" } } }];
     let Ok(cur) = c.aggregate(pipeline).await else { return 0 };
@@ -150,7 +161,24 @@ pub fn json(f: &Document) -> Value {
         "owner": f.get_str("owner").unwrap_or(""),
         "created": f.get_datetime("created").ok().map(|d| d.timestamp_millis()),
         "url": format!("/files/{id}/{enc}"),
+        // Replaced by a newer version: which, and when its bytes go.
+        "replaced_by": f.get_str("replaced_by").ok(),
+        "removes": f.get_datetime("replaced").ok().map(|d| d.timestamp_millis() + KEEP_DAYS * 86_400_000),
+        "gone": f.get_bool("gone").unwrap_or(false),
     })
+}
+
+/// The newest of a file's versions: along `replaced_by` (itself if it's
+/// not replaced; none if the chain ends at a file that isn't there).
+async fn newest(f: Document) -> Option<Document> {
+    let c = files()?;
+    let mut f = f;
+    // A chain is a map's updates: a long one is still short.
+    for _ in 0..1000 {
+        let Ok(next) = f.get_str("replaced_by") else { return Some(f) };
+        f = c.find_one(doc! { "_id": next }).await.ok()??;
+    }
+    None
 }
 
 /// The files of these ids (the ones there), by id.
@@ -171,7 +199,9 @@ fn header_text(req: &Req, name: &str) -> Option<String> {
 
 /// POST /api/files (signed in, or the extension's token): the body the
 /// file, `X-Name` its name, `X-Version` a version (optional; both
-/// percent-encoded), `Content-Length` its size. The file's JSON.
+/// percent-encoded), `X-Map` the map's post it's a version of (optional:
+/// the versions it updates replaced, their room its own), `Content-Length`
+/// its size. The file's JSON.
 pub async fn upload(req: &Req, body: hyper::body::Incoming) -> Reply {
     let Some(user) = crate::auth::user_id(req).await else { return Reply::error(401, "sign in") };
     let Some(c) = files() else { return Reply::error(503, "no database") };
@@ -195,7 +225,13 @@ pub async fn upload(req: &Req, body: hyper::body::Incoming) -> Reply {
     if len > max {
         return Reply::error(413, &format!("too big: {} MB at most", max / MB));
     }
-    let mine = used(Some(&user)).await;
+    // The versions it updates: their room this one's.
+    let replaces = match (version.as_deref().and_then(|v| semver::Version::parse(v).ok()), header_text(req, "x-map")) {
+        (Some(v), Some(map)) => crate::posts::updated_by(&user, &map, &v).await,
+        _ => Vec::new(),
+    };
+    let freed: i64 = replaces.iter().filter(|f| !f.get_bool("exempt").unwrap_or(false)).map(|f| f.get_i64("size").unwrap_or(0)).sum();
+    let mine = used(Some(&user)).await - freed;
     if mine + len > l.user {
         return Reply::error(413, &format!("your files would be over your {} MB ({} MB used)", l.user / MB, mine / MB));
     }
@@ -274,7 +310,14 @@ pub async fn upload(req: &Req, body: hyper::body::Incoming) -> Reply {
     for _ in 0..4 {
         f.insert("_id", new_id());
         match c.insert_one(&f).await {
-            Ok(_) => return Reply::json(201, json(&f).to_string()),
+            Ok(_) => {
+                let ids: Vec<&str> = replaces.iter().filter_map(|r| r.get_str("_id").ok()).collect();
+                if !ids.is_empty() {
+                    let now = mongodb::bson::DateTime::now();
+                    let _ = c.update_many(doc! { "_id": { "$in": ids } }, doc! { "$set": { "replaced_by": f.get_str("_id").unwrap_or(""), "replaced": now } }).await;
+                }
+                return Reply::json(201, json(&f).to_string());
+            }
             Err(e) if matches!(*e.kind, mongodb::error::ErrorKind::Write(mongodb::error::WriteFailure::WriteError(ref w)) if w.code == 11000) => continue,
             Err(_) => break,
         }
@@ -297,11 +340,13 @@ async fn release(sha: &str) {
 }
 
 /// GET /api/files: the signed-in user's files (newest first), what they
-/// use and the limits (the server's use too, for whoever sets limits).
+/// use and the limits (the server's use too, for whoever sets limits);
+/// with `map` (a map's post) and `version`: what that version's upload
+/// frees (`freed`: the versions it'd replace, counted no more).
 pub async fn mine(req: &Req) -> Reply {
     let Some(user) = crate::roles::user(req).await else { return Reply::error(401, "sign in") };
     let Some(c) = files() else { return Reply::error(503, "no database") };
-    let list: Vec<Document> = match c.find(doc! { "owner": &user.id }).sort(doc! { "created": -1 }).await {
+    let list: Vec<Document> = match c.find(doc! { "owner": &user.id, "gone": { "$ne": true } }).sort(doc! { "created": -1 }).await {
         Ok(cur) => cur.try_collect().await.unwrap_or_default(),
         Err(_) => return Reply::error(500, "the database"),
     };
@@ -312,6 +357,10 @@ pub async fn mine(req: &Req) -> Reply {
     });
     if user.can(Right::Limits) {
         v["total_used"] = json!(used(None).await);
+    }
+    if let (Some(map), Some(version)) = (req.query("map"), req.query("version").and_then(|v| semver::Version::parse(&v).ok())) {
+        let freed: i64 = crate::posts::updated_by(&user.id, &map, &version).await.iter().filter(|f| !f.get_bool("exempt").unwrap_or(false)).map(|f| f.get_i64("size").unwrap_or(0)).sum();
+        v["freed"] = json!(freed);
     }
     Reply::json(200, v.to_string())
 }
@@ -325,8 +374,20 @@ pub async fn delete(req: &Req, id: &str) -> Reply {
         filter.insert("owner", &user.id);
     }
     let Ok(Some(f)) = c.find_one_and_delete(filter).await else { return Reply::error(404, "no such file of yours") };
-    if let Ok(sha) = f.get_str("sha256") {
+    if let Ok(sha) = f.get_str("sha256")
+        && !f.get_bool("gone").unwrap_or(false)
+    {
         release(sha).await;
+    }
+    // What it replaced leads on to what replaced it (or, if nothing did,
+    // to itself no more: those are the newest again).
+    match f.get_str("replaced_by") {
+        Ok(next) => {
+            let _ = c.update_many(doc! { "replaced_by": id }, doc! { "$set": { "replaced_by": next } }).await;
+        }
+        Err(_) => {
+            let _ = c.update_many(doc! { "replaced_by": id, "gone": { "$ne": true } }, doc! { "$unset": { "replaced_by": "", "replaced": "" } }).await;
+        }
     }
     // Posts keep their texts (a <files> naming it shows nothing of it).
     if let Some(p) = crate::db() {
@@ -389,15 +450,24 @@ pub async fn serve(path: &str) -> Reply {
     let id = path.split('/').next().unwrap_or("");
     let Some(c) = files().filter(|_| is_id(id)) else { return Reply::new(404, "text/plain", "") };
     let Ok(Some(f)) = c.find_one(doc! { "_id": id }).await else { return Reply::new(404, "text/plain", "") };
+    // A replaced version: to the newest (asked again each time).
+    if f.contains_key("replaced_by") {
+        let Some(n) = newest(f).await else { return Reply::new(404, "text/plain", "") };
+        let name: String = form_urlencoded::byte_serialize(n.get_str("name").unwrap_or("file").as_bytes()).collect::<String>().replace('+', "%20");
+        return Reply::redirect(&format!("/files/{}/{name}", n.get_str("_id").unwrap_or("")));
+    }
     let (Ok(sha), Ok(kind)) = (f.get_str("sha256"), f.get_str("type")) else { return Reply::new(404, "text/plain", "") };
     let Ok(file) = tokio::fs::File::open(path_of(sha)).await else { return Reply::new(404, "text/plain", "") };
     let len = file.metadata().await.map(|m| m.len()).unwrap_or(0);
     let name = f.get_str("name").unwrap_or("file");
     let enc: String = form_urlencoded::byte_serialize(name.as_bytes()).collect::<String>().replace('+', "%20");
     let image = f.get_bool("image").unwrap_or(false);
+    // An image's bytes are its address's for ever; a version's address
+    // may lead on to a newer one: asked again.
+    let cache = if image { "public, max-age=31536000, immutable" } else { "no-cache" };
     Reply::file(kind, file, len)
         .header("Content-Disposition", format!("{}; filename*=UTF-8''{enc}", if image { "inline" } else { "attachment" }))
-        .header("Cache-Control", "public, max-age=31536000, immutable".into())
+        .header("Cache-Control", cache.into())
         .header("Content-Security-Policy", "default-src 'none'; sandbox".into())
 }
 
@@ -428,17 +498,50 @@ pub async fn picture(id: &str, user: &crate::roles::User) -> Result<String, Repl
     Ok(ids[0].clone())
 }
 
-/// Files' JSON in the order of `ids` (the ones still there).
+/// Files' JSON in the order of `ids` (the ones still there); a replaced
+/// version with its newest (`latest`).
 pub async fn json_of(ids: &[Bson]) -> Vec<Value> {
     let ids: Vec<String> = ids.iter().filter_map(Bson::as_str).map(String::from).collect();
     let found = by_ids(&ids).await;
-    ids.iter().filter_map(|id| found.iter().find(|f| f.get_str("_id").ok() == Some(id.as_str()))).map(json).collect()
+    let mut out = Vec::new();
+    for f in ids.iter().filter_map(|id| found.iter().find(|f| f.get_str("_id").ok() == Some(id.as_str()))) {
+        let mut j = json(f);
+        if f.contains_key("replaced_by")
+            && let Some(n) = newest(f.clone()).await
+        {
+            j["latest"] = json(&n);
+        }
+        out.push(j);
+    }
+    out
+}
+
+/// Every hour: replaced versions' bytes gone [`KEEP_DAYS`] after (their
+/// records kept: the links lead on).
+pub async fn sweep() {
+    let mut tick = tokio::time::interval(std::time::Duration::from_secs(3600));
+    loop {
+        tick.tick().await;
+        let Some(c) = files() else { continue };
+        let before = mongodb::bson::DateTime::from_millis(mongodb::bson::DateTime::now().timestamp_millis() - KEEP_DAYS * 86_400_000);
+        let Ok(cur) = c.find(doc! { "replaced": { "$lte": before }, "gone": { "$ne": true } }).await else { continue };
+        for f in cur.try_collect::<Vec<Document>>().await.unwrap_or_default() {
+            let Ok(id) = f.get_str("_id") else { continue };
+            // Marked first: released once, whatever runs beside it.
+            if c.update_one(doc! { "_id": id, "gone": { "$ne": true } }, doc! { "$set": { "gone": true } }).await.is_ok_and(|r| r.modified_count == 1)
+                && let Ok(sha) = f.get_str("sha256")
+            {
+                release(sha).await;
+                println!("[files] {id}: replaced {KEEP_DAYS} days ago, its bytes gone");
+            }
+        }
+    }
 }
 
 /// The indexes the queries use (made once at start).
 pub async fn indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
     let c = db.collection::<Document>("file");
-    for keys in [doc! { "owner": 1, "created": -1 }] {
+    for keys in [doc! { "owner": 1, "created": -1 }, doc! { "replaced_by": 1 }, doc! { "replaced": 1 }] {
         c.create_index(mongodb::IndexModel::builder().keys(keys).build()).await?;
     }
     Ok(())

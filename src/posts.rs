@@ -260,6 +260,22 @@ pub async fn create(req: &Req) -> Reply {
     }
 }
 
+/// The files a new version `version` of the user's map (its post `map`)
+/// updates: the map's and its versions' files by them of the same major
+/// and lower, not replaced yet (a major is another map: none).
+pub async fn updated_by(user: &str, map: &str, version: &semver::Version) -> Vec<Document> {
+    let (Some(c), Some(map)) = (posts(), oid(map)) else { return Vec::new() };
+    let Ok(Some(m)) = c.find_one(doc! { "_id": map, "author": user }).await else { return Vec::new() };
+    let versions = all(&c, doc! { "answers": map, "author": user }).await;
+    let ids: Vec<String> = std::iter::once(&m).chain(&versions).flat_map(|p| p.get_array("files").into_iter().flatten().filter_map(Bson::as_str).map(String::from)).collect();
+    crate::files::by_ids(&ids)
+        .await
+        .into_iter()
+        .filter(|f| f.get_str("owner") == Ok(user) && !f.contains_key("replaced_by"))
+        .filter(|f| f.get_str("version").ok().and_then(|v| semver::Version::parse(v).ok()).is_some_and(|v| v.major == version.major && v < *version))
+        .collect()
+}
+
 /// Every post the filter finds (none on an error).
 async fn all(c: &mongodb::Collection<Document>, filter: Document) -> Vec<Document> {
     match c.find(filter).await {
