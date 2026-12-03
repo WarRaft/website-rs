@@ -84,7 +84,11 @@ parse gives both the post shown (`md-dom.mjs` `render`: elements and
 text nodes, never HTML; links only http(s)) and the editor
 (`md-dom.mjs` `editor`): Discord's, the text as typed with its marks
 dimmed and what they mark styled while it's typed; Ctrl+B, I, U; its own
-undo; images pasted or dropped uploaded.
+undo; images pasted or dropped uploaded. As Discord's, `#` and `@` offer
+a list as they're typed (↑ ↓, Enter or Tab, Esc): tags by any spelling,
+the most used first (`GET /api/tags/search?q=`), users by name
+(`GET /api/users/search?q=`, signed in). A shown `#tag` is a link to its
+posts (`/t/<as written>`: any spelling finds the tag).
 
 ## Files
 

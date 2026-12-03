@@ -498,3 +498,44 @@ button.tag {
     display: grid;
     gap: 4px;
 }
+
+/* What `#` and `@` offer in the editor (Discord's list). */
+
+.md-complete {
+    position: fixed;
+    z-index: 10;
+    width: 300px;
+    max-height: 260px;
+    overflow-y: auto;
+    background-color: var(--blockBackground);
+    border: 1px solid var(--muted);
+    border-radius: var(--radius);
+    padding: 4px;
+    box-shadow: 0 4px 16px oklch(0 0 0 / 0.3);
+}
+
+.md-complete-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.md-complete-item.chosen,
+.md-complete-item:hover {
+    background-color: var(--background);
+}
+
+.md-complete-item img {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+}
+
+.md-complete-item .hint {
+    margin-left: auto;
+    color: var(--muted);
+    font-size: 0.85em;
+}

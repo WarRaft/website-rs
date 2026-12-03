@@ -137,7 +137,12 @@ function pointAt(root, n) {
  * The editor: a field whose text is markdown, shown as it will be while
  * typed (the marks dimmed). Its own undo (the field is drawn anew at each
  * change, which the browser's undo doesn't know).
- * @param {{value?: string, placeholder?: string, onInput?: (text: string) => void, onPasteFiles?: (files: File[]) => void}} o
+ * `complete`: what `#` and `@` offer as they're typed (Discord's list
+ * under the caret: ↑ ↓, Enter or Tab to take one, Esc to close), by the
+ * mark: the text typed after it → items, each `{label, insert, hint?,
+ * image?}` (`insert` written after the mark, a space after it).
+ * @param {{value?: string, placeholder?: string, onInput?: (text: string) => void, onPasteFiles?: (files: File[]) => void,
+ *   complete?: Record<string, (q: string) => Promise<{label: string, insert: string, hint?: string, image?: string}[]>>}} o
  */
 export function editor(o = {}) {
     const el = document.createElement('div')
@@ -239,8 +244,112 @@ export function editor(o = {}) {
         composing = false
         changed()
     })
+    // The list of what `#` and `@` offer: shown while the caret is after
+    // one and a word being typed.
+    const menu = document.createElement('div')
+    menu.className = 'md-complete'
+    menu.hidden = true
+    let items = []
+    let chosen = 0
+    let asking = null
+    let asked = 0
+    const close = () => {
+        menu.hidden = true
+        items = []
+        asking = null
+    }
+    const typed = () => {
+        const [a, b] = selection()
+        if (a !== b || !o.complete) return null
+        const m = /(^|[^\p{L}\p{N}_])([#@])([\p{L}\p{N}_.-]{0,32})$/u.exec(value.slice(0, b))
+        if (!m || !o.complete[m[2]]) return null
+        return {mark: m[2], q: m[3], from: b - m[3].length - 1, to: b}
+    }
+    const show = () => {
+        if (!el.isConnected) {
+            menu.remove()
+            return
+        }
+        menu.replaceChildren(...items.map((it, i) => {
+            const row = document.createElement('div')
+            row.className = `md-complete-item${i === chosen ? ' chosen' : ''}`
+            if (it.image) {
+                const img = document.createElement('img')
+                img.src = it.image
+                img.alt = ''
+                row.append(img)
+            }
+            const label = document.createElement('span')
+            label.textContent = it.label
+            row.append(label)
+            if (it.hint) {
+                const hint = document.createElement('span')
+                hint.className = 'hint'
+                hint.textContent = it.hint
+                row.append(hint)
+            }
+            // Taken by the mouse without the field losing its caret.
+            row.addEventListener('mousedown', e => {
+                e.preventDefault()
+                take(i)
+            })
+            return row
+        }))
+        menu.hidden = !items.length
+        if (!items.length) return
+        // Under the caret, inside the window.
+        const s = getSelection()
+        const r = s.rangeCount ? s.getRangeAt(0).getBoundingClientRect() : el.getBoundingClientRect()
+        const box = el.getBoundingClientRect()
+        menu.style.left = `${Math.max(0, Math.min(r.left, innerWidth - 320))}px`
+        menu.style.top = `${(r.bottom || box.top) + 4}px`
+    }
+    const ask = () => {
+        const t = typed()
+        if (!t) return close()
+        const key = `${t.mark}${t.q}`
+        if (asking === key) return
+        asking = key
+        const n = ++asked
+        setTimeout(async () => {
+            if (n !== asked) return
+            const list = await o.complete[t.mark](t.q).catch(() => [])
+            if (n !== asked || !typed()) return
+            items = list
+            chosen = 0
+            show()
+        }, 120)
+    }
+    const take = i => {
+        const t = typed()
+        const it = items[i]
+        close()
+        if (!t || !it) return
+        const text = `${t.mark}${it.insert} `
+        set(value.slice(0, t.from) + text + value.slice(t.to), [t.from + text.length, t.from + text.length])
+    }
+    el.addEventListener('keyup', e => { if (!['ArrowUp', 'ArrowDown', 'Enter', 'Tab', 'Escape'].includes(e.key)) ask() })
+    el.addEventListener('click', ask)
+    el.addEventListener('blur', () => setTimeout(close, 150))
+    document.body.append(menu)
+
     el.addEventListener('input', () => { if (!composing) changed() })
     el.addEventListener('keydown', e => {
+        if (!menu.hidden && items.length) {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault()
+                chosen = (chosen + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length
+                return show()
+            }
+            if (e.key === 'Enter' || e.key === 'Tab') {
+                e.preventDefault()
+                return take(chosen)
+            }
+            if (e.key === 'Escape') {
+                e.preventDefault()
+                return close()
+            }
+        }
         const mod = e.metaKey || e.ctrlKey
         if (e.key === 'Enter' && !mod) {
             e.preventDefault()

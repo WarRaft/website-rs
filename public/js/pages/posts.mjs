@@ -145,7 +145,25 @@ export async function newPost(main) {
         }
     }
     // The text: what's typed shown as it will be; images pasted or dropped uploaded.
-    const text = editor({placeholder: 'Текст поста', onPasteFiles: list => list.filter(f => f.type.startsWith('image/')).forEach(upload)})
+    const text = editor({
+        placeholder: 'Текст поста',
+        onPasteFiles: list => list.filter(f => f.type.startsWith('image/')).forEach(upload),
+        complete: {
+            // A tag by any spelling; written as its name here (if it's one
+            // word), else its id.
+            '#': async q => (await api(`tags/search?q=${encodeURIComponent(q)}`)).map(t => ({
+                label: `#${t.name}`,
+                insert: /^[\p{L}\p{N}_-]+$/u.test(t.name) ? t.name : t.id,
+                hint: t.count ? `${t.count}` : '',
+            })),
+            '@': async q => (await api(`users/search?q=${encodeURIComponent(q)}`)).filter(u => u.username).map(u => ({
+                label: u.name,
+                insert: u.username,
+                hint: `@${u.username}`,
+                image: u.avatar,
+            })),
+        },
+    })
     const picker = h('input', {type: 'file', accept: 'image/png,image/jpeg,image/gif,image/webp', multiple: true})
     picker.addEventListener('change', async () => {
         for (const f of picker.files) await upload(f)

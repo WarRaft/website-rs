@@ -68,6 +68,8 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::GET, "posts") => posts::list(req).await,
         (&Method::GET, "tags") => tags::list(req).await,
         (&Method::GET, "users") => roles::list(req).await,
+        (&Method::GET, "users/search") => roles::search(req).await,
+        (&Method::GET, "tags/search") => tags::search(req).await,
         (&Method::GET, "files") => files::mine(req).await,
         (&Method::DELETE, p) if p.starts_with("files/") => files::delete(req, &p["files/".len()..]).await,
         (&Method::PUT, p) if p.starts_with("files/") && json => files::set_exempt(req, &p["files/".len()..]).await,

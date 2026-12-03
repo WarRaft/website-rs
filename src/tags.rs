@@ -243,3 +243,39 @@ pub async fn edit(req: &Req, id: &str) -> crate::http::Reply {
         Err(_) => Reply::error(500, "the database"),
     }
 }
+
+/// A text in a regex as itself.
+fn escape(s: &str) -> String {
+    s.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c.to_string() } else { format!("\\{c}") }).collect()
+}
+
+/// GET /api/tags/search?q=…: the tags a spelling starting so means (the
+/// editor's `#`), the most used first; ten at most.
+pub async fn search(req: &Req) -> crate::http::Reply {
+    use crate::http::Reply;
+    let (Some(db), Some(c)) = (crate::db(), tags()) else { return Reply::json(200, "[]".into()) };
+    let q = req.query("q").unwrap_or_default();
+    let key = normalize(&q).unwrap_or_default();
+    let filter = if key.is_empty() { doc! {} } else { doc! { "keys": { "$regex": format!("^{}", escape(&key)) } } };
+    let found: Vec<Document> = match c.find(filter).limit(200).await {
+        Ok(cur) => cur.try_collect().await.unwrap_or_default(),
+        Err(_) => return Reply::error(500, "the database"),
+    };
+    let ids: Vec<String> = found.iter().filter_map(|t| t.get_str("_id").ok().map(String::from)).collect();
+    // How many posts each has: the most used first.
+    let mut counts: HashMap<String, i64> = HashMap::new();
+    let pipeline = [doc! { "$match": { "tags": { "$in": &ids } } }, doc! { "$unwind": "$tags" }, doc! { "$match": { "tags": { "$in": &ids } } }, doc! { "$group": { "_id": "$tags", "n": { "$sum": 1 } } }];
+    if let Ok(cur) = db.collection::<Document>("post").aggregate(pipeline).await {
+        for d in cur.try_collect::<Vec<Document>>().await.unwrap_or_default() {
+            if let Ok(id) = d.get_str("_id") {
+                counts.insert(id.to_string(), d.get_i32("n").map(i64::from).unwrap_or(0));
+            }
+        }
+    }
+    let mut ids = ids;
+    ids.sort_by(|a, b| counts.get(b).unwrap_or(&0).cmp(counts.get(a).unwrap_or(&0)).then(a.cmp(b)));
+    ids.truncate(10);
+    let names = names(&ids, &lang(req)).await;
+    let v: Vec<Value> = ids.iter().map(|id| json!({ "id": id, "name": names.get(id).map(String::as_str).unwrap_or(id), "count": counts.get(id).unwrap_or(&0) })).collect();
+    Reply::json(200, Value::Array(v).to_string())
+}

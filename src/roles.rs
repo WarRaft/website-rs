@@ -110,3 +110,35 @@ pub async fn set(req: &Req, id: &str) -> Reply {
         Err(_) => Reply::error(500, "the database"),
     }
 }
+
+/// GET /api/users/search?q=… (signed in): users whose name or Discord
+/// name starts so (the editor's `@`); ten at most.
+pub async fn search(req: &Req) -> Reply {
+    use futures_util::TryStreamExt;
+    if user(req).await.is_none() {
+        return Reply::error(401, "sign in");
+    }
+    let Some(db) = crate::db() else { return Reply::json(200, "[]".into()) };
+    let q: String = req.query("q").unwrap_or_default().trim().chars().take(32).collect();
+    let re: String = q.chars().map(|c| if c.is_alphanumeric() { c.to_string() } else { format!("\\{c}") }).collect();
+    let filter = if q.is_empty() {
+        doc! {}
+    } else {
+        let r = doc! { "$regex": format!("^{re}"), "$options": "i" };
+        doc! { "$or": [{ "username": r.clone() }, { "global_name": r }] }
+    };
+    let list: Vec<Document> = match db.collection::<Document>("user").find(filter).sort(doc! { "seen": -1 }).limit(10).await {
+        Ok(cur) => cur.try_collect().await.unwrap_or_default(),
+        Err(_) => return Reply::error(500, "the database"),
+    };
+    let v: Vec<serde_json::Value> = list
+        .iter()
+        .filter_map(|u| {
+            let id = u.get_str("_id").ok()?;
+            let mut j = crate::auth::user_json(id, u);
+            j["username"] = serde_json::json!(u.get_str("username").unwrap_or(""));
+            Some(j)
+        })
+        .collect();
+    Reply::json(200, serde_json::Value::Array(v).to_string())
+}
