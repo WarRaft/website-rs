@@ -221,8 +221,8 @@ same name becomes an edit proposed to that one (above), so a name
 can't be taken and left behind.
 
 - `GET /api/natives/<name>`: `{name, declaration, post, title}`, 404 if none.
-- `GET /api/natives?q=<part>`: names containing it (any case), those
-  starting with it first, at most 50.
+- `GET /api/natives?q=<part>&from=<n>`: names containing it (any case), those
+  starting with it first, 50 from the `from`th (lists load more as they are scrolled: dom.mjs `moreButton`).
 - Its doc comment's tags are callouts (`@` is a user here): `> [!PARAM]
   x` (checked against its arguments), `[!BUG]`, `[!PATCH] 1.00`,
   `[!EVENT]`, `[!ASYNC]`, `[!PURE]`, `[!COMMONAI]`, with GitHub's

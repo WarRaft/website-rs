@@ -2,7 +2,7 @@
 // new post, every tag.
 import {icon} from '../icons.mjs'
 import {confirmUnder} from '../confirm.mjs'
-import {h, api, me} from '../dom.mjs'
+import {h, api, me, moreButton} from '../dom.mjs'
 import {size} from './files.mjs'
 import {t as tr, locale} from '../i18n.mjs'
 import {render, editor} from '../md-dom.mjs'
@@ -88,9 +88,9 @@ export function card(p) {
  */
 export async function postList(box, {tags = [], author, credit} = {}) {
     const list = h('div.cards')
-    const more = h('button', {type: 'button'}, icon('more'), h('span.label', {}, tr('Ещё')))
     box.append(list)
     let last = null
+    /** The next page; whether there may be more. */
     const load = async () => {
         const q = new URLSearchParams()
         if (tags.length) q.set('tags', tags.join(','))
@@ -102,16 +102,14 @@ export async function postList(box, {tags = [], author, credit} = {}) {
             items = await api(`posts?${q}`)
         } catch (e) {
             list.append(h('p.text-muted', {}, tr('Не удалось загрузить: {e}', {e: e.message})))
-            return
+            return false
         }
         if (!items.length && !last) list.append(h('p.text-muted', {}, tr('Постов пока нет.')))
         list.append(...items.map(card))
         last = items.at(-1)?.id
-        if (items.length === 50) box.append(more)
-        else more.remove()
+        return items.length === 50
     }
-    more.addEventListener('click', load)
-    await load()
+    if (await load()) box.append(moreButton([icon('more'), h('span.label', {}, tr('Ещё'))], load))
 }
 
 /**

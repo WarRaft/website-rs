@@ -226,20 +226,22 @@ pub async fn one(name: &str) -> Reply {
     }
 }
 
-/// GET /api/natives?q=<part>: the names described containing it (any
-/// case), those starting with it first; at most 50.
+/// GET /api/natives?q=<part>&from=<n>: the names described containing it
+/// (any case; none: all), those starting with it first, then by name;
+/// 50 from the `from`th.
 pub async fn list(req: &Req) -> Reply {
     let Some(c) = posts() else { return Reply::json(200, "[]".into()) };
     let q = req.query("q").unwrap_or_default();
     let filter = if q.is_empty() { doc! { "native": { "$type": "string" } } } else { doc! { "native": { "$regex": regex_escape(&q), "$options": "i" } } };
-    let list: Vec<Document> = match c.find(filter).projection(doc! { "native": 1, "native_decl": 1, "title": 1 }).sort(doc! { "native": 1 }).limit(500).await {
+    let from: usize = req.query("from").and_then(|f| f.parse().ok()).unwrap_or(0);
+    let list: Vec<Document> = match c.find(filter).projection(doc! { "native": 1, "native_decl": 1 }).sort(doc! { "native": 1 }).await {
         Ok(cur) => cur.try_collect().await.unwrap_or_default(),
         Err(_) => return Reply::error(500, "the database"),
     };
     let ql = q.to_lowercase();
     let mut v: Vec<&Document> = list.iter().collect();
     v.sort_by_key(|d| !d.get_str("native").unwrap_or("").to_lowercase().starts_with(&ql));
-    let out: Vec<_> = v.into_iter().take(50).map(|p| json!({ "name": p.get_str("native").ok(), "declaration": p.get_str("native_decl").ok(), "post": p.get_object_id("_id").map(|o| o.to_hex()).ok() })).collect();
+    let out: Vec<_> = v.into_iter().skip(from).take(50).map(|p| json!({ "name": p.get_str("native").ok(), "declaration": p.get_str("native_decl").ok(), "post": p.get_object_id("_id").map(|o| o.to_hex()).ok() })).collect();
     Reply::json(200, json!(out).to_string())
 }
 
