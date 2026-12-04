@@ -164,6 +164,22 @@ refused: the editor shows the problems before it's sent (`POST
 asked; a post made or edited answers with them (`code`), MCP's
 create_post, edit_post and replace_in_post give them (`code_problems`).
 
+`import_docs` makes a folder of Markdown posts in one call: plain
+Markdown or Writerside's topics (its `.tree` the order and the start
+page, `labels.list` the labels). The contents file the main post with a
+numbered list of the others (a series), the others answers to it; links
+between the files their posts' addresses (`/post/<id>#…`, a site's own
+link: followed in the page). Writerside's made ours (`src/import.rs`):
+`{style="note"}` quotes callouts, `$x$` and ```` ```tex ```` formulas,
+`<code-block>`, `[[[text|x.md]]]`, `<include from element-id>` (the
+snippet's text copied), `%var%`, labels `#ShortName`, `<format>`, `<a>`,
+`<tooltip>`, `<compare>`; a paragraph's wrapped lines joined (the site
+breaks a line where it's broken); `languages` renames code blocks'
+(`sql` → `jass`). Each post keeps its file (`import: {book, path}`):
+imported again with `book`, the same posts change (only those whose
+text did), new files' are made, those of files not sent are kept and
+listed.
+
 ### History
 
 Every version of a post's text is kept whole (`src/history.rs`,

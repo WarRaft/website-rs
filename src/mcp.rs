@@ -18,6 +18,7 @@
 
 use crate::http::{Reply, Req};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 
 /// The protocol's versions this speaks (the newest first).
 const VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -92,6 +93,21 @@ fn write_tools() -> Value {
                 "edits": { "type": "array", "items": { "type": "object", "properties": { "old": { "type": "string" }, "new": { "type": "string" }, "all": { "type": "boolean" } }, "required": ["old", "new"] } }
             }, "required": ["id", "edits"] },
             "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": true },
+        },
+        {
+            "name": "import_docs",
+            "title": "Import a documentation folder to WarRaft",
+            "description": "A folder of Markdown (plain, or Writerside's: its .tree gives the order and the start page) made posts as the user, in one call: read its files and send them all. The contents file (`contents`; else the .tree's start page; else README.md or index.md) the main post, with a numbered list of the others (a series: a bar with ← → on each); the others answers to it, in the .tree's order (else as sent). Each file's first `# Heading` its title. Links between the files made their posts' addresses; Writerside's made ours: {style=\"note|tip|warning\"} quotes callouts, $x$ and ```tex formulas, <code-block>, [[[text|x.md]]], <include from element-id> (the snippet's text copied), %var%, labels (send labels.list) #ShortName, <format>, <a>, <tooltip>, <compare>. Pictures: upload_image each first, then `pictures` [{path (in the folder), id}]. Imported again with `book` (the main post's id): the same posts changed (their history kept), new files' posts made; posts of files not sent are kept, listed in `not_sent`. Gives the posts and what didn't resolve (links to files not sent, pictures not uploaded) and JASS blocks' problems.",
+            "inputSchema": { "type": "object", "properties": {
+                "files": { "type": "array", "items": { "type": "object", "properties": { "path": { "type": "string", "description": "In the folder: topics/types.md" }, "text": { "type": "string" } }, "required": ["path", "text"] }, "description": "The .md files (and the .tree, if Writerside's)" },
+                "contents": { "type": "string", "description": "The main post's file (path)" },
+                "title": { "type": "string", "description": "The main post's title (else its file's # heading)" },
+                "tags": { "type": "array", "items": { "type": "string" }, "description": "Every post's tags" },
+                "pictures": { "type": "array", "items": { "type": "object", "properties": { "path": { "type": "string" }, "id": { "type": "string" } }, "required": ["path", "id"] } },
+                "languages": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Code blocks' languages renamed: {\"sql\": \"jass\"} (Writerside highlights no JASS)" },
+                "book": { "type": "string", "description": "Imported before: its main post's id" }
+            }, "required": ["files"] },
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": true },
         },
         {
             "name": "delete_post",
@@ -247,6 +263,166 @@ fn with_code(mut out: Value, r: &Value) -> Value {
         out["code_note"] = json!("Saved. Its ```jass blocks' syntax as the plugin reads it (lines of the post's source); names aren't checked. A deliberate mistake (an example of one) may stay.");
     }
     out
+}
+
+/// MCP's import_docs (import.rs makes each file's text a post's).
+async fn import_docs(args: &Value, site: &str, who: As<'_>) -> Result<Value, String> {
+    use crate::import;
+    use mongodb::bson::{Document, doc, oid::ObjectId};
+    let files: Vec<(String, String)> = args["files"].as_array().ok_or("files: [{path, text}]")?.iter()
+        .filter_map(|f| Some((f["path"].as_str()?.trim_start_matches("./").to_string(), f["text"].as_str()?.to_string()))).collect();
+    let (tree_order, start) = files.iter().find(|(p, _)| p.ends_with(".tree")).map(|(_, t)| import::tree(t)).unwrap_or_default();
+    // The .tree names topics by their file's name: found by it in the folder.
+    let by_name = |name: &str| files.iter().map(|(p, _)| p).find(|p| p.as_str() == name || p.ends_with(&format!("/{name}"))).cloned();
+    let mut order: Vec<String> = tree_order.iter().filter_map(|n| by_name(n)).collect();
+    for (p, _) in &files {
+        if p.ends_with(".md") && !order.contains(p) {
+            order.push(p.clone());
+        }
+    }
+    let contents = match args["contents"].as_str() {
+        Some(c) => Some(by_name(c.trim_start_matches("./")).ok_or(format!("contents: {c} isn't among the files"))?),
+        None => start.as_deref().and_then(by_name).or_else(|| order.iter().find(|p| matches!(p.to_lowercase().as_str(), "readme.md" | "index.md")).cloned()),
+    };
+    order.retain(|p| Some(p) != contents.as_ref());
+    if order.is_empty() {
+        return Err("files: no .md files besides the contents".into());
+    }
+    let tags: Vec<String> = args["tags"].as_array().map(|a| a.iter().filter_map(Value::as_str).map(|w| w.split_whitespace().collect::<Vec<_>>().join("_")).filter(|w| !w.is_empty() && !w.contains('<')).collect()).unwrap_or_default();
+    let mut folder = import::Folder {
+        texts: files.iter().cloned().collect(),
+        titles: files.iter().filter_map(|(p, t)| Some((p.clone(), import::title(t)?))).collect(),
+        languages: args["languages"].as_object().map(|l| l.iter().filter_map(|(k, v)| Some((k.to_lowercase(), v.as_str()?.to_string()))).collect()).unwrap_or_default(),
+        labels: files.iter().find(|(p, _)| p.ends_with("labels.list")).map(|(_, t)| import::labels(t)).unwrap_or_default(),
+        ..Default::default()
+    };
+    // Pictures: their urls from the user's files.
+    let mut picture_ids = HashMap::new();
+    if let Some(list) = args["pictures"].as_array().filter(|l| !l.is_empty()) {
+        let mine = ask("files", &[], who).await?;
+        for p in list {
+            let (Some(path), Some(id)) = (p["path"].as_str(), p["id"].as_str()) else { continue };
+            let f = mine["files"].as_array().and_then(|l| l.iter().find(|f| f["id"].as_str() == Some(id))).ok_or(format!("pictures: {id} isn't one of your files"))?;
+            let path = path.trim_start_matches("./").to_string();
+            folder.pictures.insert(path.clone(), f["url"].as_str().unwrap_or("").to_string());
+            picture_ids.insert(path, id.to_string());
+        }
+    }
+    let db = crate::db().ok_or("no database")?;
+    let coll = db.collection::<Document>("post");
+    // Imported before: which post each file is.
+    let mut book = None;
+    if let Some(b) = args["book"].as_str().filter(|b| !b.is_empty()) {
+        let id = ObjectId::parse_str(b).map_err(|_| "book: the main post's id")?;
+        let mut cur = coll.find(doc! { "import.book": id }).await.map_err(|e| e.to_string())?;
+        while cur.advance().await.map_err(|e| e.to_string())? {
+            let d = cur.deserialize_current().map_err(|e| e.to_string())?;
+            let (Ok(pid), Some(path)) = (d.get_object_id("_id"), d.get_document("import").ok().and_then(|i| i.get_str("path").ok())) else { continue };
+            if pid == id {
+                continue;
+            }
+            folder.posts.insert(path.to_string(), pid.to_hex());
+        }
+        book = Some(b.to_string());
+    }
+    let title_of = |path: &str, made: &import::Made| made.title.clone().unwrap_or_else(|| path.rsplit('/').next().unwrap_or(path).trim_end_matches(".md").to_string());
+    let files_of = |made: &import::Made| -> Vec<String> { made.pictures.iter().filter_map(|p| picture_ids.get(p).cloned()).collect() };
+    let mark = |id: &str, book: &str, path: &str| {
+        let (id, book) = (ObjectId::parse_str(id), ObjectId::parse_str(book));
+        let coll = coll.clone();
+        let path = path.to_string();
+        async move {
+            if let (Ok(id), Ok(book)) = (id, book) {
+                let _ = coll.update_one(doc! { "_id": id }, doc! { "$set": { "import": { "book": book, "path": path } } }).await;
+            }
+        }
+    };
+    let main_title = |made: &import::Made| -> Result<String, String> {
+        args["title"].as_str().filter(|t| !t.trim().is_empty()).map(str::to_string).or_else(|| made.title.clone()).ok_or_else(|| "title: the main post's (its file has no # heading)".to_string())
+    };
+    let contents_made = |folder: &import::Folder| contents.as_ref().map(|c| folder.convert(c)).unwrap_or_default();
+    let mut created = Vec::new();
+    let mut problems = serde_json::Map::new();
+    // A post's JASS blocks' problems: its last writing's.
+    let note_code = |problems: &mut serde_json::Map<String, Value>, path: &str, r: &Value| {
+        problems.remove(path);
+        if r["code"].as_array().is_some_and(|c| !c.is_empty()) {
+            problems.insert(path.to_string(), r["code"].clone());
+        }
+    };
+    // The main post first: the others answer it.
+    let book = match book {
+        Some(b) => b,
+        None => {
+            let made = contents_made(&folder);
+            let src = import::source(&main_title(&made)?, &tags, None, &files_of(&made), if made.text.is_empty() { "…" } else { &made.text });
+            let r = send(hyper::Method::POST, "posts", &json!({ "text": src }), who).await?;
+            let id = r["id"].as_str().unwrap_or("").to_string();
+            note_code(&mut problems, contents.as_deref().unwrap_or(""), &r);
+            mark(&id, &id, contents.as_deref().unwrap_or("")).await;
+            created.push(json!({ "path": contents, "id": id }));
+            id
+        }
+    };
+    // New files' posts (links to those after them resolved below).
+    let mut fresh = HashMap::new();
+    for path in &order {
+        if folder.posts.contains_key(path) {
+            continue;
+        }
+        let made = folder.convert(path);
+        let src = import::source(&title_of(path, &made), &tags, Some(&book), &files_of(&made), if made.text.is_empty() { "…" } else { &made.text });
+        let r = send(hyper::Method::POST, "posts", &json!({ "text": src }), who).await?;
+        let id = r["id"].as_str().unwrap_or("").to_string();
+        note_code(&mut problems, path, &r);
+        mark(&id, &book, path).await;
+        created.push(json!({ "path": path, "id": id }));
+        fresh.insert(path.clone(), src);
+        folder.posts.insert(path.clone(), id);
+    }
+    // Every post's text with every link known; written where it differs.
+    let mut updated = Vec::new();
+    let mut unchanged = 0;
+    let mut broken = Vec::new();
+    let mut no_picture = Vec::new();
+    let mut list = Vec::new();
+    let mut write = Vec::new();
+    for path in &order {
+        let made = folder.convert(path);
+        let title = title_of(path, &made);
+        list.push(format!("{}. [{}](/post/{})", list.len() + 1, title.replace(['[', ']'], ""), folder.posts[path]));
+        write.push((path.clone(), folder.posts[path].clone(), import::source(&title, &tags, Some(&book), &files_of(&made), &made.text)));
+        broken.extend(made.broken.iter().map(|b| json!({ "in": path, "to": b })));
+        no_picture.extend(made.no_picture.iter().map(|b| json!({ "in": path, "picture": b })));
+    }
+    let made = contents_made(&folder);
+    broken.extend(made.broken.iter().map(|b| json!({ "in": contents, "to": b })));
+    no_picture.extend(made.no_picture.iter().map(|b| json!({ "in": contents, "picture": b })));
+    let main_text = [made.text.clone(), list.join("\n")].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n\n");
+    write.insert(0, (contents.clone().unwrap_or_default(), book.clone(), import::source(&main_title(&made)?, &tags, None, &files_of(&made), &main_text)));
+    for (path, id, src) in write {
+        if fresh.get(&path) == Some(&src) {
+            continue;
+        }
+        let v = ask(&format!("posts/{id}"), &[], who).await?;
+        if v["post"]["text"].as_str() == Some(src.as_str()) {
+            unchanged += 1;
+            continue;
+        }
+        let r = send(hyper::Method::PUT, &format!("posts/{id}"), &json!({ "text": src, "rev": v["post"]["rev"] }), who).await.map_err(|e| format!("{path}: {e}"))?;
+        note_code(&mut problems, &path, &r);
+        if !created.iter().any(|c| c["id"].as_str() == Some(id.as_str())) {
+            updated.push(json!({ "path": path, "id": id }));
+        }
+    }
+    let sent: Vec<&String> = order.iter().collect();
+    let not_sent: Vec<Value> = folder.posts.iter().filter(|(p, _)| !sent.contains(p)).map(|(p, id)| json!({ "path": p, "id": id, "url": format!("{site}/post/{id}") })).collect();
+    let mut out = json!({ "book": book, "url": format!("{site}/post/{book}"), "created": created, "updated": updated, "unchanged": unchanged, "not_sent": not_sent, "broken_links": broken, "pictures_not_uploaded": no_picture });
+    if !problems.is_empty() {
+        out["code_problems"] = Value::Object(problems);
+        out["code_note"] = json!("Saved. Its ```jass blocks' syntax as the plugin reads it (lines of each post's source); names aren't checked.");
+    }
+    Ok(out)
 }
 
 /// A post as an assistant reads it: links whole, the text as written.
@@ -411,6 +587,7 @@ async fn call(name: &str, args: &Value, site: &str, who: As<'_>) -> Result<Value
             let r = send(hyper::Method::PUT, &format!("posts/{id}"), &json!({ "text": text, "rev": rev }), who).await?;
             Ok(with_code(json!({ "id": id, "rev": r["rev"], "url": format!("{site}/post/{id}") }), &r))
         }
+        "import_docs" => import_docs(args, site, who).await,
         "delete_post" => {
             let id = post_id("id")?;
             let req = who.req(&format!("posts/{id}"), &[]).with(hyper::Method::DELETE, "");

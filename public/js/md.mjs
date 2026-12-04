@@ -43,7 +43,8 @@ function pushText(parts, from, to) {
 
 const isSpace = c => c === ' ' || c === '\t' || c === '\n' || c === '\r'
 const isWord = c => !!c && /[\p{L}\p{N}]/u.test(c)
-const safeUrl = u => /^https?:\/\/[^\s]+$/i.test(u) || /^#[^\s#]+$/.test(u)
+// The web's, a heading's (`#…`), the site's own pages (`/post/<id>#…`).
+const safeUrl = u => /^https?:\/\/[^\s]+$/i.test(u) || /^#[^\s#]+$/.test(u) || /^\/[^\s/]\S*$/.test(u)
 
 /**
  * A heading's anchor (its id, a link's `#…`): its words, lower case,

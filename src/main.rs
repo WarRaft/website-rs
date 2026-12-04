@@ -8,6 +8,7 @@ mod embed;
 mod files;
 mod history;
 mod http;
+mod import;
 mod include;
 mod mcp;
 mod meta;

@@ -185,6 +185,8 @@ export function render(src, o = {}) {
                     break
                 }
                 el.href = n.href
+                // The site's own page: followed here, as its links are.
+                if (n.href.startsWith('/')) break
                 el.target = '_blank'
                 el.rel = 'noopener nofollow ugc'
                 break
