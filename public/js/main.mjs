@@ -16,6 +16,7 @@ import {files, link, authorize} from './pages/files.mjs'
 import {postHistory} from './pages/history.mjs'
 import {user} from './pages/user.mjs'
 import {authorsPage, author} from './pages/authors.mjs'
+import {nativesPage} from './pages/natives.mjs'
 
 /** @type {Record<string, (main: HTMLElement) => void>} */
 const routes = {
@@ -29,6 +30,7 @@ const routes = {
     '/textures': main => tagged(main, t('Текстуры'), ['texture']),
     '/tags': allTags,
     '/authors': authorsPage,
+    '/natives': nativesPage,
     '/new': newPost,
     '/settings': settings,
     '/admin': admin,

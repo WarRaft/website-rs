@@ -925,8 +925,31 @@ button.tag {
     --hue: 75;
 }
 
-.md .callout-caution {
+.md .callout-caution,
+.md .callout-bug {
     --hue: 25;
+}
+
+/* A doc comment's tags: a parameter, a patch, an event, async, pure. */
+.md .callout-param {
+    --hue: 200;
+}
+
+.md .callout-patch,
+.md .callout-commonai {
+    --hue: 270;
+}
+
+.md .callout-event {
+    --hue: 110;
+}
+
+.md .callout-async {
+    --hue: 75;
+}
+
+.md .callout-pure {
+    --hue: 150;
 }
 
 .md .callout-title {
@@ -1736,4 +1759,13 @@ code.coloured .tok-comment { color: var(--muted); font-style: italic; }
 a.native-link { color: var(--link); text-decoration: underline dotted; text-underline-offset: 2px; }
 a.native-link:hover { text-decoration-style: solid; }
 /* A native's post: where its name is in others' code. */
-.used-in ul { margin: .3rem 0 0; padding-left: 1.2rem; }
+.used-in ul { margin: .3rem 0 0; padding-left: 1.2rem; columns: 14rem; column-gap: 1.5rem; }
+
+/* /natives: a declaration a row, a link to its post. */
+.natives-list { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+a.native-row { display: block; color: inherit; text-decoration: none; padding: 2px 10px; }
+a.native-row:hover { outline: 1px solid var(--link); }
+a.native-row pre { margin: 4px 0; }
+/* A parameter's callout: its name as code. */
+.md .callout-param .callout-title { font-family: ui-monospace, monospace; }
+.md .callout-param { margin: 0.2em 0; padding: 4px 12px; }

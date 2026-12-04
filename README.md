@@ -223,6 +223,14 @@ can't be taken and left behind.
 - `GET /api/natives/<name>`: `{name, declaration, post, title}`, 404 if none.
 - `GET /api/natives?q=<part>`: names containing it (any case), those
   starting with it first, at most 50.
+- Its doc comment's tags are callouts (`@` is a user here): `> [!PARAM]
+  x` (checked against its arguments), `[!BUG]`, `[!PATCH] 1.00`,
+  `[!EVENT]`, `[!ASYNC]`, `[!PURE]`, `[!COMMONAI]`, with GitHub's
+  `[!NOTE]` …: translated as any text, read back by the editor.
+- Natives' posts (thousands) are left out of lists but for words, an
+  author's, a user's; `/natives` finds them by any part of the name.
+  jassdoc's (common.j, common.ai, Blizzard.j with its code, the types)
+  were posted so, in English (`<author>jassdoc</author>`).
 - Linked: in any post, a name of a ```jass (vjass, zinc) or ```lua
   block, or an `inline` code that's one name, is a link to the post
   describing it, its declaration the tip (`public/js/code.mjs`: those

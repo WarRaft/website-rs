@@ -327,9 +327,12 @@ function tableAt(src, a, to) {
 /**
  * A callout's kinds, GitHub's and Obsidian's (`> [!NOTE]`, any case): a
  * quote shown as a box of its kind's colour and icon, its title the
- * rest of the first line, else the kind's name.
+ * rest of the first line, else the kind's name. And a doc comment's
+ * tags (jassdoc's `@param x`, `@bug` …: `@` is a user here): `> [!PARAM]
+ * x` (its title the argument), `[!BUG]`, `[!PATCH] 1.00`, `[!EVENT]`,
+ * `[!ASYNC]`, `[!PURE]`, `[!COMMONAI]`: what the editor's tips are made of.
  */
-export const CALLOUTS = ['note', 'tip', 'important', 'warning', 'caution']
+export const CALLOUTS = ['note', 'tip', 'important', 'warning', 'caution', 'param', 'bug', 'patch', 'event', 'async', 'pure', 'commonai']
 
 /** The blocks of `src` from `from` to `to` (`quotes`: whether `>` quotes here). */
 /**

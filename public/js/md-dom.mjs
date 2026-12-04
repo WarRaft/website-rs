@@ -25,6 +25,13 @@ const CALLOUT = {
     important: ['important', 'Важно'],
     warning: ['warning', 'Внимание'],
     caution: ['stop', 'Осторожно'],
+    param: ['code', 'Параметр'],
+    bug: ['bug', 'Баг'],
+    patch: ['history', 'Патч'],
+    event: ['bell', 'Событие'],
+    async: ['warning', 'Асинхронно'],
+    pure: ['check', 'Чистая функция'],
+    commonai: ['games', 'Только common.ai'],
 }
 
 const TAGS = {

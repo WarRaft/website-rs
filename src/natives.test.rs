@@ -16,12 +16,13 @@ fn declarations_read() {
 #[test]
 fn params_named() {
     let d = parse("native A takes integer unitid returns nothing").unwrap();
-    assert_eq!(unknown_param(&d, "Text.\n@param unitid @rawcode unit\n"), None);
-    assert_eq!(unknown_param(&d, "@param id the owner"), Some("id".into()));
+    assert_eq!(unknown_param(&d, "Text.\n> [!PARAM] unitid\n> The unit's type.\n"), None);
+    assert_eq!(unknown_param(&d, "> [!param] id\n> the owner"), Some("id".into()));
 }
 
 #[test]
 fn code_names() {
     let t = "Text `CreateUnit` and `x`.\n```jass\ncall KillUnit(u) // RemoveUnit\nset s = \"GetOwningPlayer\"\nset r = 'hfoo'\n```\n```text\nNotCode\n```";
     assert_eq!(idents(t), ["CreateUnit", "call", "KillUnit", "set"]);
+    assert_eq!(idents("> [!NOTE]\n> ```jass\n> call KillUnit(u)\n> ```"), ["call", "KillUnit"]);
 }

@@ -262,12 +262,15 @@ fn quoted(src: &str, a: usize, b: usize, out: &mut Vec<Unit>) {
     }
 }
 
+/// A callout's kinds (md.mjs `CALLOUTS`): GitHub's, and a doc comment's tags.
+const CALLOUTS: [&str; 12] = ["note", "tip", "important", "warning", "caution", "param", "bug", "patch", "event", "async", "pure", "commonai"];
+
 /// A callout's first line (`> [!note] title`): where its title starts.
 fn callout(line: &str) -> Option<usize> {
     let rest = line.strip_prefix("> [!")?;
     let n = rest.bytes().take_while(u8::is_ascii_alphabetic).count();
     let kind = rest[..n].to_ascii_lowercase();
-    if !rest[n..].starts_with(']') || !["note", "tip", "important", "warning", "caution"].contains(&kind.as_str()) {
+    if !rest[n..].starts_with(']') || !CALLOUTS.contains(&kind.as_str()) {
         return None;
     }
     let after = 4 + n + 1;

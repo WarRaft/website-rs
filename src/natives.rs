@@ -5,8 +5,8 @@
 //! is found by it, exactly (`GET /api/natives/<name>`), and the first
 //! post naming it is its post: a later post naming it becomes a
 //! proposal to edit that one (proposals.rs, `edit`), not a post of its
-//! own, so a name can't be taken and left behind. Its `@param` lines
-//! name its arguments (else the post is refused).
+//! own, so a name can't be taken and left behind. Its `> [!PARAM] x`
+//! callouts name its arguments (else the post is refused).
 
 use crate::http::{Reply, Req};
 use futures_util::TryStreamExt;
@@ -68,9 +68,16 @@ pub fn parse(line: &str) -> Result<Decl, String> {
     Ok(Decl { kind: "global", name: ident(name).ok_or_else(bad)?.to_string(), params: Vec::new() })
 }
 
-/// The `@param` lines of a text naming no argument of `d`: the first.
+/// The `> [!PARAM] name` callouts of a text naming no argument of `d`: the first.
 pub fn unknown_param(d: &Decl, body: &str) -> Option<String> {
-    body.lines().filter_map(|l| l.trim_start().strip_prefix("@param ")).filter_map(|r| r.split_whitespace().next()).find(|n| !d.params.iter().any(|p| p == n)).map(String::from)
+    body.lines()
+        .filter_map(|l| {
+            let r = l.trim_start().strip_prefix("> [!")?;
+            r.get(..6).filter(|k| k.eq_ignore_ascii_case("param]")).map(|_| r[6..].trim())
+        })
+        .filter_map(|r| r.split_whitespace().next())
+        .find(|n| !d.params.iter().any(|p| p == n))
+        .map(String::from)
 }
 
 /// A post's native read from its text: (its name, the declaration as
@@ -79,7 +86,7 @@ pub fn of(m: &crate::meta::Meta) -> Result<Option<(String, String)>, String> {
     let Some(line) = &m.native else { return Ok(None) };
     let d = parse(line)?;
     if let Some(p) = unknown_param(&d, &m.body) {
-        return Err(format!("@param {p}: {} takes no {p}", d.name));
+        return Err(format!("[!PARAM] {p}: {} takes no {p}", d.name));
     }
     Ok(Some((d.name, line.split_whitespace().collect::<Vec<_>>().join(" "))))
 }
@@ -105,7 +112,9 @@ pub fn idents(text: &str) -> Vec<String> {
     };
     let mut code: Option<bool> = None;
     for line in text.lines() {
-        let t = line.trim_start();
+        // A quote's (a callout's) lines: what's after its marks.
+        let line = line.trim_start().trim_start_matches(|c: char| c == '>' || c == ' ');
+        let t = line;
         if let Some(rest) = t.strip_prefix("```") {
             code = match code {
                 Some(_) => None,
