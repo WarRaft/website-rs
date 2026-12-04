@@ -186,11 +186,6 @@ pub async fn list(req: &Req) -> Reply {
     if let Some(name) = req.query("credit").filter(|n| !n.trim().is_empty()) {
         filter.insert("credit_keys", doc! { "$in": crate::authors::keys_of(&name).await });
     }
-    // Natives' posts (a reference: thousands) in lists only when asked
-    // for: found by words, an author's, a user's; else at /natives.
-    if ["q", "credit", "author"].iter().all(|k| req.query(k).is_none_or(|v| v.trim().is_empty())) {
-        filter.insert("native", doc! { "$not": { "$type": "string" } });
-    }
     if let Some(before) = req.query("before").as_deref().and_then(oid) {
         filter.insert("_id", doc! { "$lt": before });
     }
