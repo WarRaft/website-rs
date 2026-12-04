@@ -10,5 +10,6 @@
     "jass": {"en": "JASS", "ru": "JASS", "zh": "JASS", "also": ["джасс"]},
     "vjass": {"en": "vJASS", "ru": "vJASS", "zh": "vJASS"},
     "zinc": {"en": "Zinc", "ru": "Zinc", "zh": "Zinc"},
-    "lua": {"en": "Lua", "ru": "Lua", "zh": "Lua"}
+    "lua": {"en": "Lua", "ru": "Lua", "zh": "Lua"},
+    "ujapi": {"en": "UjAPI", "ru": "UjAPI", "zh": "UjAPI"}
 }
