@@ -1,0 +1,21 @@
+use super::*;
+
+#[test]
+fn declarations_read() {
+    let d = parse("native  CreateUnit takes player id, integer unitid, real x, real y, real face returns unit").unwrap();
+    assert_eq!((d.kind, d.name.as_str(), d.params.len()), ("native", "CreateUnit", 5));
+    assert_eq!(parse("constant native GetTriggerUnit takes nothing returns unit").unwrap().params, Vec::<String>::new());
+    assert_eq!(parse("function BJDebugMsg takes string msg returns nothing").unwrap().kind, "function");
+    assert_eq!(parse("type unit extends widget").unwrap().name, "unit");
+    assert_eq!(parse("constant integer bj_MAX_PLAYERS = 12").unwrap().name, "bj_MAX_PLAYERS");
+    assert_eq!(parse("unit array udg_u").unwrap().name, "udg_u");
+    assert!(parse("CreateUnit").is_err());
+    assert!(parse("native X takes integer returns nothing").is_err());
+}
+
+#[test]
+fn params_named() {
+    let d = parse("native A takes integer unitid returns nothing").unwrap();
+    assert_eq!(unknown_param(&d, "Text.\n@param unitid @rawcode unit\n"), None);
+    assert_eq!(unknown_param(&d, "@param id the owner"), Some("id".into()));
+}

@@ -7,6 +7,7 @@ import {size} from './files.mjs'
 import {t as tr, locale} from '../i18n.mjs'
 import {render, editor} from '../md-dom.mjs'
 import {parse, plain} from '../md.mjs'
+import {diffView} from './history.mjs'
 
 const when = ms => new Date(ms).toLocaleString(locale(), {dateStyle: 'medium', timeStyle: 'short'})
 
@@ -144,14 +145,14 @@ export function byTags(main, rest) {
  * (the language switched, the page reloaded or come back to) starts from
  * it, and a thread's reply forms with one are opened again.
  */
-const draftKey = o => `draft:${o.edit ? `edit:${o.edit.id}` : o.translate ? `translate:${o.reply}:${o.translate}` : o.reply ? `reply:${o.reply}` : `new:${(o.answers ?? []).join(',')}|${(o.tags ?? []).join(',')}`}`
+const draftKey = o => `draft:${o.edit ? `edit:${o.edit.id}` : o.propose ? `propose:${o.propose}` : o.translate ? `translate:${o.reply}:${o.translate}` : o.reply ? `reply:${o.reply}` : `new:${(o.answers ?? []).join(',')}|${(o.tags ?? []).join(',')}`}`
 const hasDraft = reply => sessionStorage.getItem(draftKey({reply})) !== null
 
 /** How deep a thread nests on its page; deeper: "continue" to its own. */
 const NEST = 8
 
 /** A post's actions: reply (a form under it), edit (its author's), delete (its author's, or by the right). */
-function actions(p, user, {onReply, onEdit, onDeleted}) {
+function actions(p, user, {onReply, onEdit, onPropose, onDeleted}) {
     const button = (name, tip, onclick) => h('button.icon-button.small', {type: 'button', 'aria-label': tip, 'data-tip': tip, onclick}, icon(name))
     const del = button('trash', tr('Удалить'), () => {
         // What goes: its title, else its text's start.
@@ -168,7 +169,7 @@ function actions(p, user, {onReply, onEdit, onDeleted}) {
     })
     return h('div.actions', {},
         user ? button('reply', tr('Ответить'), onReply) : null,
-        user?.id === p.author.id ? button('edit', tr('Изменить'), onEdit) : null,
+        p.writers?.includes(user?.id) ? button('edit', tr('Изменить'), onEdit) : user ? button('edit', tr('Предложить правку'), onPropose) : null,
         user?.id === p.author.id || user?.rights?.includes('delete_posts') ? del : null)
 }
 
@@ -199,16 +200,18 @@ const credits = p => [tr('Автор: '), h('a.credit', {href: `/authors/${encod
  * votes, the vote of who decides it (the post's author, the right to)
  * applies or rejects it; a decided one says who decided it.
  */
-function proposalsOf(p, user, onDecided) {
+function proposalsOf(p, user, onDecided, revs = {}) {
     if (!p.proposals?.length) return null
     const says = pr => pr.what === 'tags'
         ? [pr.op === 'add' ? '+ ' : '− ', h('a.tag', {href: `/t/${encodeURIComponent(pr.value)}`}, `#${pr.name}`)]
         : pr.what === 'translation'
             ? [tr('перевод {from} → {into}, блоков: {n}', {from: pr.source, into: pr.value, n: pr.units})]
+        : pr.what === 'edit'
+            ? [h('details.edit-diff', {}, h('summary', {}, tr('правка текста (версия {n})', {n: pr.base}), pr.state === 'open' && revs[pr.post] !== undefined && revs[pr.post] !== pr.base ? h('span.text-muted', {}, ' · ', tr('пост с тех пор изменён')) : ''), diffView(pr.diff ?? []))]
             : [pr.op === 'add' ? tr('автор: ') : tr('убрать автора: '), h('b', {}, pr.name)]
-    const right = {tags: 'tags', translation: 'translations'}
+    const right = {tags: 'tags', translation: 'translations', edit: 'edits'}
     const row = pr => {
-        const decides = user && (user.id === pr.post_author || user.rights?.includes(right[pr.what] ?? 'authors'))
+        const decides = user && (pr.post_writers?.includes(user.id) || user.rights?.includes(right[pr.what] ?? 'authors'))
         const mine = user && (pr.for.includes(user.id) ? true : pr.against.includes(user.id) ? false : null)
         const vote = accept => async () => {
             try {
@@ -330,6 +333,20 @@ export async function post(main, id) {
         }})
         box.append(form)
     }
+    /**
+     * An edit of another's post proposed: its text in a form under it
+     * (`<edit>` its id and version first); sent, its answer shown.
+     */
+    const proposeIn = (box, t) => {
+        const open = box.querySelector(':scope > .post-form.proposing')
+        if (open) {
+            sessionStorage.removeItem(draftKey({propose: t.id}))
+            return open.remove()
+        }
+        const form = composer({propose: t.id, start: `<edit>${t.id} ${t.rev}</edit>\n${t.text}`, compact: t.id !== p.id, onDone: () => {}})
+        form.classList.add('proposing')
+        box.append(form)
+    }
     /** The post's text in a form under it (a second click takes it away); saved: shown again. */
     const editIn = (box, t) => {
         const open = box.querySelector(':scope > .post-form.editing')
@@ -351,9 +368,10 @@ export async function post(main, id) {
     if (answered.length) main.append(h('section.answers-to', {}, h('h3.text-muted', {}, tr('Ответ на')), h('div.cards', {}, ...answered.map(card))))
     const head = h('article.post.block', {},
         title ? h('div.post-head', {}, h('h1', {}, title), versionBadge(p)) : null,
+        p.native ? render(`\`\`\`jass\n${p.native}\n\`\`\``, {post: p.id}) : null,
         metaRow(h('div.meta.text-muted', {}, byline(p.author), ' · ', when(p.created), edited(p), p.credit ? h('span', {}, ' · ', ...credits(p)) : ''),
-            actions(p, user, {onReply: () => replyUnder(head, p.id, 0), onEdit: () => editIn(head, p), onDeleted: () => history.back()})),
-        proposalsOf(p, user, () => again()),
+            actions(p, user, {onReply: () => replyUnder(head, p.id, 0), onEdit: () => editIn(head, p), onPropose: () => proposeIn(head, p), onDeleted: () => history.back()})),
+        proposalsOf(p, user, () => again(), {[p.id]: p.rev}),
         languagesOf(p, user, () => head),
         pictures(p),
         p.text ? render(p.shown?.text ?? p.text, {post: p.id, by: p.author?.id}) : null,
@@ -380,7 +398,7 @@ export async function post(main, id) {
         const kids = children.get(t.id) ?? []
         const folded = contents.has(t.id)
         const content = h('div.reply-content', {hidden: folded},
-            proposalsOf(t, user, () => again(`p-${t.id}`)),
+            proposalsOf(t, user, () => again(`p-${t.id}`), {[p.id]: p.rev}),
             pictures(t),
             t.text ? asTranslation(t, render(t.text, {post: t.id, by: t.author?.id})) : null,
             filesOf(t),
@@ -390,7 +408,7 @@ export async function post(main, id) {
             metaRow(h('div.meta.text-muted', {},
                 byline(t.author), ' · ',
                 h('a.text-muted', {href: `/post/${t.id}`, 'data-tip': tr('Ссылка на этот ответ')}, when(t.created)), edited(t)),
-                actions(t, user, {onReply: () => replyUnder(body, t.id, depth), onEdit: () => editIn(body, t), onDeleted: () => again()})),
+                actions(t, user, {onReply: () => replyUnder(body, t.id, depth), onEdit: () => editIn(body, t), onPropose: () => proposeIn(body, t), onDeleted: () => again()})),
             t.title ? h('div.post-head', {}, h('h4', {}, folded ? h('a', {href: `/post/${t.id}`}, t.title) : t.title), versionBadge(t)) : null,
             content)
         if (folded) {
@@ -653,10 +671,16 @@ function composer(o) {
                 if (found.length) return codeProblems(found, value)
             }
             problemsBox.replaceChildren()
-            const {id} = await api(o.edit ? `posts/${o.edit.id}` : 'posts', {method: o.edit ? 'PUT' : 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(o.edit ? {text: value, rev: base} : {text: value})})
+            const r = await api(o.edit ? `posts/${o.edit.id}` : 'posts', {method: o.edit ? 'PUT' : 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(o.edit ? {text: value, rev: base} : {text: value})})
             sessionStorage.removeItem(key)
             sessionStorage.removeItem(baseKey)
-            o.onDone(id)
+            // An edit proposed (<edit>, a native described already): the
+            // post it's of, at its answer.
+            if (r.edit) {
+                history.pushState(null, '', `/post/${r.edit}#p-${r.id}`)
+                return dispatchEvent(new PopStateEvent('popstate'))
+            }
+            o.onDone(r.id)
         } catch (err) {
             if (o.edit && err.status === 409 && err.body?.text !== undefined) return changed(err.body)
             status.textContent = tr(o.edit ? 'Не сохранено: {e}' : 'Не опубликовано: {e}', {e: err.message})

@@ -4,6 +4,7 @@ mod bot;
 mod bots;
 mod code;
 mod derived;
+mod edits;
 mod embed;
 mod files;
 mod history;
@@ -12,6 +13,7 @@ mod import;
 mod include;
 mod mcp;
 mod meta;
+mod natives;
 mod notify;
 mod oauth;
 mod pixels;
@@ -116,6 +118,8 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::POST, "auth/logout") => auth::logout(req).await,
         (&Method::GET, "posts") => posts::list(req).await,
         (&Method::GET, "titles") => posts::titles(req).await,
+        (&Method::GET, "natives") => natives::list(req).await,
+        (&Method::GET, p) if p.starts_with("natives/") => natives::one(&p["natives/".len()..]).await,
         (&Method::GET, "include") => include::get(req).await,
         (&Method::POST, "code/check") if json => code::check_text(req),
         (&Method::GET, "tags") => tags::list(req).await,
@@ -200,6 +204,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         };
         said("sessions' index", db.collection::<mongodb::bson::Document>("session").create_index(ttl).await.map(|_| ()));
         said("posts' indexes", posts::indexes(&db).await);
+        said("natives' index", natives::indexes(&db).await);
         said("posts' history's indexes", history::indexes(&db).await);
         said("tags", tags::canonical(&db).await);
         said("files' indexes", files::indexes(&db).await);

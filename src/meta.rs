@@ -1,7 +1,9 @@
 //! A post's own elements in its text: `<title>`, `<tags>`, `<reply>`,
 //! `<files>`, `<preview>`, `<minimap>`, `<author>`, `<lang>` (the
 //! language it's written in), `<translation>` (an answer translating the
-//! post it answers: `ru → en`; translations.rs) (HTML-like, as GitHub's
+//! post it answers: `ru → en`; translations.rs), `<native>` (the
+//! declaration it describes; natives.rs), `<edit>` (a post's new text
+//! proposed: `<id> <rev>`; edits.rs) (HTML-like, as GitHub's
 //! markdown takes HTML: a post is one text, a file's too, a map's
 //! README.md); and in an answer, proposals to the post it answers:
 //! `<tags add>`, `<tags rm>`, `<author add>`, `<author rm>` (closed by
@@ -33,12 +35,16 @@ pub struct Meta {
     /// `<translation>`: an answer translating the post it answers, from
     /// a language to another (`ru → en`, `ru -> en`), as written.
     pub translation: Option<String>,
+    /// `<native>`: the JASS declaration it describes, whole.
+    pub native: Option<String>,
+    /// `<edit>`: its text is proposed as a post's (`<id> <rev>`).
+    pub edit: Option<String>,
     /// The text without them (whether there's any is what counts).
     pub body: String,
 }
 
 /// The elements: each as it opens (`<tags add>`) and the name it closes with (`</tags>`).
-const NAMES: [(&str, &str); 13] = [
+const NAMES: [(&str, &str); 15] = [
     ("title", "title"),
     ("tags", "tags"),
     ("tags add", "tags"),
@@ -52,6 +58,8 @@ const NAMES: [(&str, &str); 13] = [
     ("author rm", "author"),
     ("lang", "lang"),
     ("translation", "translation"),
+    ("native", "native"),
+    ("edit", "edit"),
 ];
 
 /// An element in a text: its name, where it starts, its content's
@@ -166,6 +174,8 @@ pub fn parse(src: &str) -> Result<Meta, String> {
             "author rm" => one(&mut m.author_rm)?,
             "lang" => one(&mut m.lang)?,
             "translation" => one(&mut m.translation)?,
+            "native" => one(&mut m.native)?,
+            "edit" => one(&mut m.edit)?,
             _ => list(&mut m.files),
         }
         Ok(())

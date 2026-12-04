@@ -80,13 +80,13 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
             (true, Ok(a), Ok(id)) => crate::files::latest(a, &id.to_hex()).await,
             _ => None,
         };
-        out.push((all, preview, minimap, latest));
+        out.push((all, preview, minimap, latest, crate::authors::writers(p).await));
     }
     let mut out = out.into_iter();
     Value::Array(
         list.iter()
             .map(|p| {
-                let (files, preview, minimap, latest) = out.next().unwrap_or_default();
+                let (files, preview, minimap, latest, writers) = out.next().unwrap_or_default();
                 let author = p.get_str("author").unwrap_or("");
                 json!({
                     "id": p.get_object_id("_id").map(|o| o.to_hex()).unwrap_or_default(),
@@ -97,6 +97,10 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
                     // Its version: an edit says which it was made from.
                     "rev": rev_of(p),
                     "title": p.get_str("title").ok(),
+                    // Who edits it (who posted it, its <author>'s user).
+                    "writers": writers,
+                    // The native it describes, its declaration.
+                    "native": p.get_str("native_decl").ok(),
                     "text": p.get_str("text").unwrap_or(""),
                     "tags": p.get_array("tags").map(|a| a.iter().filter_map(Bson::as_str).map(|t| crate::tags::json(t, &tag_names)).collect::<Vec<_>>()).unwrap_or_default(),
                     "files": files,
@@ -281,6 +285,16 @@ pub async fn create(req: &Req) -> Reply {
     let Some(user) = crate::roles::user(req).await else { return Reply::error(401, "sign in") };
     let Some(c) = posts() else { return Reply::error(503, "no database") };
     let Ok(new) = serde_json::from_slice::<New>(&req.body) else { return Reply::error(400, "not a post") };
+    // A post's new text proposed (<edit>, or a native described already):
+    // an edit of that post (edits.rs), not a post.
+    match crate::meta::parse(new.text.trim()) {
+        Ok(m) => match crate::edits::wanted(new.text.trim(), &m).await {
+            Ok(Some((target, base, text))) => return crate::edits::propose(&user, target, base, &text).await,
+            Ok(None) => {}
+            Err(r) => return r,
+        },
+        Err(e) => return Reply::error(400, &e),
+    }
     let (mut post, body, answers, wanted) = match read(&c, &new.text, &user, &crate::tags::lang(req), None).await {
         Ok(r) => r,
         Err(r) => return r,
@@ -311,7 +325,7 @@ pub async fn create(req: &Req) -> Reply {
     }
 }
 
-/// PUT /api/posts/<id> (`{text, rev}`): the author's post written anew,
+/// PUT /api/posts/<id> (`{text, rev}`): a post written anew by its writers (who posted it, its <author>'s user: authors.rs `writers`),
 /// read as a new one is; only if it's still the version `rev` it was
 /// edited from (else 409 with the post's `text` and `rev` now: nothing
 /// written meanwhile, an accepted proposal say, is lost). What it was stays as it was: the posts it answers
@@ -323,8 +337,9 @@ pub async fn edit(req: &Req, id: &str) -> Reply {
     let (Some(c), Some(id)) = (posts(), oid(id)) else { return Reply::error(404, "no such post") };
     let Ok(new) = serde_json::from_slice::<New>(&req.body) else { return Reply::error(400, "not a post") };
     let Ok(Some(was)) = c.find_one(doc! { "_id": id }).await else { return Reply::error(404, "no such post") };
-    if was.get_str("author") != Ok(user.id.as_str()) {
-        return Reply::error(403, "not yours");
+    // Who posted it, or its <author> (authors.rs `writers`): others propose.
+    if !crate::authors::writers(&was).await.contains(&user.id) {
+        return Reply::error(403, "not yours: propose an edit (<edit>)");
     }
     let Some(base) = new.rev else { return Reply::error(400, "rev: the version edited from") };
     let changed = |p: &Document| Reply::json(409, json!({ "error": "the post changed meanwhile", "text": p.get_str("text").unwrap_or(""), "rev": rev_of(p) }).to_string());
@@ -372,6 +387,21 @@ where
         }
     }
     Err(Reply::error(409, "the post keeps changing: try again"))
+}
+
+/// A post's text made an accepted edit's (edits.rs), written by its
+/// proposer `by`: only if it's still the version `base`.
+pub async fn edited(id: ObjectId, base: i64, text: &str, by: &str) -> Result<(), Reply> {
+    let Some(c) = posts() else { return Err(Reply::error(503, "no database")) };
+    let Ok(Some(was)) = c.find_one(doc! { "_id": id }).await else { return Err(Reply::error(404, "no such post")) };
+    let stale = || Reply::error(409, "the post changed since the edit was proposed: it's proposed again on its text now");
+    if rev_of(&was) != base {
+        return Err(stale());
+    }
+    let owner = crate::roles::User { id: was.get_str("author").unwrap_or("").to_string(), rights: Vec::new(), superadmin: false };
+    let (mut set, _, _, _) = read(&c, text, &owner, "en", Some(&was)).await?;
+    set.insert("edited", mongodb::bson::DateTime::now());
+    if store(&c, &was, set, by, crate::history::How::Proposal).await? { Ok(()) } else { Err(stale()) }
 }
 
 /// A post's fields set anew (those it no longer has taken away), its
@@ -447,6 +477,14 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
         Some(l) => Some(crate::translations::code(l).ok_or_else(|| Reply::error(400, "<lang>: a language's code (ru, en, pt-BR)"))?),
         None => None,
     };
+    // The native it describes (natives.rs): one post a name.
+    let native = crate::natives::of(&m).map_err(|e| Reply::error(400, &e))?;
+    if let Some((name, _)) = &native
+        && let Some(o) = crate::natives::owner(name).await
+        && o.get_object_id("_id").ok() != was.and_then(|w| w.get_object_id("_id").ok())
+    {
+        return Err(Reply::error(409, &format!("{name} is described by the post {}: an edit is proposed there", o.get_object_id("_id").map(|i| i.to_hex()).unwrap_or_default())));
+    }
     let title = m.title.filter(|t| !t.is_empty());
     // No text: a post of files (a map published) with a title.
     // An answer of proposals alone: those are its content.
@@ -517,6 +555,9 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
     }
     // An edit without it: none (`$unset` by store's whole set).
     post.insert("lang", written_in.map_or(Bson::Null, Bson::String));
+    let (name, decl) = native.map_or((Bson::Null, Bson::Null), |(n, d)| (Bson::String(n), Bson::String(d)));
+    post.insert("native", name);
+    post.insert("native_decl", decl);
     post.extend(pictures);
     Ok((post, m.body, answers, wanted))
 }

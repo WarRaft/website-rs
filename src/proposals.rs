@@ -83,13 +83,14 @@ pub async fn wanted(m: &Meta, lang: &str) -> Result<Vec<Wanted>, Reply> {
 }
 
 /// Whether `user` decides a proposal of `what` to `post`.
-fn decides(user: &User, post: &Document, what: &str) -> bool {
+async fn decides(user: &User, post: &Document, what: &str) -> bool {
     let right = match what {
         "tags" => Right::Tags,
         "translation" => Right::Translations,
+        "edit" => Right::Edits,
         _ => Right::Authors,
     };
-    post.get_str("author") == Ok(user.id.as_str()) || user.can(right)
+    user.can(right) || crate::authors::writers(post).await.contains(&user.id)
 }
 
 /// A proposal just made by `user`, decided (accepted) if it's theirs to.
@@ -98,7 +99,7 @@ pub async fn decide_if_theirs(id: ObjectId, user: &User) {
     let Ok(Some(pr)) = c.find_one(doc! { "_id": id }).await else { return };
     let Ok(target) = pr.get_object_id("post") else { return };
     if let Ok(Some(post)) = p.find_one(doc! { "_id": target }).await
-        && decides(user, &post, pr.get_str("what").unwrap_or(""))
+        && decides(user, &post, pr.get_str("what").unwrap_or("")).await
     {
         let _ = decide(id, user, true).await;
     }
@@ -125,7 +126,7 @@ pub async fn make(from: ObjectId, user: &User, answers: &[ObjectId], wanted: &[W
         for w in wanted.iter().filter(|w| changes(&post, w)) {
             let d = doc! { "post": target, "from": from, "by": &user.id, "what": w.what, "op": w.op, "value": &w.value, "state": "open" };
             let Ok(r) = c.insert_one(d).await else { continue };
-            if decides(user, &post, w.what)
+            if decides(user, &post, w.what).await
                 && let Some(id) = r.inserted_id.as_object_id()
             {
                 let _ = decide(id, user, true).await;
@@ -165,9 +166,23 @@ async fn decide(id: ObjectId, user: &User, accept: bool) -> Result<(), Reply> {
     if pr.get_str("state") != Ok("open") {
         return Err(Reply::error(409, "decided already"));
     }
+    // An edit: the post's text made it (its proposer the writer).
+    if pr.get_str("what") == Ok("edit") {
+        if !decides(user, &post, "edit").await {
+            return Err(Reply::error(403, "the post's author decides, or the right to"));
+        }
+        if accept {
+            let (Ok(base), Ok(text), Ok(by)) = (pr.get_i64("base").or_else(|_| pr.get_i32("base").map(i64::from)), pr.get_str("text"), pr.get_str("by")) else { return Err(Reply::error(500, "the proposal")) };
+            crate::posts::edited(target, base, text, by).await?;
+        }
+        let state = if accept { "accepted" } else { "rejected" };
+        let _ = c.update_one(doc! { "_id": id, "state": "open" }, doc! { "$set": { "state": state, "decided_by": &user.id, "decided": mongodb::bson::DateTime::now() } }).await;
+        println!("[proposal] {} {state} {id}: an edit", user.id);
+        return Ok(());
+    }
     // A translation: its units shown once accepted; no text changed.
     if pr.get_str("what") == Ok("translation") {
-        if !decides(user, &post, "translation") {
+        if !decides(user, &post, "translation").await {
             return Err(Reply::error(403, "the post's author decides, or the right to"));
         }
         let state = if accept { "accepted" } else { "rejected" };
@@ -180,7 +195,7 @@ async fn decide(id: ObjectId, user: &User, accept: bool) -> Result<(), Reply> {
         op: if pr.get_str("op") == Ok("add") { "add" } else { "rm" },
         value: pr.get_str("value").unwrap_or("").to_string(),
     };
-    if !decides(user, &post, w.what) {
+    if !decides(user, &post, w.what).await {
         return Err(Reply::error(403, "the post's author decides, or the right to"));
     }
     if accept && changes(&post, &w) {
@@ -217,7 +232,7 @@ pub async fn put(req: &Req, id: &str) -> Reply {
         Err(_) => None,
     };
     let Some(target) = target else { return Reply::error(404, "the post isn't there") };
-    if decides(&user, &target, pr.get_str("what").unwrap_or("")) {
+    if decides(&user, &target, pr.get_str("what").unwrap_or("")).await {
         return match decide(id, &user, d.accept).await {
             Ok(()) => Reply::json(200, json!({ "state": if d.accept { "accepted" } else { "rejected" } }).to_string()),
             Err(r) => r,
@@ -294,10 +309,11 @@ pub fn moved_out(text: &str, lang: &str) -> String {
     format!("{}{line}{}", &out[..first.start], &out[first.after..])
 }
 
-/// An answer gone: its open proposals with it (accepted ones stay done).
+/// An answer gone: its open proposals of tags and authors with it
+/// (accepted ones stay done); translations and edits are kept for good.
 pub async fn forget(from: ObjectId) {
     if let Some(c) = proposals() {
-        let _ = c.delete_many(doc! { "from": from, "state": "open" }).await;
+        let _ = c.delete_many(doc! { "from": from, "state": "open", "what": { "$in": ["tags", "author"] } }).await;
     }
 }
 
@@ -318,7 +334,7 @@ pub async fn of_answers(ids: &[ObjectId]) -> HashMap<ObjectId, Vec<Document>> {
 /// A proposal as the pages show it: a tag by its name, the post's
 /// author (who decides it, with the rights), the votes (whose), who
 /// proposed and decided it.
-pub fn json(d: &Document, tag_names: &HashMap<String, String>, authors: &HashMap<ObjectId, String>, users: &HashMap<String, Value>) -> Value {
+pub fn json(d: &Document, tag_names: &HashMap<String, String>, authors: &HashMap<ObjectId, Vec<String>>, users: &HashMap<String, Value>) -> Value {
     let what = d.get_str("what").unwrap_or("");
     let value = d.get_str("value").unwrap_or("");
     let post = d.get_object_id("post").ok();
@@ -333,7 +349,7 @@ pub fn json(d: &Document, tag_names: &HashMap<String, String>, authors: &HashMap
         "decided": d.get_datetime("decided").ok().map(|t| t.timestamp_millis()),
         "id": d.get_object_id("_id").map(|o| o.to_hex()).unwrap_or_default(),
         "post": post.map(|o| o.to_hex()),
-        "post_author": post.and_then(|p| authors.get(&p)),
+        "post_writers": post.and_then(|p| authors.get(&p)),
         "what": what,
         "op": d.get_str("op").unwrap_or(""),
         "value": value,
@@ -342,6 +358,9 @@ pub fn json(d: &Document, tag_names: &HashMap<String, String>, authors: &HashMap
         // A translation's: from what, how many units.
         "source": d.get_str("source").ok(),
         "units": d.get_array("units").map(|u| u.len()).ok(),
+        // An edit's: the version it's of, what it changes.
+        "base": d.get_i64("base").or_else(|_| d.get_i32("base").map(i64::from)).ok(),
+        "diff": (what == "edit").then(|| crate::history::diff(d.get_str("was").unwrap_or(""), d.get_str("text").unwrap_or(""))),
     })
 }
 
@@ -354,14 +373,14 @@ pub async fn indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
     Ok(())
 }
 
-/// Posts' authors by id (who decides their proposals).
-pub async fn post_authors(ids: Vec<ObjectId>) -> HashMap<ObjectId, String> {
+/// Posts' writers by id (who decides their proposals: authors.rs `writers`).
+pub async fn post_authors(ids: Vec<ObjectId>) -> HashMap<ObjectId, Vec<String>> {
     let mut out = HashMap::new();
     let Some(p) = posts() else { return out };
-    if let Ok(cur) = p.find(doc! { "_id": { "$in": ids } }).projection(doc! { "author": 1 }).await {
+    if let Ok(cur) = p.find(doc! { "_id": { "$in": ids } }).projection(doc! { "author": 1, "credit_key": 1 }).await {
         for d in cur.try_collect::<Vec<_>>().await.unwrap_or_default() {
-            if let (Ok(id), Ok(a)) = (d.get_object_id("_id"), d.get_str("author")) {
-                out.insert(id, a.to_string());
+            if let Ok(id) = d.get_object_id("_id") {
+                out.insert(id, crate::authors::writers(&d).await);
             }
         }
     }

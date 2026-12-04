@@ -170,6 +170,22 @@ fn from_path(name: &str) -> String {
     form_urlencoded::parse(format!("v={}", name.replace('+', "%2B")).as_bytes()).next().map(|(_, v)| v.into_owned()).unwrap_or_default()
 }
 
+/// Who writes a post: who posted it, and the site's user the table
+/// says is its `<author>` (they edit it and decide what's proposed to
+/// it; anyone else proposes).
+pub async fn writers(post: &Document) -> Vec<String> {
+    let mut out: Vec<String> = post.get_str("author").ok().map(String::from).into_iter().collect();
+    if let Ok(k) = post.get_str("credit_key")
+        && let Some(a) = record_of(k).await
+        && let Ok(u) = a.get_str("user")
+        && !u.is_empty()
+        && !out.iter().any(|x| x == u)
+    {
+        out.push(u.to_string());
+    }
+    out
+}
+
 /// The record a name is in, if any.
 async fn record_of(k: &str) -> Option<Document> {
     authors()?.find_one(doc! { "keys": k }).await.ok()?

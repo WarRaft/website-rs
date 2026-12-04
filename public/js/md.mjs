@@ -343,7 +343,7 @@ export const CALLOUTS = ['note', 'tip', 'important', 'warning', 'caution']
  * (closed by `</tags>`, `</author>`). The server reads them by the same
  * rules (website-rs src/meta.rs).
  */
-export const META = ['title', 'tags', 'reply', 'files', 'preview', 'minimap', 'author', 'tags add', 'tags rm', 'author add', 'author rm', 'lang', 'translation']
+export const META = ['title', 'tags', 'reply', 'files', 'preview', 'minimap', 'author', 'tags add', 'tags rm', 'author add', 'author rm', 'lang', 'translation', 'native', 'edit']
 
 /** The element starting at `a` (a line's start): its name and end, or null. */
 function metaAt(src, a, to) {
@@ -552,12 +552,12 @@ export const BLOCKS = new Set(['meta', 'heading', 'subtext', 'quote', 'callout',
 /**
  * A post's elements read: `{title, tags, reply, files, preview,
  * minimap, author, 'tags add', 'tags rm', 'author add', 'author rm',
- * lang, translation}`
+ * lang, translation, native, edit}`
  * (lists split at whitespace, those given more than once together; a
  * title, a preview, a minimap, an author the last given).
  */
 export function meta(src) {
-    const out = {title: null, tags: [], reply: [], files: [], preview: null, minimap: null, author: null, 'tags add': [], 'tags rm': [], 'author add': null, 'author rm': null, lang: null, translation: null}
+    const out = {title: null, tags: [], reply: [], files: [], preview: null, minimap: null, author: null, 'tags add': [], 'tags rm': [], 'author add': null, 'author rm': null, lang: null, translation: null, native: null, edit: null}
     for (const p of parse(src).parts) {
         if (p.type !== 'meta') continue
         const value = p.parts.find(x => x.text) ? src.slice(...p.parts.find(x => x.text).text).trim() : ''

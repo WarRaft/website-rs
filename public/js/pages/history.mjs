@@ -26,7 +26,7 @@ const counts = r => h('span.diff-counts', {},
     r.removed ? h('span.removed', {}, `−${r.removed}`) : null)
 
 /** The hunks: line numbers, the line (its changed words marked); "⋯" between. */
-function diffView(hunks) {
+export function diffView(hunks) {
     if (!hunks.length) return h('p.text-muted', {}, tr('Текст не изменился.'))
     const rows = []
     hunks.forEach((hk, i) => {

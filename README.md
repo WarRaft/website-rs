@@ -54,6 +54,7 @@ GitHub's markdown takes HTML, say the rest, so any post can be a file
 <preview>6b11…</preview>
 <minimap>6b11…</minimap>
 <lang>ru</lang>
+<native>native CreateUnit takes player id, integer unitid, real x, real y, real face returns unit</native>
 ```
 
 Each at a line's start, outside code blocks and a `>>> ` quote, across
@@ -182,6 +183,38 @@ translated and the rest left as it is.
   original). Under the post: its languages and shares, a note when some
   of it is in another language, Translate.
 
+### Edits proposed
+
+`src/edits.rs`. A post is edited by its writers only: who posted it and
+the site's user its `<author>` names (the authors' table, `user`); so
+an author added to a post edits it too. Anyone else proposes: Propose
+an edit under the post opens its text with `<edit><id> <rev></edit>`
+first; sent, it's an answer (`<reply>` to the post alone) and a
+proposal (`what: edit`) holding the whole new text and the text it was
+made of. Proposals are kept for good and shown to all as a diff under
+their answer. A writer or the right `edits` accepts it (a writer's own
+at once): the post's text becomes it, the proposer the version's
+writer (the history says `proposal`); only if the post is still the
+version it was made of (else "the post has changed since": propose it
+again). An edit keeps what the post answers and adds no files.
+Translations (above) are the other proposal kept for good; tags' and
+authors' go with their answer.
+
+### Natives
+
+`src/natives.rs`. A post describing the game's native (or a function,
+type, global) says so with its declaration whole, one line of JASS:
+`<native>native CreateUnit takes … returns unit</native>`. The server
+reads it: its name, its arguments; a `@param` naming no argument is
+refused. The site shows it as the post's code header. One post a name
+(a unique index): the first is its post, and a later post with the
+same name becomes an edit proposed to that one (above), so a name
+can't be taken and left behind.
+
+- `GET /api/natives/<name>`: `{name, declaration, post, title}`, 404 if none.
+- `GET /api/natives?q=<part>`: names containing it (any case), those
+  starting with it first, at most 50.
+
 ### Series
 
 Posts read in an order (a book, a documentation): their order is a
@@ -308,7 +341,8 @@ are made from it when shown, so a site changing its links changes
 nothing. Edited on the author's page (`PUT /api/authors/<name>`) by the
 right `authors`, and by the site's user a record names (theirs,
 all but who they are). A name nobody linked is an author all the same.
-`/authors` finds them by any name, `/authors/<name>` shows one with
+The user a record names writes the posts crediting them (Edits
+proposed). `/authors` finds them by any name, `/authors/<name>` shows one with
 their profiles and works (`GET /api/posts?credit=<name>`: all their
 names'); the editor suggests known names in `<author>`.
 
@@ -324,6 +358,7 @@ body, no streams, no sessions.
 | --- | --- |
 | `search_posts` | posts by words (title, text, author), tags, author; 50 a page |
 | `get_post` | a post: text, tags, author, files (versions, downloads), its thread; its language and translations, `langs` to read it in them |
+| `find_native` | the post describing a JASS native (function, type, global): by its exact name, or names containing a part |
 | `translation_source` | the text a post's translation from a language is made of |
 | `post_history` | a post's versions: who, when, how, lines added and removed |
 | `get_revision` | a version's source and its unified diff against the one before |
