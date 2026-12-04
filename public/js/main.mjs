@@ -51,6 +51,8 @@ function show() {
         a.toggleAttribute('aria-current', a.getAttribute('href') === path)
     }
     main.replaceChildren()
+    // A list's page gives it its tags (posts.mjs tagged).
+    document.querySelector('.new-post').href = '/new'
     // Kept long by folding (posts.mjs keepInPlace): a new page its own length.
     main.style.minHeight = ''
     const prefix = Object.keys(prefixed).find(p => path.startsWith(p))

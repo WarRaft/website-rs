@@ -70,8 +70,11 @@ function show(el) {
     tip.hidden = false
     const r = el.getBoundingClientRect()
     const t = tip.getBoundingClientRect()
-    const left = Math.max(4, Math.min(r.left + r.width / 2 - t.width / 2, innerWidth - t.width - 4))
-    const below = r.bottom + 6 + t.height < innerHeight
+    // Inside what's seen: a phone's zoomed or a page wider than the screen
+    // has its visual viewport smaller than the window.
+    const v = visualViewport ?? {offsetLeft: 0, offsetTop: 0, width: innerWidth, height: innerHeight}
+    const left = Math.max(v.offsetLeft + 4, Math.min(r.left + r.width / 2 - t.width / 2, v.offsetLeft + v.width - t.width - 4))
+    const below = r.bottom + 6 + t.height < v.offsetTop + v.height
     tip.style.left = `${left}px`
     tip.style.top = `${below ? r.bottom + 6 : r.top - 6 - t.height}px`
 }

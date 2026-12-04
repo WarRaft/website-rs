@@ -114,7 +114,7 @@ export async function postList(box, {tags = [], author, credit} = {}) {
 }
 
 /**
- * A list page: a title, "new post" with those tags, links narrowing it
+ * A list page: a title (the top's "new post" with those tags), links narrowing it
  * by one more tag, the posts.
  * @param {string[]} ids the tags (canonical ids)
  * @param {string[]} narrow tags to offer beside them
@@ -123,9 +123,10 @@ export async function tagged(main, title, ids, about, narrow = ['asset', 'articl
     const tags = await tagsOf(ids)
     title ??= '#' + tags.map(t => t.name).join(' #')
     document.title = `${title} · WarRaft`
-    main.append(h('div.page-head', {},
-        h('h1', {}, title),
-        h('a.button', {href: `/new?tags=${tags.map(t => encodeURIComponent(t.name)).join(',')}`}, icon('plus'), h('span.label', {}, tr('Новый пост')))))
+    main.append(h('h1', {}, title))
+    // The top's "new post" starts one with these tags (main.mjs puts it
+    // back to /new on the next page).
+    document.querySelector('.new-post').href = `/new?tags=${tags.map(t => encodeURIComponent(t.name)).join(',')}`
     if (about) main.append(h('p.text-muted', {}, about))
     const more = await tagsOf(narrow.filter(n => !tags.some(t => t.id === n)))
     if (tags.length && more.length) main.append(h('div.tags.narrow', {}, ...more.map(t => tagLink([...tags, t]))))

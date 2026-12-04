@@ -1,11 +1,16 @@
 import {t} from '../i18n.mjs'
 
-/** The theme's settings: the mode, each theme's background, the defaults. */
+/** The settings: the language, the theme's mode, each theme's background,
+ * the defaults (on a phone the top hasn't the switches). */
 export function settings(main) {
-    document.title = `${t('Тема')} · WarRaft`
+    document.title = `${t('Настройки')} · WarRaft`
     main.innerHTML = `
-        <h1>${t('Тема')}</h1>
+        <h1>${t('Настройки')}</h1>
         <form class="theme-form block">
+            <fieldset>
+                <legend>${t('Язык')}</legend>
+                <lang-switch></lang-switch>
+            </fieldset>
             <fieldset>
                 <legend>${t('Тема')}</legend>
                 <theme-switch></theme-switch>

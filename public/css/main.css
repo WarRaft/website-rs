@@ -191,6 +191,22 @@ lang-switch button[aria-pressed="true"] {
     box-shadow: 0 1px 2px oklch(0 0 0 / 0.25);
 }
 
+/* The top's "new post" (every page): the link's colour; without its
+   name (laptops, phones) a square like the icons beside it. */
+.top-right .new-post {
+    height: 34px;
+    color: var(--link);
+    border-color: var(--link);
+}
+
+/* Where the top's names are off (below 1300 px): the icon alone. */
+@media (max-width: 1299px) {
+    .top-right .new-post {
+        width: 34px;
+        padding: 0;
+    }
+}
+
 /* The tooltip (icons.mjs). */
 .tip {
     position: fixed;
@@ -406,13 +422,6 @@ a.mention:hover {
 .button:hover {
     text-decoration: none;
     background-color: var(--background);
-}
-
-.page-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--gap);
 }
 
 .cards {
@@ -898,6 +907,13 @@ button.tag {
         --gap: 12px;
     }
 
+    /* The language and the theme on /settings (the palette's link): the
+       top's first row is the logo, "new post" and the account. */
+    .top-right lang-switch,
+    .top-right theme-switch {
+        display: none;
+    }
+
     .top {
         flex-wrap: wrap;
         row-gap: 4px;
@@ -936,10 +952,6 @@ button.tag {
     .replies {
         margin-left: 4px;
         padding-left: 8px;
-    }
-
-    .page-head {
-        flex-wrap: wrap;
     }
 
     .row {
