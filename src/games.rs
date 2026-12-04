@@ -143,7 +143,7 @@ pub async fn create(req: &Req) -> Reply {
         Ok(Err(e)) => return Reply::error(400, &e),
         Err(_) => return Reply::error(500, "the map"),
     };
-    let name = if name.is_empty() { format!("{} ({})", map.name.chars().take(20).collect::<String>(), owner_name) } else { name };
+    let name = if name.is_empty() { format!("{} ({})", wc3_host::map::plain(&map.name).split_whitespace().collect::<Vec<_>>().join(" ").chars().take(16).collect::<String>(), owner_name) } else { name };
     let game = {
         let _rt = runtime().enter();
         Game::host(Arc::new(map), Settings::new(&name))
