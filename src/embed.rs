@@ -77,9 +77,17 @@ fn site(lang: &str) -> Embed {
 }
 
 /// What `path` shows (the database asked for posts, tags, users).
-pub async fn of(path: &str, req: &Req) -> Embed {
+/// The site's pages (public/js/main.mjs's `routes`; those with a part,
+/// its `prefixed`, are [`of`]'s: a test keeps both the same).
+pub const PAGES: [&str; 12] = ["/", "/maps", "/models", "/textures", "/tags", "/authors", "/new", "/settings", "/admin", "/files", "/link", "/oauth/authorize"];
+
+/// What `path` shows, and whether it's a page at all (else the SPA says
+/// "not found", and the answer is 404: no address of nothing kept by
+/// search engines as a page). A post or a user's page not there: none.
+pub async fn of(path: &str, req: &Req) -> (Embed, bool) {
     let lang = lang(req);
     let path = path.trim_end_matches('/');
+    let path = if path.is_empty() { "/" } else { path };
     let page = |title: &str, description: &str| Embed { title: format!("{title} · {SITE}"), description: description.into(), kind: "website", ..Default::default() };
     let found = match path {
         "/maps" => Some(page(tr(lang, "Карты"), tr(lang, "Карты Warcraft III: скачать, обсудить, выложить свою."))),
@@ -90,7 +98,9 @@ pub async fn of(path: &str, req: &Req) -> Embed {
         "/new" => Some(page(tr(lang, "Новый пост"), "")),
         "/settings" => Some(page(tr(lang, "Настройки"), "")),
         _ => {
-            if let Some(id) = path.strip_prefix("/post/") {
+            if PAGES.contains(&path) {
+                Some(site(lang))
+            } else if let Some(id) = path.strip_prefix("/post/") {
                 post(id, lang).await
             } else if let Some(tags) = path.strip_prefix("/t/") {
                 let names: Vec<String> = tags.split('+').filter(|t| !t.is_empty()).map(|t| format!("#{}", decode(t))).collect();
@@ -105,7 +115,8 @@ pub async fn of(path: &str, req: &Req) -> Embed {
             }
         }
     };
-    found.filter(|e| !e.title.is_empty()).unwrap_or_else(|| site(lang))
+    let page = found.is_some();
+    (found.filter(|e| !e.title.is_empty()).unwrap_or_else(|| site(lang)), page)
 }
 
 fn decode(s: &str) -> String {

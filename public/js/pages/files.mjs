@@ -133,10 +133,10 @@ export async function authorize(main) {
         }
     }
     main.append(
-        h('div.block', {},
+        h('div.block.panel', {},
             h('p', {}, t('«{name}» просит действовать от имени {user}: читать, писать, править и удалять ваши посты, загружать картинки.', {name: client.name, user: user.name})),
             h('p.text-muted', {}, t('Имя приложение указало само. После разрешения вы вернётесь на {to}. Права модератора и админа через него не работают. Отключить можно в «Моих файлах».', {to: client.to}))),
-        h('div.actions', {},
+        h('div.buttons', {},
             h('button', {type: 'button', onclick: go(true)}, icon('check'), h('span.label', {}, t('Разрешить'))),
             h('button', {type: 'button', onclick: go(false)}, icon('close'), h('span.label', {}, t('Отказать')))),
         status)

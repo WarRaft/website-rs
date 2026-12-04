@@ -61,6 +61,28 @@ a:hover {
     border-radius: var(--radius);
 }
 
+/* A block of text (a page's question, a token shown once). */
+.panel {
+    padding: 12px var(--gap);
+    margin-bottom: 12px;
+}
+
+.panel p {
+    margin: 0 0 8px;
+}
+
+.panel > :last-child {
+    margin-bottom: 0;
+}
+
+/* Buttons side by side under a panel. */
+.buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
 .text-muted {
     color: var(--muted);
 }

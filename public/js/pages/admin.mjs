@@ -83,7 +83,7 @@ async function bots(main) {
         const field = h('input.grow', {type: 'text', readonly: true, value: token})
         const copy = h('button.button', {type: 'button'}, icon('copy'), h('span.label', {}, tr('Копировать')))
         copy.addEventListener('click', () => navigator.clipboard.writeText(token))
-        said.replaceChildren(h('div.block', {}, h('p', {}, tr('Токен бота {name} — показывается один раз:', {name: who})), h('div.row', {}, field, copy)))
+        said.replaceChildren(h('div.block.panel', {}, h('p', {}, tr('Токен бота {name} — показывается один раз:', {name: who})), h('div.row', {}, field, copy)))
     }
     const load = async () => {
         list.replaceChildren(...(await api('bots')).map(b => {

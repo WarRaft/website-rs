@@ -70,11 +70,13 @@ async fn handle(req: hyper::Request<hyper::body::Incoming>) -> Result<Response<h
     } else {
         // A page (no file of that name): index.html, its head the page's
         // own (what a link to it shows).
+        let mut status = 200;
         let file = match public::file(&req.path) {
             Some(f) => Some(f),
             None => match public::index() {
                 Some(mut f) => {
-                    let e = embed::of(&req.path, &req).await;
+                    let (e, page) = embed::of(&req.path, &req).await;
+                    status = if page { 200 } else { 404 };
                     let origin = format!("https://{}", req.header("host").unwrap_or("warraft.org"));
                     let url = format!("{origin}{}", req.path);
                     f.bytes = embed::into_index(&String::from_utf8_lossy(&f.bytes), &embed::head(&e, &origin, &url, embed::discord(&req))).into_bytes();
@@ -84,7 +86,7 @@ async fn handle(req: hyper::Request<hyper::body::Incoming>) -> Result<Response<h
             },
         };
         match file {
-            Some(f) if f.kind.starts_with("text/html") => Reply::new(200, f.kind, f.bytes)
+            Some(f) if f.kind.starts_with("text/html") => Reply::new(status, f.kind, f.bytes)
                 .header("Cache-Control", "no-cache".into())
                 .header("Content-Security-Policy", CSP.into())
                 .header("Referrer-Policy", "strict-origin-when-cross-origin".into()),

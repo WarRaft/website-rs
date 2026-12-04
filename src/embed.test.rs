@@ -38,3 +38,17 @@ fn into_the_index() {
     let real = include_str!("../public/index.html");
     assert!(into_index(real, "<title>X</title>").contains("<title>X</title>") && !into_index(real, "").contains("<!-- meta -->"));
 }
+
+#[test]
+fn the_pages_are_the_spas() {
+    // main.mjs's `routes` and `prefixed` keys, in order.
+    let js = include_str!("../public/js/main.mjs");
+    let keys = |block: &str| -> Vec<String> {
+        let start = js.find(block).unwrap();
+        let body = &js[start..start + js[start..].find("\n}").unwrap()];
+        body.lines().filter_map(|l| l.trim().strip_prefix('\'')).filter_map(|l| l.split_once("':")).map(|(k, _)| k.to_string()).collect()
+    };
+    assert_eq!(keys("const routes = {"), PAGES);
+    // Those `of` reads a part of.
+    assert_eq!(keys("const prefixed = {"), ["/t/", "/post/", "/u/", "/authors/"]);
+}
