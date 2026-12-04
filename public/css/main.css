@@ -839,6 +839,26 @@ button.tag {
     background: none;
 }
 
+/* A <table> (md.mjs tableAt): its own scroll when it's wider. */
+.md table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    border-collapse: collapse;
+    margin: 0.3em 0;
+}
+
+.md :is(th, td) {
+    border: 1px solid color-mix(in oklch, var(--muted) 50%, transparent);
+    padding: 3px 8px;
+    text-align: left;
+    vertical-align: top;
+}
+
+.md th {
+    background: color-mix(in oklch, var(--muted) 15%, transparent);
+}
+
 .spoiler {
     background-color: var(--color);
     color: transparent;

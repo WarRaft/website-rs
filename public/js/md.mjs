@@ -7,7 +7,8 @@
  *
  * Blocks (at a line's start): `# `, `## `, `### ` headings, `-# `
  * small text, `> ` a quoted line, `>>> ` the rest quoted, `- `, `* `,
- * `1. ` list items, ``` code ``` blocks (```lang). Inline: `**bold**`,
+ * `1. ` list items, ``` code ``` blocks (```lang), `<table>` tables (see
+ * `tableAt`). Inline: `**bold**`,
  * `*italic*` and `_italic_`, `__underline__`, `~~strike~~`,
  * `||spoiler||`, `` `code` ``, `[text](https://…)`, bare `https://…`
  * (`<https://…>` too), `\` escaping a mark, `#tag` (a link to the tag's
@@ -16,7 +17,7 @@
  * A node: `{type, from, to, parts}`, `parts` in the text's order, each a
  * node, `{mark: [from, to]}` (a mark: `**`, `# `, `](url)` …) or
  * `{text: [from, to]}`; covering the node's text exactly. Some have more:
- * a heading's `level`, a link's and a url's `href`, a code block's
+ * a heading's `level`, a table cell's `head`, a link's and a url's `href`, a code block's
  * `lang`, a list's `ordered`, an item's `depth`, a hashtag's `tag`, a
  * mention's `name` or `id`, a
  * post's element's (`meta`, see META) `name`.
@@ -202,6 +203,56 @@ function lineBlock(src, a, b) {
     return null
 }
 
+/**
+ * A table: `<table>` and `</table>` each a line of its own, a row a line
+ * between: its cells parted by `|` (those at its ends may be left out;
+ * `\|` and a `|` in `` `code` `` are a cell's), each cell inline text. A
+ * row of only `-`, `:`, `|` and spaces makes the rows above it the head
+ * (GitHub's way); without one there's none.
+ */
+function tableAt(src, a, to) {
+    if (!src.startsWith('<table>', a)) return null
+    const first = src.indexOf('\n', a)
+    if (first < 0 || first >= to || src.slice(a + 7, first).trim()) return null
+    let close = src.indexOf('\n</table>', first - 1)
+    if (close < 0 || close + 9 > to) return null
+    const end = close + 9
+    const parts = [{mark: [a, first + 1]}]
+    const rows = lines(src, first + 1, close).filter(([ra, rb]) => rb > ra || ra < close)
+    const rule = rows.findIndex(([ra, rb]) => rb > ra && /^[\s|:-]+$/.test(src.slice(ra, rb)) && src.slice(ra, rb).includes('-'))
+    rows.forEach(([ra, rb], i) => {
+        if (i === rule || rb === ra) {
+            parts.push({mark: [ra, Math.min(rb + 1, close + 1)]})
+            return
+        }
+        const row = {type: 'row', from: ra, to: rb, parts: []}
+        // The cells' bounds: at each `|` outside code and not escaped.
+        const bars = []
+        let code = false
+        for (let i2 = ra; i2 < rb; i2++) {
+            if (src[i2] === '\\') i2++
+            else if (src[i2] === '`') code = !code
+            else if (src[i2] === '|' && !code) bars.push(i2)
+        }
+        let at = ra
+        const lead = bars[0] !== undefined && !src.slice(ra, bars[0]).trim()
+        if (lead) {
+            row.parts.push({mark: [ra, bars[0] + 1]})
+            at = bars.shift() + 1
+        }
+        const trail = bars.length && !src.slice(bars.at(-1) + 1, rb).trim() ? bars.pop() : -1
+        for (const bar of [...bars, trail >= 0 ? trail : rb]) {
+            row.parts.push({type: 'cell', head: i < rule, from: at, to: bar, parts: inline(src, at, bar)})
+            if (bar < rb) row.parts.push({mark: [bar, bar === trail ? rb : bar + 1]})
+            at = bar + 1
+        }
+        parts.push(row)
+        parts.push({mark: [rb, rb + 1]})
+    })
+    parts.push({mark: [close + 1, end]})
+    return {type: 'table', from: a, to: end, parts}
+}
+
 /** The blocks of `src` from `from` to `to` (`quotes`: whether `>` quotes here). */
 /**
  * A post's own elements (its title, tags, the posts it answers, its
@@ -254,6 +305,18 @@ export function blocks(src, from = 0, to = src.length, quotes = true, top = fals
                 }
                 continue
             }
+        }
+        const table = tableAt(src, a, to)
+        if (table) {
+            parts.push(table)
+            while (k < ls.length && ls[k][1] < table.to) k++
+            if (k < ls.length) {
+                const [, e] = ls[k]
+                pushText(parts, table.to, e)
+                newline(e)
+                k++
+            }
+            continue
         }
         const me = top ? metaAt(src, a, to) : null
         if (me) {
@@ -315,7 +378,7 @@ export function blocks(src, from = 0, to = src.length, quotes = true, top = fals
         let end = k
         while (end + 1 < ls.length) {
             const [na, nb] = ls[end + 1]
-            if (src.startsWith('```', na) || (quotes && src.startsWith('>', na)) || lineBlock(src, na, nb) || (top && metaAt(src, na, to))) break
+            if (src.startsWith('```', na) || (quotes && src.startsWith('>', na)) || lineBlock(src, na, nb) || (top && metaAt(src, na, to)) || tableAt(src, na, to)) break
             end++
         }
         const pb = ls[end][1]
@@ -332,7 +395,7 @@ export function parse(src) {
 }
 
 /** The block types (shown as blocks; the newline after one is theirs). */
-export const BLOCKS = new Set(['meta', 'heading', 'subtext', 'quote', 'list', 'item', 'codeblock'])
+export const BLOCKS = new Set(['meta', 'heading', 'subtext', 'quote', 'list', 'item', 'codeblock', 'table'])
 
 /**
  * A post's elements read: `{title, tags, reply, files, preview,

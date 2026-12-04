@@ -53,6 +53,15 @@ export function render(src, userName) {
             case 'list':
                 el = document.createElement(n.ordered ? 'ol' : 'ul')
                 break
+            case 'table':
+                el = document.createElement('table')
+                break
+            case 'row':
+                el = document.createElement('tr')
+                break
+            case 'cell':
+                el = document.createElement(n.head ? 'th' : 'td')
+                break
             case 'codeblock': {
                 el = document.createElement('pre')
                 const code = add(document.createElement('code'), n)
