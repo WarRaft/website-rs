@@ -1077,10 +1077,19 @@ lang-switch button {
     font-weight: 600;
 }
 
-/* The narrowest phones (360 px): the top's icons narrower too. */
+/* The narrowest phones (360 px, 320 the oldest): the top's icons
+   narrower too. */
 @media (max-width: 380px) {
     .top-right .icon-button {
         width: 30px;
+    }
+
+    .nav {
+        gap: 0;
+    }
+
+    .nav a {
+        padding: 6px 8px;
     }
 }
 
