@@ -7,7 +7,9 @@
 //! `<code-block>` a code block; `[[[text|x.md]]]` a link; `<include
 //! from element-id>` the snippet's text (copied: imported again, again);
 //! `%var%` its `<var>`'s value; a label (labels.list) `#ShortName`;
-//! `<format>`, `<a>`, `<tooltip>`, `<compare>` as Markdown; attribute
+//! `<format>`, `<a>`, `<tooltip>`, `<compare>` as Markdown; `<table
+//! style>` ours (a header row's cells `<th>`); `<procedure>`'s `<step>`s
+//! numbered; a picture found by its name too (Writerside's images folder); attribute
 //! lines, `{id=…}` and `<show-structure/>` gone.
 //! Which file a post is, kept on it (`import: {book, path}`): imported
 //! again, the same posts change.
@@ -136,6 +138,11 @@ impl Folder {
         let mut fence: Option<(&str, bool)> = None;
         let mut compare: Vec<String> = Vec::new();
         let mut titled = made.title.is_none() || depth > 0;
+        // In a table's first row whose cells are its header (Writerside's
+        // `header-row`, its default, and `both`): `<td>` made `<th>`.
+        let mut head_row = false;
+        // `<procedure>`'s `<step>`s numbered, a step's number (bold: its parts may be apart) on its first line.
+        let (mut steps, mut step_open) = (0, false);
         for line in text.lines() {
             let t = line.trim();
             if let Some((close, math)) = fence {
@@ -204,13 +211,60 @@ impl Folder {
             if (t.starts_with('<') && t.ends_with("/>") && !t.contains("</")) || bare.contains(&t) || t.starts_with("<snippet ") || t.starts_with("<var ") {
                 continue;
             }
+            if t.starts_with("<procedure") && t.ends_with('>') {
+                steps = 0;
+                if let Some(title) = attr(t, "title") {
+                    out.push(format!("**{title}**"));
+                }
+                continue;
+            }
+            if t == "<step>" {
+                steps += 1;
+                step_open = true;
+                continue;
+            }
+            if t == "</step>" || t == "</procedure>" {
+                step_open = false;
+                continue;
+            }
+            // `<table style="…">`: ours, `<table>` (and `</table>`) a line of its own.
+            if t.starts_with("<table") && t.ends_with('>') {
+                head_row = !matches!(attr(t, "style").as_deref(), Some("none" | "header-column"));
+                out.push("<table>".into());
+                continue;
+            }
+            if t == "</table>" {
+                head_row = false;
+                out.push(t.into());
+                continue;
+            }
+            let headed;
+            let line = if head_row && t.contains("<td") {
+                headed = line.replace("<td", "<th").replace("</td>", "</th>");
+                &headed
+            } else {
+                line
+            };
+            if head_row && t.starts_with("</tr>") {
+                head_row = false;
+            }
             let mut line = if t.starts_with('#') { attributes_off(line).to_string() } else { line.to_string() };
             for (k, v) in &vars {
                 line = line.replace(k.as_str(), v);
             }
             let line = inline_elements(&line);
             let line = math(&triple_links(&line));
-            out.push(self.links(path, &line, made));
+            let line = self.links(path, &line, made);
+            if step_open && !t.is_empty() {
+                step_open = false;
+                // A paragraph of its own (not joined to the one before).
+                if out.last().is_some_and(|l| !l.trim().is_empty()) {
+                    out.push(String::new());
+                }
+                out.push(format!("**{steps}.** {}", line.trim_start()));
+                continue;
+            }
+            out.push(line);
         }
         if fence.is_some() {
             out.push("```".into());
@@ -252,9 +306,14 @@ impl Folder {
         let (file, anchor) = target.split_once('#').unwrap_or((target, ""));
         let Some(full) = resolve(path, file) else { return target.to_string() };
         if picture {
-            return match self.pictures.get(&full) {
-                Some(url) => {
-                    made.pictures.push(full);
+            // Writerside's: a picture's name, found in its images folder.
+            let named = || {
+                let mut it = self.pictures.iter().filter(|(p, _)| p.rsplit('/').next() == full.rsplit('/').next());
+                it.next().filter(|_| it.next().is_none()).map(|(p, u)| (p.clone(), u))
+            };
+            return match self.pictures.get(&full).map(|u| (full.clone(), u)).or_else(named) {
+                Some((found, url)) => {
+                    made.pictures.push(found);
                     url.clone()
                 }
                 None => {

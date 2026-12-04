@@ -271,7 +271,9 @@ link: followed in the page). Writerside's made ours (`src/import.rs`):
 `{style="note"}` quotes callouts, `$x$` and ```` ```tex ```` formulas,
 `<code-block>`, `[[[text|x.md]]]`, `<include from element-id>` (the
 snippet's text copied), `%var%`, labels `#ShortName`, `<format>`, `<a>`,
-`<tooltip>`, `<compare>`; a paragraph's wrapped lines joined (the site
+`<tooltip>`, `<compare>`, `<table style>` (its header row `<th>`),
+`<procedure>`'s `<step>`s numbered, a picture by its name (Writerside's
+images folder); a paragraph's wrapped lines joined (the site
 breaks a line where it's broken); `languages` renames code blocks'
 (`sql` → `jass`). Each post keeps its file (`import: {book, path}`):
 imported again with `book`, the same posts change (only those whose

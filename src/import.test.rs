@@ -65,3 +65,19 @@ fn paragraphs_lines_joined() {
     let src = "Text one\nand two.\n\n> Quote one\n> and two.\n> [!NOTE]\n\n- item\n  goes on\n- next\n\n```jass\ncall A()\ncall B()\n```\n<math>\nx\ny\n</math>\n<tr><td>a</td></tr>\n<tr><td>b</td></tr>\n## Head\nafter\nhard  \nbreak";
     assert_eq!(unwrap(src), "Text one and two.\n\n> Quote one and two.\n> [!NOTE]\n\n- item goes on\n- next\n\n```jass\ncall A()\ncall B()\n```\n<math>\nx\ny\n</math>\n<tr><td>a</td></tr>\n<tr><td>b</td></tr>\n## Head\nafter hard\nbreak");
 }
+
+#[test]
+fn writersides_tables() {
+    let f = folder(&[("a.md", "# A\n<table style=\"header-row\">\n    <tr>\n        <td>Short</td>\n        <td>Full</td>\n    </tr>\n    <tr>\n        <td>1.26a</td>\n        <td>1.26.0</td>\n    </tr>\n</table>\n\n<table style=\"none\">\n<tr><td>x</td></tr>\n</table>")]);
+    let t = f.convert("a.md").text;
+    assert_eq!(t, "<table>\n    <tr>\n        <th>Short</th>\n        <th>Full</th>\n    </tr>\n    <tr>\n        <td>1.26a</td>\n        <td>1.26.0</td>\n    </tr>\n</table>\n\n<table>\n<tr><td>x</td></tr>\n</table>");
+}
+
+#[test]
+fn writersides_procedures_and_pictures_by_name() {
+    let mut f = folder(&[("topics/a.md", "# A\n<procedure>\n<step>\n\nGet it.\n\n![x](x.png)\n</step>\n<step>\nRun it.\n</step>\n</procedure>")]);
+    f.pictures.insert("images/x.png".into(), "/f/1/x.png".into());
+    let m = f.convert("topics/a.md");
+    assert_eq!(m.text, "**1.** Get it.\n\n![x](/f/1/x.png)\n\n**2.** Run it.");
+    assert_eq!(m.pictures, ["images/x.png"]);
+}
