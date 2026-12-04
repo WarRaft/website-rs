@@ -430,7 +430,7 @@ function composer(o) {
     const conflict = h('div.conflict')
     // Its ```jass blocks' problems (code.rs), told before it's sent; the
     // text sent all the same once it's asked for.
-    const code = h('div.code-problems')
+    const problemsBox = h('div.code-problems')
     let sendAnyway = null
     const key = draftKey(o)
     const draft = sessionStorage.getItem(key)
@@ -547,7 +547,7 @@ function composer(o) {
         h('label', {}, o.compact ? tr('Файлы (или перетащите в текст)') : tr('Файлы и картинки (или перетащите и вставьте прямо в текст)'), picker),
         attached,
         conflict,
-        code,
+        problemsBox,
         h('button', {type: 'submit'}, icon(o.edit ? 'save' : 'send'), h('span.label', {}, o.edit ? tr('Сохранить') : o.reply ? tr('Ответить') : tr('Опубликовать'))),
         status)
     // An edit whose post changed meanwhile: the post as it is now, and
@@ -582,7 +582,7 @@ function composer(o) {
             sendAnyway = value
             form.requestSubmit()
         })
-        code.replaceChildren(
+        problemsBox.replaceChildren(
             h('p', {}, icon('warning'), tr('В коде JASS ошибки синтаксиса (так его читает плагин; имена не проверяются):')),
             h('ul', {}, ...found.map(p => h('li', {}, h('a', {href: '#', onclick: e => {
                 e.preventDefault()
@@ -599,7 +599,7 @@ function composer(o) {
                 const found = await api('code/check', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text: text.value})}).catch(() => [])
                 if (found.length) return codeProblems(found, value)
             }
-            code.replaceChildren()
+            problemsBox.replaceChildren()
             const {id} = await api(o.edit ? `posts/${o.edit.id}` : 'posts', {method: o.edit ? 'PUT' : 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(o.edit ? {text: value, rev: base} : {text: value})})
             sessionStorage.removeItem(key)
             sessionStorage.removeItem(baseKey)
