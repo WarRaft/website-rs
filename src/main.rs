@@ -8,6 +8,7 @@ mod http;
 mod mcp;
 mod meta;
 mod notify;
+mod pixels;
 mod posts;
 mod proposals;
 mod public;

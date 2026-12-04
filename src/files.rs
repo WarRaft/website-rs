@@ -411,27 +411,27 @@ pub async fn upload(req: &Req, body: hyper::body::Incoming) -> Reply {
         let _ = tokio::fs::remove_file(&tmp).await;
         return Reply::error(415, "not an image (PNG, JPEG, GIF, WebP)");
     }
-    // As pixels: kept as lossless WebP (nothing else of the file: no
-    // EXIF), known by what it shows: the same picture in any format, one.
+    // As pixels (pixels.rs): known by what it shows, kept as the smaller
+    // of the file sent without its metadata and lossless WebP.
     // The name as it came, kept whatever it's shown as.
     let original = name.clone();
     let (mut name, mut len) = (name, len);
     if pixels {
         let from = tmp.clone();
-        let made = tokio::task::spawn_blocking(move || as_pixels(&from)).await.map_err(|e| e.to_string()).and_then(|r| r);
+        let made = tokio::task::spawn_blocking(move || std::fs::read(&from).map_err(|e| e.to_string()).and_then(|b| crate::pixels::keep(&b))).await.map_err(|e| e.to_string()).and_then(|r| r);
         match made {
-            Ok((sig, webp)) => {
-                if tokio::fs::write(&tmp, &webp).await.is_err() {
+            Ok(k) => {
+                if k.bytes.len() as i64 > l.image {
+                    let _ = tokio::fs::remove_file(&tmp).await;
+                    return Reply::error(413, &format!("as pixels {} MB: an image is {} MB at most", k.bytes.len() as i64 / MB, l.image / MB));
+                }
+                if tokio::fs::write(&tmp, &k.bytes).await.is_err() {
                     let _ = tokio::fs::remove_file(&tmp).await;
                     return Reply::error(500, "the disk");
                 }
-                if webp.len() as i64 > l.image {
-                    let _ = tokio::fs::remove_file(&tmp).await;
-                    return Reply::error(413, &format!("as pixels {} MB: an image is {} MB at most", webp.len() as i64 / MB, l.image / MB));
-                }
-                (sha, len, kind) = (sig, webp.len() as i64, Some("image/webp"));
+                (sha, len, kind) = (k.key, k.bytes.len() as i64, Some(k.kind));
                 let stem = name.rsplit_once('.').map(|(s, _)| s.to_string()).unwrap_or(name.clone());
-                name = format!("{stem}.webp");
+                name = format!("{stem}.{}", k.ext);
             }
             Err(e) => {
                 let _ = tokio::fs::remove_file(&tmp).await;
@@ -513,27 +513,6 @@ pub async fn upload(req: &Req, body: hyper::body::Incoming) -> Reply {
         f.remove("settle");
     }
     Reply::json(201, json(&f).to_string())
-}
-
-/// An image's pixels: its key (SHA-256 of `pixels1`, width, height, RGBA)
-/// and itself as lossless WebP. At most 8192 px a side, 512 MB decoded.
-fn as_pixels(from: &std::path::Path) -> Result<(String, Vec<u8>), String> {
-    let mut r = image::ImageReader::open(from).and_then(|r| r.with_guessed_format()).map_err(|e| e.to_string())?;
-    let mut lim = image::Limits::default();
-    lim.max_image_width = Some(8192);
-    lim.max_image_height = Some(8192);
-    lim.max_alloc = Some(512 * 1024 * 1024);
-    r.limits(lim);
-    let rgba = r.decode().map_err(|e| e.to_string())?.to_rgba8();
-    let mut hash = Sha256::new();
-    hash.update(b"pixels1");
-    hash.update(rgba.width().to_le_bytes());
-    hash.update(rgba.height().to_le_bytes());
-    hash.update(rgba.as_raw());
-    let key = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
-    let mut out = Vec::new();
-    image::codecs::webp::WebPEncoder::new_lossless(&mut out).encode(rgba.as_raw(), rgba.width(), rgba.height(), image::ExtendedColorType::Rgba8).map_err(|e| e.to_string())?;
-    Ok((key, out))
 }
 
 /// Whether the site has these bytes: a file of them not gone (one being

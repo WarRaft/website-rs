@@ -289,10 +289,15 @@ user's room only for what can't be the site's already (a map's file).
 How it's kept, the uploader says (`X-As`): `file` (the default: its
 bytes as they are, known by their SHA-256: a map, a model, a BLP) or
 `pixels` (an image whose worth is what it shows: a post's picture, a
-map's preview and minimap). As pixels it's decoded (at most 8192 px a
-side) and kept as lossless WebP, nothing else of the file (no EXIF),
-known by the SHA-256 of `pixels1`, its width, height and RGBA: the same
-picture in any format is one blob, so a map's preview, the same in each
+map's preview and minimap). As pixels (`src/pixels.rs`) it's decoded
+(at most 8192 px a side, turned as its EXIF says), known by the SHA-256
+of `pixels1`, its width, height and RGBA, and kept as the smaller of two
+files showing exactly that: the one sent with nothing but the picture
+(a JPEG without EXIF, XMP, IPTC, comments; a PNG without its text; a
+WebP without EXIF, XMP; the colour profile kept) or lossless WebP. A
+JPEG photo stays a JPEG (lossless WebP of its pixels is several times
+bigger: the JPEG's noise kept exactly), a screenshot mostly becomes
+WebP; never encoded with loss. The same picture in any format is one blob, so a map's preview, the same in each
 version, takes its owner's room once. Every upload is a record of its
 own all the same (`file`), with the name as it came (`original`; the
 name shown may differ: `.webp` for pixels). An admin marks a file `exempt`:
