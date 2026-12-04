@@ -50,6 +50,8 @@ async fn handle(req: hyper::Request<hyper::body::Incoming>) -> Result<Response<h
     }
     let reply = if let Some(path) = req.path.strip_prefix("/files/").filter(|_| req.method == Method::GET || req.method == Method::HEAD) {
         files::serve(path).await
+    } else if let Some(id) = req.path.strip_prefix("/og/").and_then(|p| p.strip_suffix(".jpg")).filter(|_| req.method == Method::GET || req.method == Method::HEAD) {
+        files::og_jpeg(id).await
     } else if let Some(api) = req.path.strip_prefix("/api/") {
         api_reply(api, &req).await
     } else if req.path == "/mcp" {

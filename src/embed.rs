@@ -149,7 +149,14 @@ async fn post(id: &str, lang: &str) -> Option<Embed> {
     let files = crate::files::by_ids(&ids).await;
     let image = ids.iter().find_map(|id| {
         let f = files.iter().find(|f| f.get_str("_id") == Ok(id.as_str()))?;
-        (f.get_bool("image").unwrap_or(false) && !f.get_bool("gone").unwrap_or(false)).then(|| crate::files::json(f)["url"].as_str().map(String::from))?
+        if !f.get_bool("image").unwrap_or(false) || f.get_bool("gone").unwrap_or(false) {
+            return None;
+        }
+        // A WebP as JPEG: Telegram shows no WebP (files::og_jpeg).
+        if f.get_str("type") == Ok("image/webp") {
+            return Some(format!("/og/{id}.jpg"));
+        }
+        crate::files::json(f)["url"].as_str().map(String::from)
     });
 
     let title = p.get_str("title").ok().filter(|t| !t.is_empty()).map(String::from).unwrap_or(poster);
