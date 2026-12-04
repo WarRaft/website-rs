@@ -71,7 +71,8 @@ export function render(src, o = {}) {
                 if (afterBlock && src[a] === '\n') a++
                 // The text's start: not blank lines (those after its elements).
                 if (node.type === 'doc' && !parent.childNodes.length) while (a < b && src[a] === '\n') a++
-                if (node.type === 'codeblock' && src[b - 1] === '\n') b--
+                // A code block's last newline (before its closing ```).
+                if (node.type === 'codeblock' && src[b - 1] === '\n' && p === node.parts.findLast(x => x.text)) b--
                 if (a < b) parent.append(src.slice(a, b))
                 afterBlock = false
                 continue
