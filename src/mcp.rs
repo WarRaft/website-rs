@@ -86,10 +86,10 @@ fn write_tools() -> Value {
         {
             "name": "replace_in_post",
             "title": "Change parts of a WarRaft post",
-            "description": "The user's own post changed in place: each edit's `old` (exact text of its source, as get_post's `source` has it, found once: give enough around it) made `new`, in order; all or none. For a small change: the rest of the post isn't sent.",
+            "description": "The user's own post changed in place: each edit's `old` (exact text of its source, as get_post's `source` has it, found once: give enough around it; or with `all` every time it's there) made `new`, in order; all or none. For a small change: the rest of the post isn't sent.",
             "inputSchema": { "type": "object", "properties": {
                 "id": { "type": "string" },
-                "edits": { "type": "array", "items": { "type": "object", "properties": { "old": { "type": "string" }, "new": { "type": "string" } }, "required": ["old", "new"] } }
+                "edits": { "type": "array", "items": { "type": "object", "properties": { "old": { "type": "string" }, "new": { "type": "string" }, "all": { "type": "boolean" } }, "required": ["old", "new"] } }
             }, "required": ["id", "edits"] },
             "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": true },
         },
@@ -392,6 +392,7 @@ async fn call(name: &str, args: &Value, site: &str, who: As<'_>) -> Result<Value
                 let start: String = old.chars().take(60).collect();
                 match (old.is_empty(), text.matches(old).count()) {
                     (true, _) => return Err("old: the text to change".into()),
+                    (_, n) if n > 0 && e["all"].as_bool() == Some(true) => text = text.replace(old, new),
                     (_, 1) => text = text.replacen(old, new, 1),
                     (_, 0) => return Err(format!("not in the post: {start}")),
                     (_, n) => return Err(format!("{n} times in the post (give more around it): {start}")),
