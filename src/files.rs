@@ -743,23 +743,6 @@ async fn purge(urls: Vec<String>) {
     }
 }
 
-/// Once (the files before `charged`): of each bytes the first uploaded
-/// counted at its size, the rest at nothing.
-pub async fn charge_old() {
-    let Some(c) = files() else { return };
-    let Ok(cur) = c.find(doc! { "charged": { "$exists": false } }).sort(doc! { "created": 1 }).await else { return };
-    let list: Vec<Document> = cur.try_collect().await.unwrap_or_default();
-    for f in &list {
-        let (Ok(id), Ok(sha)) = (f.get_str("_id"), f.get_str("sha256")) else { continue };
-        let earlier = c.find_one(doc! { "sha256": sha, "_id": { "$ne": id }, "charged": { "$gt": 0_i64 } }).await.is_ok_and(|x| x.is_some());
-        let charge = if earlier { 0 } else { f.get_i64("size").unwrap_or(0) };
-        let _ = c.update_one(doc! { "_id": id }, doc! { "$set": { "charged": charge } }).await;
-    }
-    if !list.is_empty() {
-        println!("[files] {} files' charge set", list.len());
-    }
-}
-
 /// At start, then every hour: what a reboot left half done finished
 /// (each step made again changes nothing), replaced versions' bytes gone
 /// [`KEEP_DAYS`] after (their records kept: the links lead on).
