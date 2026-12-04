@@ -387,7 +387,7 @@ user's, said nowhere.
 
 `/mcp/me`'s tools: `/mcp`'s (reading; `get_post` with the post's
 `source` and `rev`) and `whoami`, `create_post`, `edit_post`,
-`delete_post`, `upload_image` (base64, kept as pixels), `my_files`,
+`replace_in_post` (old → new, the rest not sent), `delete_post`, `upload_image` (base64, kept as pixels), `my_files`,
 `delete_file`, `deleted_posts`, `restore_post`; `get_post` gives a post's
 `images` too.
 
