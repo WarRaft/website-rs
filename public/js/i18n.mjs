@@ -67,6 +67,7 @@ const STRINGS = {
     'Пост': ['Post', '帖子'],
     'Ответ на': ['An answer to', '回复的是'],
     'Ссылка на этот ответ': ['A link to this answer', '此回复的链接'],
+    'Показать здесь': ['Show here', '在此显示'],
     'Нет поста с таким названием': ['No post has this title', '没有此标题的帖子'],
     'Продолжить ветку ({n}) →': ['Continue the thread ({n}) →', '继续查看此分支（{n}）→'],
     'Свернуть': ['Fold', '收起'],
@@ -242,10 +243,11 @@ const STRINGS = {
     'Картинка, МБ (до 100)': ['An image, MB (up to 100)', '单张图片，MB（最多 100）'],
     // The theme's page.
     'Фон': ['Background', '背景'],
+    'Акцент (ссылки)': ['Accent (links)', '强调色（链接）'],
     'Светлой темы': ['The light theme’s', '浅色主题'],
     'Тёмной темы': ['The dark theme’s', '深色主题'],
     'Цвета по умолчанию': ['Default colours', '默认颜色'],
-    'Остальные цвета сайта выводятся из фона, так что текст читается при любом выборе.': ['The site’s other colours come from the background, so the text reads whatever you pick.', '站点的其他颜色都由背景推导，所以无论怎么选，文字都清晰可读。'],
+    'Остальные цвета сайта выводятся из фона и акцента, так что текст читается при любом выборе.': ['The site’s other colours come from the background and the accent, so the text reads whatever you pick.', '站点的其他颜色都由背景和强调色推导，所以无论怎么选，文字都清晰可读。'],
 }
 
 const KEY = 'lang'

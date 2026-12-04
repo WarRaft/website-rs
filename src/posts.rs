@@ -229,8 +229,10 @@ pub async fn one(req: &Req, id: &str) -> Reply {
     }
     thread.sort_by_key(|p| p.get_object_id("_id").ok());
     let series = crate::series::of(id, &to).await;
+    // Its contents' posts (folded in its thread).
+    let contents: Vec<String> = crate::series::items(&post).await.into_iter().flatten().map(|i| i.to_hex()).collect();
     let post = to_json(vec![post], &lang).await[0].clone();
-    Reply::json(200, json!({ "post": post, "answers": to_json(to, &lang).await, "thread": to_json(thread, &lang).await, "more": more, "series": series }).to_string())
+    Reply::json(200, json!({ "post": post, "answers": to_json(to, &lang).await, "thread": to_json(thread, &lang).await, "more": more, "series": series, "contents": contents }).to_string())
 }
 
 #[derive(Deserialize)]

@@ -172,6 +172,12 @@ function actions(p, user, {onReply, onEdit, onDeleted}) {
         user?.id === p.author.id || user?.rights?.includes('delete_posts') ? del : null)
 }
 
+/** A long post's reply button again at its end (no scrolling up to answer). */
+const replyFoot = (user, onReply) => user && h('div.post-foot', {}, h('button.small', {type: 'button', onclick: onReply}, icon('reply'), tr('Ответить')))
+
+/** A text long enough for a reply button at its end too. */
+const LONG = 1500
+
 /**
  * `el` back where it was (`top`, its top on screen before a change):
  * the page scrolled by what moved it; the page kept long enough for
@@ -299,7 +305,8 @@ export async function post(main, id) {
         pictures(p),
         p.text ? render(p.text, {post: p.id, by: p.author?.id}) : null,
         filesOf(p),
-        p.tags.length ? h('div.tags', {}, ...p.tags.map(t => tagLink([t]))) : null)
+        p.tags.length ? h('div.tags', {}, ...p.tags.map(t => tagLink([t]))) : null,
+        (p.text?.length ?? 0) > LONG ? replyFoot(user, () => replyUnder(head, p.id, 0)) : null)
     if (user && hasDraft(p.id)) replyUnder(head, p.id, 0, false)
     if (v.series) main.append(series())
     main.append(head)
@@ -314,35 +321,59 @@ export async function post(main, id) {
         children.get(parent).push(t)
     }
     const count = id => (children.get(id) ?? []).reduce((n, c) => n + 1 + count(c.id), 0)
+    // The contents' posts (a series: each read on its own page) folded to their titles.
+    const contents = new Set(v.contents ?? [])
     const node = (t, depth) => {
         const kids = children.get(t.id) ?? []
+        const folded = contents.has(t.id)
+        const content = h('div.reply-content', {hidden: folded},
+            proposalsOf(t, user, () => again(`p-${t.id}`)),
+            pictures(t),
+            t.text ? render(t.text, {post: t.id, by: t.author?.id}) : null,
+            filesOf(t),
+            t.tags.length ? h('div.tags', {}, ...t.tags.map(tag => tagLink([tag]))) : null,
+            (t.text?.length ?? 0) > LONG ? replyFoot(user, () => replyUnder(body, t.id, depth)) : null)
         const body = h('div.reply-body', {},
             metaRow(h('div.meta.text-muted', {},
                 byline(t.author), ' · ',
                 h('a.text-muted', {href: `/post/${t.id}`, 'data-tip': tr('Ссылка на этот ответ')}, when(t.created)), edited(t)),
                 actions(t, user, {onReply: () => replyUnder(body, t.id, depth), onEdit: () => editIn(body, t), onDeleted: () => again()})),
-            t.title ? h('div.post-head', {}, h('h4', {}, t.title), versionBadge(t)) : null,
-            proposalsOf(t, user, () => again(`p-${t.id}`)),
-            pictures(t),
-            t.text ? render(t.text, {post: t.id, by: t.author?.id}) : null,
-            filesOf(t),
-            t.tags.length ? h('div.tags', {}, ...t.tags.map(tag => tagLink([tag]))) : null)
+            t.title ? h('div.post-head', {}, h('h4', {}, folded ? h('a', {href: `/post/${t.id}`}, t.title) : t.title), versionBadge(t)) : null,
+            content)
+        if (folded) {
+            const open = h('button.icon-button.small.reply-fold', {type: 'button', 'aria-expanded': 'false', 'aria-label': tr('Показать здесь'), 'data-tip': tr('Показать здесь')}, icon('more'))
+            open.addEventListener('click', () => {
+                const before = body.getBoundingClientRect().top
+                const shut = content.hidden = !content.hidden
+                const tip = shut ? tr('Показать здесь') : tr('Свернуть')
+                open.dataset.tip = tip
+                open.setAttribute('aria-label', tip)
+                open.setAttribute('aria-expanded', String(!shut))
+                keepInPlace(body, before)
+            })
+            body.querySelector('.meta-row > .actions').prepend(open)
+        }
         if (user && hasDraft(t.id)) replyUnder(body, t.id, depth, false)
         const el = h('div.reply', {id: `p-${t.id}`}, body)
         if (kids.length && depth >= NEST) {
             el.append(h('a.reply-more', {href: `/post/${t.id}`}, tr('Продолжить ветку ({n}) →', {n: count(t.id)})))
         } else if (kids.length) {
             const replies = h('div.replies', {}, ...kids.map(k => node(k, depth + 1)))
-            // Folded by the chevron beside its actions, how many beside it.
-            const fold = h('button.icon-button.small.reply-fold', {type: 'button', 'aria-expanded': 'true', 'aria-label': tr('Свернуть'), 'data-tip': tr('Свернуть')}, h('span.reply-count', {}, String(count(t.id))), icon('more'))
-            fold.addEventListener('click', () => {
-                // The post folded or unfolded stays where it is on screen.
-                const before = body.getBoundingClientRect().top
-                const shut = replies.hidden = !replies.hidden
+            // Folded by the chevron beside its actions, how many beside it
+            // (a contents' post's at first).
+            const fold = h('button.icon-button.small.reply-fold', {type: 'button'}, h('span.reply-count', {}, String(count(t.id))), icon('more'))
+            const shutAs = shut => {
+                replies.hidden = shut
                 const tip = shut ? tr('Развернуть ({n})', {n: count(t.id)}) : tr('Свернуть')
                 fold.dataset.tip = tip
                 fold.setAttribute('aria-label', tip)
                 fold.setAttribute('aria-expanded', String(!shut))
+            }
+            shutAs(folded)
+            fold.addEventListener('click', () => {
+                // The post folded or unfolded stays where it is on screen.
+                const before = body.getBoundingClientRect().top
+                shutAs(!replies.hidden)
                 keepInPlace(body, before)
             })
             body.querySelector('.meta-row > .actions').append(fold)

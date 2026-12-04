@@ -5,7 +5,9 @@
  background's lightness is held in a band (the text on it always
  readable whatever colour is picked), its chroma held low (never
  garish); the text is the background's hue at a fixed lightness; muted
- text a mix of the text and the block, not transparency.
+ text a mix of the text and the block, not transparency. The links the
+ user's accent (--accent-light / --accent-dark): its hue and chroma (held
+ in a band: never grey, never garish), the theme's lightness.
 */
 :root,
 :root.light {
@@ -14,7 +16,7 @@
     --blockBackground: oklch(from var(--background) calc(l + 0.05) c h);
     --color: oklch(from var(--background) 0.2 min(c, 0.03) h);
     --muted: color-mix(in oklch, var(--color) 54%, var(--blockBackground));
-    --link: oklch(from var(--background) 0.45 0.15 250);
+    --link: oklch(from var(--accent-light, #2563eb) 0.45 clamp(0.06, c, 0.16) h);
 }
 
 :root.dark {
@@ -23,10 +25,11 @@
     --blockBackground: oklch(from var(--background) calc(l + 0.06) c h);
     --color: oklch(from var(--background) 0.93 min(c, 0.02) h);
     --muted: color-mix(in oklch, var(--color) 62%, var(--blockBackground));
-    --link: oklch(from var(--background) 0.78 0.12 250);
+    --link: oklch(from var(--accent-dark, #60a5fa) 0.78 clamp(0.06, c, 0.13) h);
 }
 
 :root {
+    scroll-padding-top: 5rem;
     --gap: 16px;
     --width: 960px;
     --radius: 6px;
@@ -180,8 +183,13 @@ a:hover {
 }
 
 /* The top: the logo, the sections, the theme and the sign-in; on a
-   phone two rows (the logo and the rest, then the sections' icons). */
+   phone two rows (the logo and the rest, then the sections' icons).
+   Kept in sight (no scrolling up to go elsewhere); what's scrolled to
+   (a heading, an answer) stops below it. */
 .top {
+    position: sticky;
+    top: 0;
+    z-index: 15;
     display: flex;
     align-items: center;
     gap: var(--gap);
@@ -646,6 +654,7 @@ a.mention:hover {
 }
 
 /* Folded (its own display would show it anyway). */
+.reply-content[hidden],
 .replies[hidden] {
     display: none;
 }
@@ -796,7 +805,6 @@ button.tag {
 
 .md :is(h3, h4, h5) {
     margin: 0.4em 0 0.2em;
-    scroll-margin-top: 5rem;
 }
 
 /* A heading's link (its #…): seen on pointing at it. */
@@ -1068,6 +1076,8 @@ button.tag {
 @media (max-width: 600px) {
     :root {
         --gap: 12px;
+        /* The top's two rows. */
+        scroll-padding-top: 7rem;
     }
 
     /* The language and the theme on /settings (the palette's link): the
@@ -1527,4 +1537,17 @@ a.credit {
         grid-column: 1 / -1;
         grid-row: 1;
     }
+}
+
+/* A long post's reply button at its end too. */
+.post-foot {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: var(--gap);
+}
+
+.post-foot button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
 }

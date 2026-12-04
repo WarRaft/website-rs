@@ -1,6 +1,6 @@
 import {t} from '../i18n.mjs'
 
-/** The settings: the language, the theme's mode, each theme's background,
+/** The settings: the language, the theme's mode, each theme's background and accent,
  * the defaults (on a phone the top hasn't the switches). */
 export function settings(main) {
     document.title = `${t('Настройки')} · WarRaft`
@@ -20,17 +20,25 @@ export function settings(main) {
                 <label><input type="color" name="base-light"> ${t('Светлой темы')}</label>
                 <label><input type="color" name="base-dark"> ${t('Тёмной темы')}</label>
             </fieldset>
+            <fieldset>
+                <legend>${t('Акцент (ссылки)')}</legend>
+                <label><input type="color" name="accent-light"> ${t('Светлой темы')}</label>
+                <label><input type="color" name="accent-dark"> ${t('Тёмной темы')}</label>
+            </fieldset>
             <button type="reset">${t('Цвета по умолчанию')}</button>
         </form>
-        <p class="text-muted">${t('Остальные цвета сайта выводятся из фона, так что текст читается при любом выборе.')}</p>`
+        <p class="text-muted">${t('Остальные цвета сайта выводятся из фона и акцента, так что текст читается при любом выборе.')}</p>`
     const form = main.querySelector('form')
     const show = () => {
         form.elements['base-light'].value = Theme.base('light')
         form.elements['base-dark'].value = Theme.base('dark')
+        form.elements['accent-light'].value = Theme.base('accent-light')
+        form.elements['accent-dark'].value = Theme.base('accent-dark')
     }
     form.addEventListener('input', e => {
         if (e.target.name === 'base-light') Theme.setBase('light', e.target.value)
         if (e.target.name === 'base-dark') Theme.setBase('dark', e.target.value)
+        if (e.target.name?.startsWith('accent-')) Theme.setBase(e.target.name, e.target.value)
     })
     form.addEventListener('reset', e => {
         e.preventDefault()

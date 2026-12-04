@@ -20,8 +20,9 @@ and the rest, and the games hosted for wc3-launcher's lobby.
 - **Sign-in by Discord only**: no passwords, no accounts of our own
   (Discord's OAuth; the user is their Discord id).
 - **Minimal design**: the look is the user's (the theme: light, dark or
-  the system's, each made of one background colour the user picks;
-  `public/css/main.css`, OKLCH), so the pages are plain structure. The
+  the system's, each made of one background colour the user picks, and
+  an accent, the links', its lightness the theme's; `public/css/main.css`,
+  OKLCH), so the pages are plain structure. The top stays in sight. The
   theme's switch three buttons together (light, the system's, dark:
   `theme-switch.mjs`); icons SVG (`icons.mjs`, the text's colour), their
   names as tooltips; on a phone the top two rows, the sections icons.
@@ -148,7 +149,9 @@ numbered list of links in the post they answer, its contents (`1.
 written: a post there gets its place (`src/series.rs`; `GET
 /api/posts/<id>`'s `series`: `{of, n, count, prev, next}`) and its page a
 bar above and below it, ← the one before, the contents, the one after →
-(the contents' card not shown again).
+(the contents' card not shown again). On the contents' page its posts
+(`contents`) are folded to their titles in the thread, shown there on
+asking. A long post (and answer) has its reply button at its end too.
 
 ### History
 

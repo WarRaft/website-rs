@@ -1,10 +1,12 @@
 // The theme, before the page is drawn (no flash): light, dark or the
 // system's (auto), and each theme's background, the colour the rest of
-// the page's colours are made of (main.css, OKLCH). Kept in localStorage.
+// the page's colours are made of (main.css, OKLCH), and its accent (the
+// links': its hue and chroma, the lightness the theme's). Kept in
+// localStorage.
 (() => {
     const modeKey = 'theme-mode'
     const baseKey = 'theme-base'
-    const defaults = {light: '#cccccc', dark: '#18191a'}
+    const defaults = {light: '#cccccc', dark: '#18191a', 'accent-light': '#2563eb', 'accent-dark': '#60a5fa'}
     const root = document.documentElement
     const system = matchMedia('(prefers-color-scheme: dark)')
 
@@ -22,7 +24,7 @@
     let mode = read(modeKey, v => v === 'light' || v === 'dark', 'auto')
     const base = {...defaults}
     const stored = read(baseKey, v => v && typeof v === 'object', {})
-    for (const t of ['light', 'dark']) if (isHex(stored[t])) base[t] = stored[t]
+    for (const t in defaults) if (isHex(stored[t])) base[t] = stored[t]
 
     const listeners = new Set()
 
@@ -35,6 +37,8 @@
         root.classList.toggle('light', t === 'light')
         root.style.setProperty('--base-light', base.light)
         root.style.setProperty('--base-dark', base.dark)
+        root.style.setProperty('--accent-light', base['accent-light'])
+        root.style.setProperty('--accent-dark', base['accent-dark'])
         // The browser's bar the page's background.
         const meta = document.querySelector('meta[name="theme-color"]')
         if (meta && document.readyState !== 'loading') meta.content = getComputedStyle(root).backgroundColor
@@ -59,9 +63,9 @@
         toggle() {
             this.mode = shown() === 'dark' ? 'light' : 'dark'
         },
-        /** @param {'light'|'dark'} t */
+        /** @param {'light'|'dark'|'accent-light'|'accent-dark'} t */
         base: t => base[t],
-        /** @param {'light'|'dark'} t @param {string} hex */
+        /** @param {'light'|'dark'|'accent-light'|'accent-dark'} t @param {string} hex */
         setBase(t, hex) {
             if (!isHex(hex) || !(t in base)) return
             base[t] = hex

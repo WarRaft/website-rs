@@ -64,21 +64,26 @@ pub async fn by_titles(asked: &[String], by: &str) -> mongodb::error::Result<Has
     Ok(out)
 }
 
+/// A post's contents: each item's post (None: no post has that title).
+pub async fn items(book: &Document) -> Vec<Option<ObjectId>> {
+    let items = contents(book.get_str("text").unwrap_or(""));
+    let titles: Vec<String> = items.iter().filter_map(|i| if let Item::Title(t) = i { Some(t.clone()) } else { None }).collect();
+    let found = by_titles(&titles, book.get_str("author").unwrap_or("")).await.unwrap_or_default();
+    items
+        .iter()
+        .map(|i| match i {
+            Item::Id(id) => Some(*id),
+            Item::Title(t) => found.get(&t.to_lowercase()).copied(),
+        })
+        .collect()
+}
+
 /// Where `id` is in the contents of a post it answers (`answered`, the
 /// first that has it): `{of, n, count, prev, next}`, each post `{id, title}`.
 pub async fn of(id: ObjectId, answered: &[Document]) -> Option<Value> {
     let c = crate::db()?.collection::<Document>("post");
     for book in answered {
-        let items = contents(book.get_str("text").unwrap_or(""));
-        if items.is_empty() {
-            continue;
-        }
-        let titles: Vec<String> = items.iter().filter_map(|i| if let Item::Title(t) = i { Some(t.clone()) } else { None }).collect();
-        let found = by_titles(&titles, book.get_str("author").unwrap_or("")).await.ok()?;
-        let ids: Vec<Option<ObjectId>> = items.iter().map(|i| match i {
-            Item::Id(id) => Some(*id),
-            Item::Title(t) => found.get(&t.to_lowercase()).copied(),
-        }).collect();
+        let ids = items(book).await;
         let Some(at) = ids.iter().position(|i| *i == Some(id)) else { continue };
         let near = |k: Option<usize>| k.and_then(|k| ids.get(k).copied().flatten());
         let (prev, next) = (near(at.checked_sub(1)), near(Some(at + 1)));
