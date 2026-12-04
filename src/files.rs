@@ -874,21 +874,6 @@ pub async fn indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
     Ok(())
 }
 
-/// Once (the blobs before `short`, the files before `original`): given them.
-pub async fn once() {
-    let (Some(b), Some(c)) = (blobs(), files()) else { return };
-    let list: Vec<Document> = match b.find(doc! { "short": { "$exists": false } }).await {
-        Ok(cur) => cur.try_collect().await.unwrap_or_default(),
-        Err(_) => return,
-    };
-    for x in &list {
-        let _ = b.update_one(doc! { "_id": x.get_str("_id").unwrap_or("") }, doc! { "$set": { "short": new_id() } }).await;
-    }
-    let pipeline = vec![doc! { "$set": { "original": "$name" } }];
-    let r = c.update_many(doc! { "original": { "$exists": false } }, pipeline).await;
-    println!("[files] once: {} blobs' short ids, {} files' original names", list.len(), r.map(|r| r.modified_count).unwrap_or(0));
-}
-
 /// A blob's short id (the addresses of what's made of it, derived.rs).
 pub async fn short_of(sha: &str) -> Option<String> {
     blobs()?.find_one(doc! { "_id": sha }).await.ok()??.get_str("short").ok().map(String::from)
