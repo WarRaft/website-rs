@@ -152,11 +152,8 @@ async fn post(id: &str, lang: &str) -> Option<Embed> {
         if !f.get_bool("image").unwrap_or(false) || f.get_bool("gone").unwrap_or(false) {
             return None;
         }
-        // A WebP as JPEG: Telegram shows no WebP (files::og_jpeg).
-        if f.get_str("type") == Ok("image/webp") {
-            return Some(format!("/og/{id}.jpg"));
-        }
-        crate::files::json(f)["url"].as_str().map(String::from)
+        // Made of its bytes for links (Telegram shows no WebP; derived.rs).
+        f.get_str("sha256").ok().map(|sha| crate::derived::LINK.url(sha))
     });
 
     let title = p.get_str("title").ok().filter(|t| !t.is_empty()).map(String::from).unwrap_or(poster);

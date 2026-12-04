@@ -68,11 +68,11 @@ const EXTENSIONS: &[&str] = &[
 ];
 
 /// Where the files are: `FILES_DIR`, else `files` here.
-fn dir() -> PathBuf {
+pub fn dir() -> PathBuf {
     std::env::var("FILES_DIR").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from("files"))
 }
 
-fn path_of(sha: &str) -> PathBuf {
+pub fn path_of(sha: &str) -> PathBuf {
     dir().join(&sha[..2]).join(sha)
 }
 
@@ -475,6 +475,7 @@ async fn release(id: &str, sha: &str) {
 async fn drop_empty(b: &mongodb::Collection<Document>, sha: &str) {
     if b.delete_one(doc! { "_id": sha, "files": { "$size": 0 } }).await.is_ok_and(|r| r.deleted_count == 1) {
         let _ = tokio::fs::remove_file(path_of(sha)).await;
+        crate::derived::forget(sha).await;
     }
 }
 
@@ -623,42 +624,6 @@ pub async fn serve(path: &str) -> Reply {
         .header("Content-Security-Policy", "default-src 'none'; sandbox".into())
 }
 
-/// GET /og/<id>.jpg: an image file as a JPEG at most 1200 px wide, for
-/// what links show (Telegram shows no WebP; embed.rs names it for a WebP).
-/// Made once, kept beside the files (`og/<sha>.jpg`); its bytes the
-/// file's for ever, as the file's own.
-pub async fn og_jpeg(id: &str) -> Reply {
-    // Not kept (Cloudflare's copy of a 404 would outlive a fix).
-    let none = || Reply::new(404, "text/plain", "").header("Cache-Control", "no-store".into());
-    let Some(c) = files().filter(|_| is_id(id)) else { return none() };
-    let Ok(Some(f)) = c.find_one(doc! { "_id": id, "uploading": { "$ne": true }, "image": true }).await else { return none() };
-    let Ok(sha) = f.get_str("sha256") else { return none() };
-    let made = dir().join("og").join(format!("{sha}.jpg"));
-    if !made.is_file() {
-        let (from, to) = (path_of(sha), made.clone());
-        let done = tokio::task::spawn_blocking(move || -> Result<(), String> {
-            // Kept by its hash (no extension): the type by its bytes.
-            let img = image::ImageReader::open(&from).and_then(|r| r.with_guessed_format()).map_err(|e| e.to_string())?.decode().map_err(|e| e.to_string())?;
-            let img = if img.width() > 1200 { img.resize(1200, u32::MAX, image::imageops::FilterType::Lanczos3) } else { img };
-            std::fs::create_dir_all(to.parent().unwrap()).map_err(|e| e.to_string())?;
-            // Written aside, then named: a half-written one never served.
-            let part = to.with_extension("part");
-            let mut out = std::io::BufWriter::new(std::fs::File::create(&part).map_err(|e| e.to_string())?);
-            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 88).encode_image(&img.to_rgb8()).map_err(|e| e.to_string())?;
-            drop(out);
-            std::fs::rename(&part, &to).map_err(|e| e.to_string())
-        })
-        .await;
-        if let Ok(Err(e)) | Err(e) = done.map_err(|e| e.to_string()) {
-            eprintln!("[files] {id} as JPEG: {e}");
-            return none();
-        }
-    }
-    let Ok(file) = tokio::fs::File::open(&made).await else { return none() };
-    let len = file.metadata().await.map(|m| m.len()).unwrap_or(0);
-    Reply::file("image/jpeg", file, len).header("Cache-Control", "public, max-age=31536000, immutable".into())
-}
-
 /// Files a post may have: ids of the poster's own (an admin's: anyone's).
 pub async fn for_post(ids: &[String], user: &crate::roles::User) -> Result<Vec<String>, Reply> {
     let mut list: Vec<String> = ids.iter().filter(|i| is_id(i)).cloned().collect();
@@ -782,9 +747,14 @@ pub async fn repair() {
             }
             drop_empty(&b, sha).await;
         }
+        // What was made of the bytes (derived.rs: its own).
+        crate::derived::sweep().await;
         // On disk: bytes of no blob gone; `tmp` a day old gone.
         let Ok(mut dirs) = tokio::fs::read_dir(dir()).await else { continue };
         while let Ok(Some(d)) = dirs.next_entry().await {
+            if d.file_name() == "derived" {
+                continue;
+            }
             let tmp = d.file_name() == "tmp";
             let Ok(mut list) = tokio::fs::read_dir(d.path()).await else { continue };
             while let Ok(Some(e)) = list.next_entry().await {
@@ -809,7 +779,7 @@ pub async fn repair() {
 /// The indexes the queries use (made once at start).
 pub async fn indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
     let c = db.collection::<Document>("file");
-    for keys in [doc! { "owner": 1, "created": -1 }, doc! { "replaced_by": 1 }, doc! { "replaced": 1 }] {
+    for keys in [doc! { "owner": 1, "created": -1 }, doc! { "replaced_by": 1 }, doc! { "replaced": 1 }, doc! { "sha256": 1 }] {
         c.create_index(mongodb::IndexModel::builder().keys(keys).build()).await?;
     }
     Ok(())

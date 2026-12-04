@@ -285,12 +285,33 @@ their files and what they use at `/files`.
 - `GET /api/files`, `DELETE /api/files/<id>`, `PUT /api/files/<id>`
   (`{exempt}`), `GET`/`PUT /api/limits`.
 
+Generated content (`src/derived.rs`) is never an upload and never at
+an upload's address: what the server makes of a file's bytes (a link's
+picture: a JPEG at most 1200 px wide, for Telegram, which shows no WebP)
+is at `/d/<recipe><version>/<sha256>.<ext>`, made when first asked, a
+cache (`FILES_DIR/derived/`, made again the same). Its address is what
+it's made of and how: other bytes or a changed recipe (its version up),
+another address, so each is kept for ever (`immutable`) and never stale.
+The hourly repair drops old recipes' folders and what's of bytes gone.
+
 VS Code signs in by a token: it opens `/link?state=…&scheme=vscode`, the
 user agrees, the site makes a token (`session` of the kind `token`,
 only its hash; kept till it's revoked: VS Code signs in once) and sends
 it to `vscode://warraft.wc3/auth`. The extension sends it as
 `Authorization: Bearer`; it does what the user does but make tokens. The
 user's tokens are at `/files`, when each was last used (revoked there).
+
+## Links
+
+`src/embed.rs`: what a link to a page shows in Discord, Telegram and
+elsewhere (they don't run the page's JavaScript): the server writes the
+page's `<title>`, Open Graph and Twitter's tags into index.html's head
+(between `<!-- meta -->` and `<!-- /meta -->`). A post: its title, who
+made it, its tags, a map's version and size, its text's start, its
+picture (the preview, else the minimap, else the first image, as `/d/link1/`;
+none: the site's icon, small). Sections, tags, users (their avatar) too.
+Discord's line beside it the sail's gold (`theme-color` for Discordbot
+only: for everyone else it's a phone browser's bar).
 
 ## The Discord bot
 
