@@ -476,8 +476,10 @@ repository): `GAME_SCRIPTS`, else the folder `game` beside `FILES_DIR`
 `FILES_DIR`, whose repair takes away what's no file's).
 
 The lobby is here and in the launchers, not in the game: its players
-(signed-in users, each with a name for the game: the site's, 15 bytes,
-none twice), its chat, and its countdown (5 s, the owner's start). A
+(a signed-in user and a window of theirs, the launcher's `?seat=`, made
+at random as it starts: one user may play in several windows, or on two
+machines; each with a name for the game: the site's, 15 bytes, none
+twice, a second window's `Name2`; any window of the owner's starts it), its chat, and its countdown (5 s, the owner's start). A
 player whose launcher hasn't asked for 15 s is out of it. When the
 countdown ends the launchers start their games, which join with no menu
 (wc3-run's `WC3RUN_JOIN`); the bot starts the game as soon as all are in

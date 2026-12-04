@@ -31,8 +31,12 @@ const GATHER: Duration = Duration::from_secs(60);
 /// The chat's lines kept.
 const CHAT: usize = 50;
 
+/// A player of a lobby: a user and a window of theirs (its launcher's
+/// `seat`, made at random as it starts): one user may play in several
+/// windows, or on two machines.
 struct Member {
     user: String,
+    seat: String,
     /// The name in the game: the site's, 15 bytes at most, none twice.
     name: String,
     seen: Instant,
@@ -84,9 +88,9 @@ impl Hosted {
         }
     }
 
-    /// `user` in the lobby (if there's room): their name in the game.
-    fn enter(&mut self, user: &str, site_name: &str) -> Option<String> {
-        if let Some(m) = self.members.iter_mut().find(|m| m.user == user) {
+    /// `user`'s window `seat` in the lobby (if there's room): its name in the game.
+    fn enter(&mut self, user: &str, seat: &str, site_name: &str) -> Option<String> {
+        if let Some(m) = self.members.iter_mut().find(|m| m.user == user && m.seat == seat) {
             m.seen = Instant::now();
             return Some(m.name.clone());
         }
@@ -101,7 +105,7 @@ impl Hosted {
             name = format!("{}{tail}", cut(&base, 15 - tail.len()));
             n += 1;
         }
-        self.members.push(Member { user: user.to_string(), name: name.clone(), seen: Instant::now() });
+        self.members.push(Member { user: user.to_string(), seat: seat.to_string(), name: name.clone(), seen: Instant::now() });
         let line = format!("{name} joined");
         self.say("", &line);
         Some(name)
@@ -179,6 +183,11 @@ async fn user_name(user: &str) -> String {
     }
 }
 
+/// The player's window (`?seat=`, its launcher's), none for one alone.
+fn seat(req: &Req) -> String {
+    req.query("seat").unwrap_or_default().chars().filter(|c| c.is_ascii_alphanumeric()).take(32).collect()
+}
+
 fn new_id() -> String {
     let mut b = [0u8; 8];
     let _ = getrandom::fill(&mut b);
@@ -229,11 +238,12 @@ pub fn list() -> Reply {
 pub async fn one(req: &Req, id: &str) -> Reply {
     use base64::Engine;
     let user = crate::auth::user_id(req).await;
+    let seat = seat(req);
     let mut g = games().lock().expect("the games");
     prune(&mut g);
     let Some(h) = g.iter_mut().find(|h| h.id == id) else { return Reply::error(404, "no such game") };
     let mut you = Value::Null;
-    if let Some(m) = user.and_then(|u| h.members.iter_mut().find(|m| m.user == u)) {
+    if let Some(m) = user.and_then(|u| h.members.iter_mut().find(|m| m.user == u && m.seat == seat)) {
         m.seen = Instant::now();
         you = m.name.clone().into();
     }
@@ -308,7 +318,7 @@ pub async fn create(req: &Req) -> Reply {
         said: 0,
         lobby: Lobby::Open,
     };
-    h.enter(&user, &owner_name);
+    h.enter(&user, &seat(req), &owner_name);
     g.push(h);
     Reply::json(201, json_of(g.last().unwrap()).to_string())
 }
@@ -319,12 +329,13 @@ pub async fn create(req: &Req) -> Reply {
 pub async fn act(req: &Req, id: &str, what: &str) -> Reply {
     let Some(user) = crate::auth::user_id(req).await else { return Reply::error(401, "sign in") };
     let site_name = if what == "join" { user_name(&user).await } else { String::new() };
+    let seat = seat(req);
     let mut g = games().lock().expect("the games");
     prune(&mut g);
     let Some(h) = g.iter_mut().find(|h| h.id == id) else { return Reply::error(404, "no such game") };
-    let member = h.members.iter().position(|m| m.user == user);
+    let member = h.members.iter().position(|m| m.user == user && m.seat == seat);
     match what {
-        "join" => match h.enter(&user, &site_name) {
+        "join" => match h.enter(&user, &seat, &site_name) {
             Some(name) => Reply::json(200, json!({ "you": name }).to_string()),
             None => Reply::error(409, "the game is full or started"),
         },
@@ -377,7 +388,8 @@ pub async fn play(mut request: hyper::Request<hyper::body::Incoming>, req: &Req)
     let game = {
         let mut g = games().lock().expect("the games");
         prune(&mut g);
-        g.iter().find(|h| h.id == id).map(|h| (h.game.clone(), h.owner.clone(), h.members.iter().any(|m| m.user == user)))
+        let seat = seat(req);
+        g.iter().find(|h| h.id == id).map(|h| (h.game.clone(), h.owner.clone(), h.members.iter().any(|m| m.user == user && m.seat == seat)))
     };
     let Some((game, owner, member)) = game else { return fail(404, "no such game") };
     if !member {
