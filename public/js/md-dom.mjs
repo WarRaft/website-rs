@@ -4,6 +4,17 @@
 import {parse, BLOCKS, slug} from './md.mjs'
 import {t as tr} from './i18n.mjs'
 import {icon} from './icons.mjs'
+import {tex} from './tex.mjs'
+
+/** A formula's MathML (tex.mjs's tree) as elements; its TeX kept as its text for a screen reader and a copy. */
+function mathml(n, source) {
+    if (n.text !== undefined) return document.createTextNode(n.text)
+    const el = document.createElementNS('http://www.w3.org/1998/Math/MathML', n.tag)
+    for (const [k, v] of Object.entries(n.attrs ?? {})) el.setAttribute(k, v)
+    for (const c of n.children) el.append(mathml(c))
+    if (source !== undefined) el.setAttribute('alttext', source)
+    return el
+}
 
 /** A callout's kind: its icon and its title when it has none of its own. */
 const CALLOUT = {
@@ -134,6 +145,12 @@ export function render(src, o = {}) {
                 if (n.span > 1) el.colSpan = n.span
                 if (n.rows > 1) el.rowSpan = n.rows
                 break
+            case 'math':
+            case 'mathblock': {
+                const t = n.parts.find(p => p.text)
+                const source = t ? src.slice(...t.text) : ''
+                return mathml(tex(source, n.type === 'mathblock'), source)
+            }
             case 'codeblock': {
                 el = document.createElement('pre')
                 const code = add(document.createElement('code'), n)

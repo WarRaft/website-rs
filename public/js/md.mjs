@@ -14,7 +14,8 @@
  * `||spoiler||`, `` `code` ``, `[text](https://…)` (or `(#heading)`: one
  * of the post's, see `slug`), `[[Title]]` a post by its title (a wiki
  * link: `[[Title#Heading]]`, `[[#Heading]]` the post's own, `|text` after
- * them its text), bare `https://…`
+ * them its text), `$x^2$` a formula (LaTeX's math, tex.mjs; `$$…$$` on lines
+ * of its own a block), bare `https://…`
  * (`<https://…>` too), `\` escaping a mark, `#tag` (a link to the tag's
  * posts; a post's tags are its `<tags>`), `@name` and `<@id>` (Discord's) a user.
  *
@@ -27,7 +28,7 @@
  * post's element's (`meta`, see META) `name`.
  */
 
-const PUNCT = '\\*_~`|[]()<>#-.>!@'
+const PUNCT = '\\*_~`|[]()<>#-.>!@$'
 
 /** A part of plain text (merged with the one before it if that's text too). */
 function pushText(parts, from, to) {
@@ -109,6 +110,28 @@ export function inline(src, from = 0, to = src.length) {
             parts.push({type: 'escape', from: i, to: i + 2, parts: [{mark: [i, i + 1]}, {text: [i + 1, i + 2]}]})
             i += 2
             continue
+        }
+        // $formula$: as pandoc reads it, no space inside its `$`s, no digit
+        // after (`$5 and $10` is money, `$FF` JASS's hex).
+        // Nor after a word's letter (`US$`), nor across code (`` `$FF` ``).
+        if (c === '$' && src[i + 1] !== '$' && !isSpace(src[i + 1] ?? ' ') && !isWord(src[i - 1])) {
+            let end = -1
+            for (let j = i + 1; j < to; j++) {
+                if (src[j] === '\\') {
+                    j++
+                    continue
+                }
+                if ((src[j] === '\n' && src[j + 1] === '\n') || src[j] === '`') break
+                if (src[j] === '$') {
+                    if (!isSpace(src[j - 1]) && !/[0-9]/.test(src[j + 1] ?? '')) end = j
+                    break
+                }
+            }
+            if (end > i + 1) {
+                parts.push({type: 'math', from: i, to: end + 1, parts: [{mark: [i, i + 1]}, {text: [i + 1, end]}, {mark: [end, end + 1]}]})
+                i = end + 1
+                continue
+            }
         }
         if (c === '`') {
             const n = run(src, i, '`')
@@ -370,6 +393,31 @@ export function blocks(src, from = 0, to = src.length, quotes = true, top = fals
                 continue
             }
         }
+        // $$ a formula's block $$: on one line, or its lines between two `$$`.
+        if (src.startsWith('$$', a)) {
+            const line = src.slice(a, b)
+            let close = -1
+            if (line.length > 4 && line.trimEnd().endsWith('$$')) close = a + line.trimEnd().length - 2
+            else if (line.trim() === '$$') {
+                for (let e = k + 1; e < ls.length; e++) {
+                    if (src.slice(ls[e][0], ls[e][1]).trim() === '$$') {
+                        close = ls[e][0]
+                        break
+                    }
+                }
+            }
+            if (close > a + 2) {
+                parts.push({type: 'mathblock', from: a, to: close + 2, parts: [{mark: [a, a + 2]}, {text: [a + 2, close]}, {mark: [close, close + 2]}]})
+                while (k < ls.length && ls[k][1] < close + 2) k++
+                if (k < ls.length) {
+                    const [, e] = ls[k]
+                    pushText(parts, close + 2, e)
+                    newline(e)
+                    k++
+                }
+                continue
+            }
+        }
         const table = tableAt(src, a, to)
         if (table) {
             parts.push(table)
@@ -476,7 +524,7 @@ export function blocks(src, from = 0, to = src.length, quotes = true, top = fals
         let end = k
         while (end + 1 < ls.length) {
             const [na, nb] = ls[end + 1]
-            if (src.startsWith('```', na) || (quotes && src.startsWith('>', na)) || lineBlock(src, na, nb) || (top && metaAt(src, na, to)) || tableAt(src, na, to)) break
+            if (src.startsWith('```', na) || src.startsWith('$$', na) || (quotes && src.startsWith('>', na)) || lineBlock(src, na, nb) || (top && metaAt(src, na, to)) || tableAt(src, na, to)) break
             end++
         }
         const pb = ls[end][1]
@@ -493,7 +541,7 @@ export function parse(src) {
 }
 
 /** The block types (shown as blocks; the newline after one is theirs). */
-export const BLOCKS = new Set(['meta', 'heading', 'subtext', 'quote', 'callout', 'callout-title', 'list', 'item', 'codeblock', 'table'])
+export const BLOCKS = new Set(['meta', 'heading', 'subtext', 'quote', 'callout', 'callout-title', 'list', 'item', 'codeblock', 'mathblock', 'table'])
 
 /**
  * A post's elements read: `{title, tags, reply, files, preview,

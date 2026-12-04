@@ -838,6 +838,21 @@ button.tag {
     border-left: 4px solid var(--muted);
 }
 
+/* A formula (tex.mjs): a block's on a line of its own, wide ones scrolled. */
+.md math[display="block"] {
+    margin: 0.4em 0;
+    overflow-x: auto;
+}
+
+.md math .unknown {
+    color: var(--danger);
+}
+
+.md-editor :is(.md-math, .md-mathblock) {
+    font-family: ui-monospace, monospace;
+    color: var(--link);
+}
+
 /* A callout (`> [!NOTE]` ...): a box of its kind's hue, the theme's
    lightness (as the links': it reads on any background). */
 .md .callout {

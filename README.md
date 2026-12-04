@@ -199,7 +199,11 @@ A post's text is markdown as Discord writes it, read by our own parser
 lists, callouts (a quote whose first line is `> [!NOTE]`, `[!TIP]`,
 `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]`, GitHub's and Obsidian's,
 then its own title if it has one: a box of its kind's colour and icon),
-code blocks with a language, HTML's tables (`<table>` and `</table>`
+code blocks with a language, formulas (LaTeX's math: `$x^2$` in a line,
+as pandoc reads it, no space inside the `$`s and no digit after, never
+across code, so `$FF` and `$5 or $10` stay text; `$$…$$` on lines of its
+own a block; `public/js/tex.mjs` reads a part of LaTeX into MathML, the
+browser draws it: no library, no fonts), HTML's tables (`<table>` and `</table>`
 each a line of its own, `<tr>` rows of `<th>` and `<td>` cells,
 `colspan`, `rowspan`; a cell's content markdown, never HTML); `**bold**`, `*italic*`, `_italic_`,
 `__underline__`, `~~strike~~`, `||spoiler||`, `` `code` ``,
