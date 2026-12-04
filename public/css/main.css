@@ -796,6 +796,27 @@ button.tag {
 
 .md :is(h3, h4, h5) {
     margin: 0.4em 0 0.2em;
+    scroll-margin-top: 5rem;
+}
+
+/* A heading's link (its #…): seen on pointing at it. */
+.md .anchor {
+    margin-left: 0.4em;
+    color: var(--muted);
+    text-decoration: none;
+    opacity: 0;
+}
+
+.md :is(h3, h4, h5):hover .anchor,
+.md .anchor:focus {
+    opacity: 1;
+}
+
+/* A wiki link ([[Title]]): no such post, dashed and not a link. */
+.md .wiki.missing {
+    color: var(--muted);
+    text-decoration: underline dashed;
+    cursor: help;
 }
 
 .md small {
@@ -933,7 +954,7 @@ button.tag {
     border-radius: 4px;
 }
 
-.md-editor :is(.md-link, .md-url) {
+.md-editor :is(.md-link, .md-url, .md-wiki) {
     color: var(--link);
 }
 

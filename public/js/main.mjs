@@ -70,14 +70,36 @@ addEventListener('click', e => {
     // The server's (the sign-in, a file's download): a real visit.
     if (a.pathname.startsWith('/api/') || a.pathname.startsWith('/files/') || a.hasAttribute('download')) return
     e.preventDefault()
-    if (a.pathname + a.search !== location.pathname + location.search) history.pushState(null, '', a.pathname + a.search)
-    show()
+    const same = a.pathname + a.search === location.pathname + location.search
+    if (!same || a.hash !== location.hash) history.pushState(null, '', a.pathname + a.search + a.hash)
+    // A heading of the page shown: scrolled to, not drawn again.
+    if (!(same && a.hash)) show()
+    toHash()
 })
-addEventListener('popstate', show)
+addEventListener('popstate', () => {
+    show()
+    toHash()
+})
+
+/** The page scrolled to the `#…` of its address (a heading), once it's drawn (its posts come later). */
+function toHash() {
+    const id = decodeURIComponent(location.hash.slice(1))
+    if (!id) return
+    const go = () => {
+        const el = document.getElementById(id)
+        el?.scrollIntoView({block: 'start'})
+        return el
+    }
+    if (go()) return
+    const watch = new MutationObserver(() => go() && watch.disconnect())
+    watch.observe(main, {childList: true, subtree: true})
+    setTimeout(() => watch.disconnect(), 5000)
+}
 // The top's icons (named in its HTML).
 for (const el of document.querySelectorAll('[data-icon]')) el.prepend(icon(el.dataset.icon))
 translateStatic()
 show()
+toHash()
 account(document.querySelector('.account'))
 // Another language: the top, the account and the page drawn in it.
 onLang(() => {

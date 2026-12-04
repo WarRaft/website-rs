@@ -176,7 +176,13 @@ lists, code blocks with a language, HTML's tables (`<table>` and `</table>`
 each a line of its own, `<tr>` rows of `<th>` and `<td>` cells,
 `colspan`, `rowspan`; a cell's content markdown, never HTML); `**bold**`, `*italic*`, `_italic_`,
 `__underline__`, `~~strike~~`, `||spoiler||`, `` `code` ``,
-`[text](https://…)`, bare links, `\` escaping; `#tag` (a link to its
+`[text](https://…)`, bare links, `\` escaping; links between posts:
+`[[Title]]` a post by its title (any case; of several, the linking post's
+author's, else the oldest: `GET /api/titles?t=<titles, a line each>&by=`;
+none: shown dashed), `[[Title#Heading]]` its heading, `[[#Heading]]` and
+`[text](#heading)` the post's own, `|text` its text; a heading's id its
+words lower-cased, joined by `-` (`slug`; a `#` link beside it), an
+address's `#…` scrolled to once the post is drawn; `#tag` (a link to its
 posts) and `@name`, `<@id>` (a user); a post's elements (above). Its tree knows where
 every part is in the text (each character in exactly one part), so one
 parse gives both the post shown (`md-dom.mjs` `render`: elements and

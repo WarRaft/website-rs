@@ -289,7 +289,7 @@ export async function post(main, id) {
             actions(p, user, {onReply: () => replyUnder(head, p.id, 0), onEdit: () => editIn(head, p), onDeleted: () => history.back()})),
         proposalsOf(p, user, () => again()),
         pictures(p),
-        p.text ? render(p.text) : null,
+        p.text ? render(p.text, {post: p.id, by: p.author?.id}) : null,
         filesOf(p),
         p.tags.length ? h('div.tags', {}, ...p.tags.map(t => tagLink([t]))) : null)
     if (user && hasDraft(p.id)) replyUnder(head, p.id, 0, false)
@@ -314,7 +314,7 @@ export async function post(main, id) {
             t.title ? h('div.post-head', {}, h('h4', {}, t.title), versionBadge(t)) : null,
             proposalsOf(t, user, () => again(`p-${t.id}`)),
             pictures(t),
-            t.text ? render(t.text) : null,
+            t.text ? render(t.text, {post: t.id, by: t.author?.id}) : null,
             filesOf(t),
             t.tags.length ? h('div.tags', {}, ...t.tags.map(tag => tagLink([tag]))) : null)
         if (user && hasDraft(t.id)) replyUnder(body, t.id, depth, false)

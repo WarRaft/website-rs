@@ -109,6 +109,7 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::GET, "auth/discord") => auth::callback(req).await,
         (&Method::POST, "auth/logout") => auth::logout(req).await,
         (&Method::GET, "posts") => posts::list(req).await,
+        (&Method::GET, "titles") => posts::titles(req).await,
         (&Method::GET, "tags") => tags::list(req).await,
         (&Method::GET, "authors") => authors::search(req).await,
         (&Method::GET, p) if p.starts_with("authors/") => authors::one(req, &p["authors/".len()..]).await,

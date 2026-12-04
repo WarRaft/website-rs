@@ -1,23 +1,56 @@
 // Markdown (md.mjs) in the page: a post's text shown (`render`), and the
 // editor where what's typed shows as it will be, Discord's way: the text
 // as typed, its marks dimmed, what they mark styled (`editor`).
-import {parse, BLOCKS} from './md.mjs'
+import {parse, BLOCKS, slug} from './md.mjs'
+import {t as tr} from './i18n.mjs'
 
 const TAGS = {
     bold: 'strong', italic: 'em', underline: 'u', strike: 's', code: 'code',
     subtext: 'small', quote: 'blockquote', item: 'li',
 }
 
+/** Wiki links' posts asked of the site together (a page's at once): `by\ntitle` → its id or null. */
+const titles = new Map()
+const asking = new Map()
+
+function postTitled(by, title) {
+    const key = `${by}\n${title.toLowerCase()}`
+    if (titles.has(key)) return titles.get(key)
+    let ask = asking.get(by)
+    if (!ask) {
+        ask = new Map()
+        asking.set(by, ask)
+        setTimeout(async () => {
+            asking.delete(by)
+            const got = await fetch(`/api/titles?t=${encodeURIComponent([...ask.keys()].join('\n'))}&by=${encodeURIComponent(by)}`)
+                .then(r => r.ok ? r.json() : {}).catch(() => ({}))
+            for (const [t, done] of ask) done(got[t] ?? null)
+        })
+    }
+    const p = new Promise(done => ask.set(title, done))
+    titles.set(key, p)
+    return p
+}
+
+/** A heading's text (its words, the marks gone). */
+function words(src, node) {
+    return node.parts.map(p => p.text ? src.slice(...p.text) : p.mark ? '' : words(src, p)).join('')
+}
+
 /**
  * A text shown: elements of its parts, the marks gone, nothing of it as
- * HTML (text nodes only); links only to http(s).
+ * HTML (text nodes only); links only to http(s) and the site's posts.
+ * Headings get ids (`slug`): a link's `#…`.
  * @param {string} src
- * @param {(id: string) => string} [userName] a mention's name by its id
+ * @param {{post?: string, by?: string}} [o] the post it is (its headings'
+ *   links), its author (a wiki link's post: theirs first)
  * @returns {HTMLElement}
  */
-export function render(src, userName) {
+export function render(src, o = {}) {
     const box = document.createElement('div')
     box.className = 'md'
+    const ids = new Set()
+    const own = anchor => `${o.post ? `/post/${o.post}` : ''}#${anchor}`
     const add = (parent, node) => {
         let afterBlock = false
         for (const p of node.parts) {
@@ -47,9 +80,21 @@ export function render(src, userName) {
     const element = n => {
         let el
         switch (n.type) {
-            case 'heading':
-                el = document.createElement(`h${n.level + 2}`)
-                break
+            case 'heading': {
+                el = add(document.createElement(`h${n.level + 2}`), n)
+                const base = slug(words(src, n))
+                if (!base) return el
+                let id = base
+                for (let k = 2; ids.has(id); k++) id = `${base}-${k}`
+                ids.add(id)
+                el.id = id
+                const a = document.createElement('a')
+                a.className = 'anchor'
+                a.href = own(id)
+                a.textContent = '#'
+                el.append(a)
+                return el
+            }
             case 'list':
                 el = document.createElement(n.ordered ? 'ol' : 'ul')
                 break
@@ -74,10 +119,33 @@ export function render(src, userName) {
             case 'link':
             case 'url':
                 el = document.createElement('a')
+                if (n.href.startsWith('#')) {
+                    el.href = own(slug(n.href.slice(1)))
+                    break
+                }
                 el.href = n.href
                 el.target = '_blank'
                 el.rel = 'noopener nofollow ugc'
                 break
+            case 'wiki': {
+                // Its text: given, else the title (› the heading).
+                el = document.createElement('a')
+                el.className = 'wiki'
+                if (n.label) add(el, n)
+                else el.textContent = [n.title, n.heading].filter(Boolean).join(' › ')
+                if (!n.title) {
+                    el.href = own(n.anchor)
+                    return el
+                }
+                postTitled(o.by ?? '', n.title).then(id => {
+                    if (id) el.href = `/post/${id}${n.anchor ? `#${n.anchor}` : ''}`
+                    else {
+                        el.classList.add('missing')
+                        el.dataset.tip = tr('Нет поста с таким названием')
+                    }
+                })
+                return el
+            }
             case 'hashtag':
                 el = document.createElement('a')
                 el.href = `/t/${encodeURIComponent(n.tag)}`
@@ -89,7 +157,7 @@ export function render(src, userName) {
                 el = document.createElement('a')
                 el.className = 'mention'
                 el.href = `/u/${encodeURIComponent(n.name ?? n.id)}`
-                el.textContent = `@${n.name ?? userName?.(n.id) ?? n.id}`
+                el.textContent = `@${n.name ?? n.id}`
                 return el
             case 'spoiler':
                 el = document.createElement('span')

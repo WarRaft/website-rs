@@ -4,6 +4,7 @@ use super::*;
 fn plain_markdown() {
     let md = "# Last Guards\n\nA **survival** map: [download](https://x/y) it.\n![shot](/files/a/b.png)\n```\ncode()\n```\n> quoted _words_\n- one\n* two";
     assert_eq!(plain(md), "Last Guards\nA survival map: download it.\nquoted words\none\ntwo");
+    assert_eq!(plain("See [[JASS: types#null]], [[#Loops|below]] and [[Maps]]."), "See JASS: types › null, below and Maps.");
 }
 
 #[test]

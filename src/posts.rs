@@ -119,6 +119,37 @@ async fn find(filter: Document, newest_first: bool) -> Result<Vec<Document>, mon
     c.find(filter).with_options(options).await?.try_collect().await
 }
 
+/// A wiki link's titles at most.
+const TITLES_MAX: usize = 50;
+
+/// GET /api/titles?t=<titles, one a line>&by=<user id>: the post each
+/// title (any case) is, as `{title as asked: id}` (none: left out). Of
+/// several, `by`'s (the linking post's author), else the oldest.
+pub async fn titles(req: &Req) -> Reply {
+    let asked: Vec<String> = req.query("t").unwrap_or_default().lines().map(str::trim).filter(|t| !t.is_empty() && t.chars().count() <= 200).take(TITLES_MAX).map(String::from).collect();
+    let Some(db) = crate::db() else { return Reply::error(503, "no database") };
+    if asked.is_empty() {
+        return Reply::json(200, "{}".into());
+    }
+    let esc = |t: &str| t.chars().map(|ch| if "\\^$.|?*+()[]{}".contains(ch) { format!("\\{ch}") } else { ch.to_string() }).collect::<String>();
+    let any: Vec<Document> = asked.iter().map(|t| doc! { "title": { "$regex": format!("^{}$", esc(t)), "$options": "i" } }).collect();
+    let found: Vec<Document> = match db.collection::<Document>("post").find(doc! { "$or": any }).projection(doc! { "title": 1, "author": 1 }).sort(doc! { "_id": 1 }).await {
+        Ok(cur) => cur.try_collect().await.unwrap_or_default(),
+        Err(_) => return Reply::error(500, "the database"),
+    };
+    let by = req.query("by").unwrap_or_default();
+    let mut out = serde_json::Map::new();
+    for t in &asked {
+        let key = t.to_lowercase();
+        let of: Vec<&Document> = found.iter().filter(|p| p.get_str("title").is_ok_and(|x| x.to_lowercase() == key)).collect();
+        let pick = of.iter().find(|p| !by.is_empty() && p.get_str("author") == Ok(by.as_str())).or(of.first());
+        if let Some(id) = pick.and_then(|p| p.get_object_id("_id").ok()) {
+            out.insert(t.clone(), json!(id.to_hex()));
+        }
+    }
+    Reply::json(200, Value::Object(out).to_string())
+}
+
 /// GET /api/posts?tags=a,b&q=<words>&author=<id>&credit=<name>&before=<id>:
 /// the newest posts with all those tags (the words in the title, text or
 /// author; posted by that user; made by that author, by any of their

@@ -216,7 +216,7 @@ pub fn plain(md: &str) -> String {
         }
         let t = t.trim_start_matches('#').trim_start_matches('>').trim_start();
         let t = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")).or_else(|| t.strip_prefix("+ ")).unwrap_or(t);
-        let t = links(t);
+        let t = links(&wiki(t));
         let t: String = t.chars().filter(|c| !matches!(c, '*' | '_' | '`' | '~')).collect();
         let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
         if !t.is_empty() {
@@ -224,6 +224,24 @@ pub fn plain(md: &str) -> String {
         }
     }
     out.join("\n")
+}
+
+/// `[[Title#Heading|text]]` its text, else `Title › Heading`.
+fn wiki(s: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(at) = rest.find("[[") {
+        let Some(end) = rest[at..].find("]]").map(|e| at + e) else { break };
+        out.push_str(&rest[..at]);
+        let body = &rest[at + 2..end];
+        match body.split_once('|') {
+            Some((_, text)) => out.push_str(text),
+            None => out.push_str(&body.split('#').map(str::trim).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" › ")),
+        }
+        rest = &rest[end + 2..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// `[words](url)` its words; `![alt](url)` nothing.

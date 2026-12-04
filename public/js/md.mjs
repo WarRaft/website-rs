@@ -10,14 +10,17 @@
  * `1. ` list items, ``` code ``` blocks (```lang), HTML's `<table>`
  * (`<tr>`, `<th>`, `<td>`; see `tableAt`). Inline: `**bold**`,
  * `*italic*` and `_italic_`, `__underline__`, `~~strike~~`,
- * `||spoiler||`, `` `code` ``, `[text](https://…)`, bare `https://…`
+ * `||spoiler||`, `` `code` ``, `[text](https://…)` (or `(#heading)`: one
+ * of the post's, see `slug`), `[[Title]]` a post by its title (a wiki
+ * link: `[[Title#Heading]]`, `[[#Heading]]` the post's own, `|text` after
+ * them its text), bare `https://…`
  * (`<https://…>` too), `\` escaping a mark, `#tag` (a link to the tag's
  * posts; a post's tags are its `<tags>`), `@name` and `<@id>` (Discord's) a user.
  *
  * A node: `{type, from, to, parts}`, `parts` in the text's order, each a
  * node, `{mark: [from, to]}` (a mark: `**`, `# `, `](url)` …) or
  * `{text: [from, to]}`; covering the node's text exactly. Some have more:
- * a heading's `level`, a table cell's `head`, `span` and `rows`, a link's and a url's `href`, a code block's
+ * a heading's `level`, a table cell's `head`, `span` and `rows`, a link's and a url's `href`, a wiki link's `title`, `heading` (as written), `anchor` (its slug) and `label` (its text given), a code block's
  * `lang`, a list's `ordered`, an item's `depth`, a hashtag's `tag`, a
  * mention's `name` or `id`, a
  * post's element's (`meta`, see META) `name`.
@@ -35,7 +38,16 @@ function pushText(parts, from, to) {
 
 const isSpace = c => c === ' ' || c === '\t' || c === '\n' || c === '\r'
 const isWord = c => !!c && /[\p{L}\p{N}]/u.test(c)
-const safeUrl = u => /^https?:\/\/[^\s]+$/i.test(u)
+const safeUrl = u => /^https?:\/\/[^\s]+$/i.test(u) || /^#[^\s#]+$/.test(u)
+
+/**
+ * A heading's anchor (its id, a link's `#…`): its words, lower case,
+ * joined by `-`. The same for a wiki link's `#Heading`, so either spelling
+ * of the heading's words finds it.
+ */
+export function slug(s) {
+    return s.toLowerCase().match(/[\p{L}\p{N}_]+/gu)?.join('-') ?? ''
+}
 
 /** Where `d` closes a span opened before `from` (lazily, before `to`); -1 if it doesn't. */
 function closing(src, d, from, to) {
@@ -104,6 +116,28 @@ export function inline(src, from = 0, to = src.length) {
                 parts.push({type: 'code', from: i, to: end + n, parts: [{mark: [i, i + n]}, {text: [i + n, end]}, {mark: [end, end + n]}]})
                 i = end + n
                 continue
+            }
+        }
+        // [[Title]], [[Title#Heading]], [[#Heading]], each with |text.
+        if (c === '[' && src[i + 1] === '[') {
+            const end = src.indexOf(']]', i + 2)
+            const body = end > i + 2 && end + 2 <= to ? src.slice(i + 2, end) : ''
+            if (body && !/[\n\[\]]/.test(body)) {
+                const bar = body.indexOf('|')
+                const target = bar >= 0 ? body.slice(0, bar) : body
+                const hash = target.indexOf('#')
+                const title = (hash >= 0 ? target.slice(0, hash) : target).trim()
+                const heading = hash >= 0 ? target.slice(hash + 1).trim() : ''
+                const anchor = slug(heading)
+                if (title || anchor) {
+                    const label = bar >= 0 && bar + 1 < body.length
+                    const parts2 = label
+                        ? [{mark: [i, i + 3 + bar]}, ...inline(src, i + 3 + bar, end), {mark: [end, end + 2]}]
+                        : [{mark: [i, i + 2]}, {text: [i + 2, end]}, {mark: [end, end + 2]}]
+                    parts.push({type: 'wiki', from: i, to: end + 2, title, heading, anchor, label, parts: parts2})
+                    i = end + 2
+                    continue
+                }
             }
         }
         if (c === '[') {
@@ -442,6 +476,7 @@ export function plain(src) {
     const walk = n => {
         for (const p of n.parts) {
             if (p.text) out += src.slice(...p.text)
+            else if (p.type === 'wiki' && !p.label) out += [p.title, p.heading].filter(Boolean).join(' › ')
             else if (!p.mark && p.type !== 'meta') walk(p)
         }
     }
