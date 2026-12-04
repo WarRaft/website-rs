@@ -24,6 +24,9 @@ function language(lang) {
     }
 }
 
+import {icon} from './icons.mjs'
+import {t as tr} from './i18n.mjs'
+
 const span = (cls, text) => {
     const s = document.createElement('span')
     s.className = cls
@@ -148,4 +151,73 @@ export function decorate(root) {
             ask(m[1], s)
         }
     }
+}
+
+/** A small button: its icon, its tip. */
+function tool(name, tip, onClick) {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.className = 'icon-button small code-tool'
+    b.dataset.tip = tip
+    b.setAttribute('aria-label', tip)
+    b.append(icon(name))
+    b.addEventListener('click', onClick)
+    return b
+}
+
+/** Its text copied; the button a tick a moment. */
+function copier(pre) {
+    const b = tool('copy', tr('Скопировать'), async () => {
+        try {
+            await navigator.clipboard.writeText(pre.querySelector('code')?.textContent ?? pre.textContent)
+        } catch {
+            return
+        }
+        b.replaceChildren(icon('check'))
+        b.classList.add('done')
+        b.dataset.tip = tr('Скопировано')
+        clearTimeout(b.timer)
+        b.timer = setTimeout(() => {
+            b.replaceChildren(icon('copy'))
+            b.classList.remove('done')
+            b.dataset.tip = tr('Скопировать')
+        }, 1500)
+    })
+    return b
+}
+
+/** The block on the whole screen (a modal dialog: Esc or ✕ closes it), coloured and linked as it is. */
+function fullscreen(pre, lang) {
+    const dialog = document.createElement('dialog')
+    dialog.className = 'code-full'
+    const head = document.createElement('div')
+    head.className = 'code-full-head'
+    const name = document.createElement('span')
+    name.className = 'code-lang'
+    name.textContent = lang ?? ''
+    const big = pre.cloneNode(true)
+    head.append(name, copier(big), tool('close', tr('Закрыть'), () => dialog.close()))
+    dialog.append(head, big)
+    dialog.addEventListener('close', () => dialog.remove())
+    // A click on the dim around it closes it, and a link followed (a native's post).
+    dialog.addEventListener('click', e => (e.target === dialog || e.target.closest('a')) && dialog.close())
+    document.body.append(dialog)
+    dialog.showModal()
+}
+
+/** A code block with its tools: copy, the whole screen (shown over its corner). */
+export function codeBlock(pre, lang) {
+    const box = document.createElement('div')
+    box.className = 'code-block'
+    const tools = document.createElement('div')
+    tools.className = 'code-tools'
+    if (lang) {
+        const name = document.createElement('span')
+        name.className = 'code-lang'
+        name.textContent = lang
+        tools.append(name)
+    }
+    tools.append(copier(pre), tool('expand', tr('Во весь экран'), () => fullscreen(pre, lang)))
+    box.append(pre, tools)
+    return box
 }

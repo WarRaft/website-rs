@@ -999,6 +999,103 @@ button.tag {
     background: none;
 }
 
+/* A code block's tools (code.mjs codeBlock): its language, copy, the
+   whole screen; over its top right corner, shown when it's pointed at
+   (always on a touch screen). */
+.md .code-block {
+    position: relative;
+    margin: 0.3em 0;
+}
+
+.md .code-block > pre {
+    margin: 0;
+}
+
+.code-tools {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: var(--radius);
+    background-color: color-mix(in srgb, var(--background) 85%, transparent);
+    backdrop-filter: blur(4px);
+    opacity: 0;
+    transition: opacity 0.15s;
+}
+
+.code-block:hover .code-tools,
+.code-block:focus-within .code-tools {
+    opacity: 1;
+}
+
+@media (hover: none) {
+    .code-tools {
+        opacity: 1;
+    }
+}
+
+.code-lang {
+    padding: 0 6px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.75em;
+    color: var(--muted);
+    text-transform: lowercase;
+}
+
+.code-tool.done,
+.code-tool.done:hover {
+    color: var(--link);
+}
+
+dialog.code-full {
+    width: min(96vw, 1600px);
+    max-width: none;
+    max-height: 92vh;
+    padding: 0;
+    border: 1px solid var(--muted);
+    border-radius: var(--radius);
+    background-color: var(--background);
+    color: var(--color);
+    display: flex;
+    flex-direction: column;
+}
+
+dialog.code-full:not([open]) {
+    display: none;
+}
+
+dialog.code-full::backdrop {
+    background: rgb(0 0 0 / 0.6);
+    backdrop-filter: blur(2px);
+}
+
+.code-full-head {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 4px 6px 4px 10px;
+    border-bottom: 1px solid var(--muted);
+}
+
+.code-full-head .code-lang {
+    flex: 1;
+    padding: 0;
+}
+
+dialog.code-full > pre {
+    flex: 1;
+    margin: 0;
+    padding: 14px 18px;
+    overflow: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 1rem;
+    line-height: 1.5;
+    white-space: pre;
+}
+
 /* A <table> (md.mjs tableAt): its own scroll when it's wider. */
 .md table {
     display: block;

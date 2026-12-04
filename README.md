@@ -234,6 +234,11 @@ can't be taken and left behind.
   describing it, its declaration the tip (`public/js/code.mjs`: those
   blocks coloured too; the page's names asked at once, `POST
   /api/natives/lookup` `{names}`).
+- Every code block has its tools over its top right corner (shown when
+  pointed at; always on a touch screen): its language, Copy (a tick a
+  moment after), Full screen (a modal dialog, coloured and linked as the
+  block; Esc, ✕, a click around it or a link followed closes it):
+  `codeBlock` in code.mjs.
 - Where it's used: a post keeps the names of its code (`idents`: those
   blocks' words, not in strings and comments, and one-name inline
   code; made for older posts at start); a native's post lists the

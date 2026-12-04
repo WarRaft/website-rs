@@ -27,6 +27,7 @@ const PATHS = {
     close: 'M18 6L6 18M6 6l12 12',
     plus: 'M12 5v14M5 12h14',
     copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
+    expand: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
     send: 'M22 2L11 13M22 2l-7 20-4-9-9-4z',
     download: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3',
     unlink: 'M18 6L6 18M6 6l12 12',
