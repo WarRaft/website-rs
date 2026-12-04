@@ -628,7 +628,8 @@ pub async fn serve(path: &str) -> Reply {
 /// Made once, kept beside the files (`og/<sha>.jpg`); its bytes the
 /// file's for ever, as the file's own.
 pub async fn og_jpeg(id: &str) -> Reply {
-    let none = || Reply::new(404, "text/plain", "");
+    // Not kept (Cloudflare's copy of a 404 would outlive a fix).
+    let none = || Reply::new(404, "text/plain", "").header("Cache-Control", "no-store".into());
     let Some(c) = files().filter(|_| is_id(id)) else { return none() };
     let Ok(Some(f)) = c.find_one(doc! { "_id": id, "uploading": { "$ne": true }, "image": true }).await else { return none() };
     let Ok(sha) = f.get_str("sha256") else { return none() };
