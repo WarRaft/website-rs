@@ -636,7 +636,8 @@ pub async fn og_jpeg(id: &str) -> Reply {
     if !made.is_file() {
         let (from, to) = (path_of(sha), made.clone());
         let done = tokio::task::spawn_blocking(move || -> Result<(), String> {
-            let img = image::open(&from).map_err(|e| e.to_string())?;
+            // Kept by its hash (no extension): the type by its bytes.
+            let img = image::ImageReader::open(&from).and_then(|r| r.with_guessed_format()).map_err(|e| e.to_string())?.decode().map_err(|e| e.to_string())?;
             let img = if img.width() > 1200 { img.resize(1200, u32::MAX, image::imageops::FilterType::Lanczos3) } else { img };
             std::fs::create_dir_all(to.parent().unwrap()).map_err(|e| e.to_string())?;
             // Written aside, then named: a half-written one never served.
