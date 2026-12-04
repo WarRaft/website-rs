@@ -360,7 +360,8 @@ user's, said nowhere.
 
 `/mcp/me`'s tools: `/mcp`'s (reading; `get_post` with the post's
 `source` and `rev`) and `whoami`, `create_post`, `edit_post`,
-`delete_post`, `upload_image` (base64, kept as pixels), `my_files`.
+`delete_post`, `upload_image` (base64, kept as pixels), `my_files`,
+`delete_file`; `get_post` gives a post's `images` too.
 
 ## Bots
 
