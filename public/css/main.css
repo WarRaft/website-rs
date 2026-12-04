@@ -1500,3 +1500,31 @@ a.credit {
     color: var(--muted);
     vertical-align: middle;
 }
+
+/* A series' post: ← the one before · the contents · the one after →. */
+.series {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    gap: var(--gap);
+    align-items: center;
+    margin: var(--gap) 0;
+}
+
+.series .of {
+    text-align: center;
+}
+
+.series .next {
+    text-align: right;
+}
+
+@media (max-width: 640px) {
+    .series {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .series .of {
+        grid-column: 1 / -1;
+        grid-row: 1;
+    }
+}

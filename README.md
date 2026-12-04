@@ -140,6 +140,16 @@ the vote of who decides (the post's author, the right `tags` or
 it) or rejects it, who and when shown on it and in the changes log
 (`GET /api/proposals/log`, at `/admin`).
 
+### Series
+
+Posts read in an order (a book, a documentation): their order is a
+numbered list of links in the post they answer, its contents (`1.
+[[Title]]` or a link to `/post/<id>`, an item's first). Nothing else is
+written: a post there gets its place (`src/series.rs`; `GET
+/api/posts/<id>`'s `series`: `{of, n, count, prev, next}`) and its page a
+bar above and below it, ← the one before, the contents, the one after →
+(the contents' card not shown again).
+
 ### History
 
 Every version of a post's text is kept whole (`src/history.rs`,

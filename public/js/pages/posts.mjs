@@ -282,7 +282,15 @@ export async function post(main, id) {
         box.append(composer({edit: t, compact: t.id !== p.id, onDone: () => again(t.id === p.id ? '' : `p-${t.id}`)}))
     }
 
-    if (v.answers.length) main.append(h('section.answers-to', {}, h('h3.text-muted', {}, tr('Ответ на')), h('div.cards', {}, ...v.answers.map(card))))
+    // A series' post (its place in the contents of the post it answers):
+    // ← the one before · the contents · the one after →.
+    const series = () => v.series && h('nav.series', {},
+        v.series.prev ? h('a.prev', {href: `/post/${v.series.prev.id}`}, '← ', v.series.prev.title) : h('span'),
+        h('a.of', {href: `/post/${v.series.of.id}`}, v.series.of.title, h('span.text-muted', {}, ` · ${v.series.n} / ${v.series.count}`)),
+        v.series.next ? h('a.next', {href: `/post/${v.series.next.id}`}, v.series.next.title, ' →') : h('span'))
+    // The contents (in the series' bar) not again as a card.
+    const answered = v.answers.filter(a => a.id !== v.series?.of.id)
+    if (answered.length) main.append(h('section.answers-to', {}, h('h3.text-muted', {}, tr('Ответ на')), h('div.cards', {}, ...answered.map(card))))
     const head = h('article.post.block', {},
         p.title ? h('div.post-head', {}, h('h1', {}, p.title), versionBadge(p)) : null,
         metaRow(h('div.meta.text-muted', {}, byline(p.author), ' · ', when(p.created), edited(p), p.credit ? h('span', {}, ' · ', ...credits(p)) : ''),
@@ -293,7 +301,9 @@ export async function post(main, id) {
         filesOf(p),
         p.tags.length ? h('div.tags', {}, ...p.tags.map(t => tagLink([t]))) : null)
     if (user && hasDraft(p.id)) replyUnder(head, p.id, 0, false)
+    if (v.series) main.append(series())
     main.append(head)
+    if (v.series) main.append(series())
 
     // The tree: each post under the first post it answers that's here.
     const here = new Set([p.id, ...v.thread.map(t => t.id)])

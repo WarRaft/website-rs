@@ -16,6 +16,7 @@ mod posts;
 mod proposals;
 mod public;
 mod roles;
+mod series;
 mod tags;
 
 use http::{Reply, Req};

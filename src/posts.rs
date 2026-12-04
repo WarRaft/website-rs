@@ -127,26 +127,8 @@ const TITLES_MAX: usize = 50;
 /// several, `by`'s (the linking post's author), else the oldest.
 pub async fn titles(req: &Req) -> Reply {
     let asked: Vec<String> = req.query("t").unwrap_or_default().lines().map(str::trim).filter(|t| !t.is_empty() && t.chars().count() <= 200).take(TITLES_MAX).map(String::from).collect();
-    let Some(db) = crate::db() else { return Reply::error(503, "no database") };
-    if asked.is_empty() {
-        return Reply::json(200, "{}".into());
-    }
-    let esc = |t: &str| t.chars().map(|ch| if "\\^$.|?*+()[]{}".contains(ch) { format!("\\{ch}") } else { ch.to_string() }).collect::<String>();
-    let any: Vec<Document> = asked.iter().map(|t| doc! { "title": { "$regex": format!("^{}$", esc(t)), "$options": "i" } }).collect();
-    let found: Vec<Document> = match db.collection::<Document>("post").find(doc! { "$or": any }).projection(doc! { "title": 1, "author": 1 }).sort(doc! { "_id": 1 }).await {
-        Ok(cur) => cur.try_collect().await.unwrap_or_default(),
-        Err(_) => return Reply::error(500, "the database"),
-    };
-    let by = req.query("by").unwrap_or_default();
-    let mut out = serde_json::Map::new();
-    for t in &asked {
-        let key = t.to_lowercase();
-        let of: Vec<&Document> = found.iter().filter(|p| p.get_str("title").is_ok_and(|x| x.to_lowercase() == key)).collect();
-        let pick = of.iter().find(|p| !by.is_empty() && p.get_str("author") == Ok(by.as_str())).or(of.first());
-        if let Some(id) = pick.and_then(|p| p.get_object_id("_id").ok()) {
-            out.insert(t.clone(), json!(id.to_hex()));
-        }
-    }
+    let Ok(found) = crate::series::by_titles(&asked, &req.query("by").unwrap_or_default()).await else { return Reply::error(500, "the database") };
+    let out: serde_json::Map<String, Value> = asked.into_iter().filter_map(|t| found.get(&t.to_lowercase()).map(|id| (t, json!(id.to_hex())))).collect();
     Reply::json(200, Value::Object(out).to_string())
 }
 
@@ -246,8 +228,9 @@ pub async fn one(req: &Req, id: &str) -> Reply {
         }
     }
     thread.sort_by_key(|p| p.get_object_id("_id").ok());
+    let series = crate::series::of(id, &to).await;
     let post = to_json(vec![post], &lang).await[0].clone();
-    Reply::json(200, json!({ "post": post, "answers": to_json(to, &lang).await, "thread": to_json(thread, &lang).await, "more": more }).to_string())
+    Reply::json(200, json!({ "post": post, "answers": to_json(to, &lang).await, "thread": to_json(thread, &lang).await, "more": more, "series": series }).to_string())
 }
 
 #[derive(Deserialize)]
