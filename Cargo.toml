@@ -7,6 +7,8 @@ edition = "2024"
 discord = { package = "discord-rs", path = "../discord-rs" }
 # A post's JASS code blocks checked (code.rs).
 jass-rs = { path = "../jass-rs" }
+# The host bot (games.rs).
+wc3-host = { path = "../wc3-host" }
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs"] }
 tokio = { version = "1.44.2", features = ["full"] }
 hyper = "1.6.0"

@@ -462,6 +462,34 @@ it (`X-Lang`) for tags' names (`tags.json`: `ru`, `en`, `uk`, `zh`; a
 language added there is added to the tags on the next start). What
 users write stays as written.
 
+## Games
+
+`src/games.rs`: games hosted for wc3-launcher's lobby by the host bot
+([wc3-host](https://github.com/WarRaft/wc3-host)), built into this
+binary and run on a Tokio runtime of its own (two threads: a busy page
+never holds a turn back). A game is a map of the site (a file: a post's
+`latest`) hosted for the signed-in user who asks; it lives in memory
+(none in Mongo: a restart ends the games). The map's checksums need the
+game's `common.j` and `blizzard.j` (1.26a's, Blizzard's: never in this
+repository): `GAME_SCRIPTS`, else the folder `game` beside `FILES_DIR`
+(on the server `/var/www/html/warraft/game`, put there by hand; not in
+`FILES_DIR`, whose repair takes away what's no file's).
+
+- `GET /api/games`: the games, newest first (name, map, owner, state:
+  lobby, countdown, loading, playing; players, slots).
+- `GET /api/games/<id>`: one, and its LAN announcement (`gameinfo`, the
+  game's GAMEINFO in base64, its port 0: the launcher puts in its own).
+- `POST /api/games` (`{file, name}`, signed in): hosted; one game a user
+  at a time, 32 at most.
+- `POST /api/games/<id>/start`: the owner starts it (as `!start` in the
+  lobby's chat).
+- `GET /api/play?game=<id>`: a player's connection, a WebSocket whose
+  binary messages are the game's TCP bytes both ways (the launcher
+  carries the game's). Signed in by a token (`Authorization: Bearer`),
+  the game's owner is its owner in the lobby; cookies aren't read (a page
+  of another site can't act as the user). nginx passes it as `/api/ws`
+  (its own `location`, the upgrade's headers).
+
 ## Files
 
 `src/files.rs`: uploaded by users (maps, models ... from VS Code, the

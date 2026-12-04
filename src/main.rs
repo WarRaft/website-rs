@@ -7,6 +7,7 @@ mod derived;
 mod edits;
 mod embed;
 mod files;
+mod games;
 mod history;
 mod http;
 mod import;
@@ -52,6 +53,12 @@ async fn handle(req: hyper::Request<hyper::body::Incoming>) -> Result<Response<h
         let (parts, body) = req.into_parts();
         let head = Req::head(&parts);
         return Ok(notify::socket(hyper::Request::from_parts(parts, body), &head).await);
+    }
+    // A player's connection to a hosted game (games.rs).
+    if req.uri().path() == "/api/play" && req.method() == Method::GET {
+        let (parts, body) = req.into_parts();
+        let head = Req::head(&parts);
+        return Ok(games::play(hyper::Request::from_parts(parts, body), &head).await);
     }
     let (parts, body) = req.into_parts();
     let mut req = Req::head(&parts);
@@ -112,7 +119,10 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
     // it without asking.
     let json = req.header("content-type") == Some("application/json");
     match (&req.method, path) {
-        (&Method::GET, "games") => Reply::json(200, "[]".into()),
+        (&Method::GET, "games") => games::list(),
+        (&Method::POST, "games") if json => games::create(req).await,
+        (&Method::POST, p) if p.starts_with("games/") && p.ends_with("/start") => games::start(req, &p["games/".len()..p.len() - "/start".len()]).await,
+        (&Method::GET, p) if p.starts_with("games/") => games::one(&p["games/".len()..]),
         (&Method::GET, "me") => auth::me(req).await,
         (&Method::GET, "auth/login") => auth::login(req),
         (&Method::GET, "auth/discord") => auth::callback(req).await,
