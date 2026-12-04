@@ -475,20 +475,31 @@ repository): `GAME_SCRIPTS`, else the folder `game` beside `FILES_DIR`
 (on the server `/var/www/html/warraft/game`, put there by hand; not in
 `FILES_DIR`, whose repair takes away what's no file's).
 
+The lobby is here and in the launchers, not in the game: its players
+(signed-in users, each with a name for the game: the site's, 15 bytes,
+none twice), its chat, and its countdown (5 s, the owner's start). A
+player whose launcher hasn't asked for 15 s is out of it. When the
+countdown ends the launchers start their games, which join with no menu
+(wc3-run's `WC3RUN_JOIN`); the bot starts the game as soon as all are in
+(or a minute went by, with those who are), with no countdown of its own.
+
 - `GET /api/games`: the games, newest first (name, map, owner, state:
-  lobby, countdown, loading, playing; players, slots).
-- `GET /api/games/<id>`: one, and its LAN announcement (`gameinfo`, the
-  game's GAMEINFO in base64, its port 0: the launcher puts in its own).
-- `POST /api/games` (`{file, name}`, signed in): hosted; one game a user
-  at a time, 32 at most.
-- `POST /api/games/<id>/start`: the owner starts it (as `!start` in the
-  lobby's chat).
+  lobby, countdown, loading, playing; the bot's players, slots; the
+  lobby's `members`, `lobby`: open, countdown, go; `left`: seconds).
+- `GET /api/games/<id>`: one, with the lobby's `chat` and its LAN
+  announcement (`gameinfo`, the game's GAMEINFO in base64, its port 0:
+  the launcher puts in its own). Asked by a player of its lobby, it keeps
+  them in it and says their name in the game (`you`).
+- `POST /api/games` (`{file, name}`, signed in): hosted, its owner in its
+  lobby; one game a user at a time, 32 at most.
+- `POST /api/games/<id>/join`, `/leave`, `/say` (`{text}`), `/start` (the
+  owner's: the countdown).
 - `GET /api/play?game=<id>`: a player's connection, a WebSocket whose
   binary messages are the game's TCP bytes both ways (the launcher
   carries the game's). Signed in by a token (`Authorization: Bearer`),
-  the game's owner is its owner in the lobby; cookies aren't read (a page
-  of another site can't act as the user). nginx passes it as `/api/ws`
-  (its own `location`, the upgrade's headers).
+  the lobby's players only; cookies aren't read (a page of another site
+  can't act as the user). nginx passes it as `/api/ws` (its own
+  `location`, the upgrade's headers).
 
 ## Files
 

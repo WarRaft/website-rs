@@ -121,8 +121,11 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
     match (&req.method, path) {
         (&Method::GET, "games") => games::list(),
         (&Method::POST, "games") if json => games::create(req).await,
-        (&Method::POST, p) if p.starts_with("games/") && p.ends_with("/start") => games::start(req, &p["games/".len()..p.len() - "/start".len()]).await,
-        (&Method::GET, p) if p.starts_with("games/") => games::one(&p["games/".len()..]),
+        (&Method::POST, p) if p.starts_with("games/") && p.matches('/').count() == 2 => {
+            let (id, what) = p["games/".len()..].split_once('/').unwrap_or_default();
+            games::act(req, id, what).await
+        }
+        (&Method::GET, p) if p.starts_with("games/") => games::one(req, &p["games/".len()..]).await,
         (&Method::GET, "me") => auth::me(req).await,
         (&Method::GET, "auth/login") => auth::login(req),
         (&Method::GET, "auth/discord") => auth::callback(req).await,
