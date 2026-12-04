@@ -120,6 +120,7 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::GET, "posts") => posts::list(req).await,
         (&Method::GET, "titles") => posts::titles(req).await,
         (&Method::GET, "natives") => natives::list(req).await,
+        (&Method::POST, "natives/lookup") if json => natives::lookup(req).await,
         (&Method::GET, p) if p.starts_with("natives/") => natives::one(&p["natives/".len()..]).await,
         (&Method::GET, "include") => include::get(req).await,
         (&Method::POST, "code/check") if json => code::check_text(req),

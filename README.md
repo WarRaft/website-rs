@@ -223,6 +223,15 @@ can't be taken and left behind.
 - `GET /api/natives/<name>`: `{name, declaration, post, title}`, 404 if none.
 - `GET /api/natives?q=<part>`: names containing it (any case), those
   starting with it first, at most 50.
+- Linked: in any post, a name of a ```jass (vjass, zinc) or ```lua
+  block, or an `inline` code that's one name, is a link to the post
+  describing it, its declaration the tip (`public/js/code.mjs`: those
+  blocks coloured too; the page's names asked at once, `POST
+  /api/natives/lookup` `{names}`).
+- Where it's used: a post keeps the names of its code (`idents`: those
+  blocks' words, not in strings and comments, and one-name inline
+  code; made for older posts at start); a native's post lists the
+  posts whose code has its name (`used_in`, 50 newest).
 
 ### Series
 

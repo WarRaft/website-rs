@@ -88,6 +88,106 @@ fn posts() -> Option<mongodb::Collection<Document>> {
     Some(crate::db()?.collection("post"))
 }
 
+/// The names a text's code has (its ```jass, ```vjass, ```zinc,
+/// ```lua blocks' words, and an `inline` code that's one word): what a
+/// native's post is found used by (`idents`), each once, 2000 at most.
+pub fn idents(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut add = |w: &str| {
+        if w.len() > 1 && w.len() <= 64 && ident(w).is_some() && out.len() < 2000 && !out.iter().any(|x| x == w) {
+            out.push(w.to_string());
+        }
+    };
+    let words = |s: &str, add: &mut dyn FnMut(&str)| {
+        for w in s.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
+            add(w);
+        }
+    };
+    let mut code: Option<bool> = None;
+    for line in text.lines() {
+        let t = line.trim_start();
+        if let Some(rest) = t.strip_prefix("```") {
+            code = match code {
+                Some(_) => None,
+                None => Some(matches!(rest.trim().to_lowercase().as_str(), "jass" | "vjass" | "zinc" | "j" | "lua")),
+            };
+            continue;
+        }
+        match code {
+            Some(true) => {
+                // Not in its comments, strings and rawcodes.
+                let mut s = String::new();
+                let mut quote: Option<char> = None;
+                let mut cs = line.chars().peekable();
+                while let Some(c) = cs.next() {
+                    match quote {
+                        Some(_) if c == '\\' => {
+                            cs.next();
+                        }
+                        Some(q) if c == q => quote = None,
+                        Some(_) => {}
+                        None if c == '"' || c == '\'' => quote = Some(c),
+                        None if (c == '/' || c == '-') && cs.peek() == Some(&c) => break,
+                        None => s.push(c),
+                    }
+                }
+                words(&s, &mut add);
+            }
+            Some(false) => {}
+            None => {
+                for (n, part) in line.split('`').enumerate() {
+                    if n % 2 == 1 && ident(part.trim_end_matches("()")).is_some() {
+                        add(part.trim_end_matches("()"));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Posts whose code has `name` but `not` (the native's own): `[{id,
+/// title, of}]` (an answer's: the post it answers, its title), the
+/// newest first, 50 at most.
+pub async fn used_in(name: &str, not: mongodb::bson::oid::ObjectId) -> Vec<serde_json::Value> {
+    let Some(c) = posts() else { return Vec::new() };
+    let list: Vec<Document> = match c.find(doc! { "idents": name, "_id": { "$ne": not } }).projection(doc! { "title": 1, "answers": 1, "text": 1 }).sort(doc! { "_id": -1 }).limit(50).await {
+        Ok(cur) => cur.try_collect().await.unwrap_or_default(),
+        Err(_) => return Vec::new(),
+    };
+    let mut out = Vec::new();
+    for p in &list {
+        let of = match p.get_str("title") {
+            Ok(_) => None,
+            Err(_) => match p.get_array("answers").ok().and_then(|a| a.first()).and_then(|b| b.as_object_id()) {
+                Some(a) => c.find_one(doc! { "_id": a }).projection(doc! { "title": 1 }).await.ok().flatten().map(|d| json!({ "id": a.to_hex(), "title": d.get_str("title").ok() })),
+                None => None,
+            },
+        };
+        out.push(json!({ "id": p.get_object_id("_id").map(|o| o.to_hex()).ok(), "title": p.get_str("title").ok(), "of": of }));
+    }
+    out
+}
+
+#[derive(serde::Deserialize)]
+struct Lookup {
+    names: Vec<String>,
+}
+
+/// POST /api/natives/lookup (`{names}`, 500 at most): those a post
+/// describes: `[{name, declaration, post}]` (code's names made links).
+pub async fn lookup(req: &Req) -> Reply {
+    let Ok(l) = serde_json::from_slice::<Lookup>(&req.body) else { return Reply::error(400, "{names: [...]}") };
+    let Some(c) = posts() else { return Reply::json(200, "[]".into()) };
+    let names: Vec<&String> = l.names.iter().take(500).collect();
+    let list: Vec<Document> = match c.find(doc! { "native": { "$in": names } }).projection(doc! { "native": 1, "native_decl": 1 }).await {
+        Ok(cur) => cur.try_collect().await.unwrap_or_default(),
+        Err(_) => return Reply::error(500, "the database"),
+    };
+    let out: Vec<_> = list.iter().map(|p| json!({ "name": p.get_str("native").ok(), "declaration": p.get_str("native_decl").ok(), "post": p.get_object_id("_id").map(|o| o.to_hex()).ok() })).collect();
+    Reply::json(200, json!(out).to_string())
+}
+
 /// The post describing `name`, if one does.
 pub async fn owner(name: &str) -> Option<Document> {
     posts()?.find_one(doc! { "native": name }).await.ok().flatten()
@@ -96,7 +196,16 @@ pub async fn owner(name: &str) -> Option<Document> {
 /// The index: a name described once.
 pub async fn indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
     let opts = mongodb::options::IndexOptions::builder().unique(true).partial_filter_expression(doc! { "native": { "$type": "string" } }).build();
-    db.collection::<Document>("post").create_index(mongodb::IndexModel::builder().keys(doc! { "native": 1 }).options(opts).build()).await?;
+    let c = db.collection::<Document>("post");
+    c.create_index(mongodb::IndexModel::builder().keys(doc! { "native": 1 }).options(opts).build()).await?;
+    c.create_index(mongodb::IndexModel::builder().keys(doc! { "idents": 1, "_id": -1 }).build()).await?;
+    // Posts written before `idents`: theirs read.
+    let old: Vec<Document> = c.find(doc! { "idents": { "$exists": false } }).projection(doc! { "text": 1 }).await?.try_collect().await?;
+    for p in old {
+        if let Ok(id) = p.get_object_id("_id") {
+            c.update_one(doc! { "_id": id }, doc! { "$set": { "idents": idents(p.get_str("text").unwrap_or("")) } }).await?;
+        }
+    }
     Ok(())
 }
 

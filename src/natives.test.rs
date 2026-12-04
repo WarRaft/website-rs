@@ -19,3 +19,9 @@ fn params_named() {
     assert_eq!(unknown_param(&d, "Text.\n@param unitid @rawcode unit\n"), None);
     assert_eq!(unknown_param(&d, "@param id the owner"), Some("id".into()));
 }
+
+#[test]
+fn code_names() {
+    let t = "Text `CreateUnit` and `x`.\n```jass\ncall KillUnit(u) // RemoveUnit\nset s = \"GetOwningPlayer\"\nset r = 'hfoo'\n```\n```text\nNotCode\n```";
+    assert_eq!(idents(t), ["CreateUnit", "call", "KillUnit", "set"]);
+}

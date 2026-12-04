@@ -82,13 +82,17 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
             (true, Ok(a), Ok(id)) => crate::files::latest(a, &id.to_hex()).await,
             _ => None,
         };
-        out.push((all, preview, minimap, latest, crate::authors::writers(p).await));
+        let used_in = match (p.get_str("native"), p.get_object_id("_id")) {
+            (Ok(n), Ok(id)) => Some(crate::natives::used_in(n, id).await),
+            _ => None,
+        };
+        out.push((all, preview, minimap, latest, crate::authors::writers(p).await, used_in));
     }
     let mut out = out.into_iter();
     Value::Array(
         list.iter()
             .map(|p| {
-                let (files, preview, minimap, latest, writers) = out.next().unwrap_or_default();
+                let (files, preview, minimap, latest, writers, used_in) = out.next().unwrap_or_default();
                 let author = p.get_str("author").unwrap_or("");
                 json!({
                     "id": p.get_object_id("_id").map(|o| o.to_hex()).unwrap_or_default(),
@@ -101,8 +105,9 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
                     "title": p.get_str("title").ok(),
                     // Who edits it (who posted it, its <author>'s user).
                     "writers": writers,
-                    // The native it describes, its declaration.
+                    // The native it describes, its declaration; the posts whose code has it.
                     "native": p.get_str("native_decl").ok(),
+                    "used_in": used_in,
                     "text": p.get_str("text").unwrap_or(""),
                     "tags": p.get_array("tags").map(|a| a.iter().filter_map(Bson::as_str).map(|t| crate::tags::json(t, &tag_names)).collect::<Vec<_>>()).unwrap_or_default(),
                     "files": files,
@@ -588,6 +593,7 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
     }
     // The text kept whole (its elements in it); what they say beside it,
     // for finding and showing.
+    let idents = crate::natives::idents(&text);
     let mut post = doc! { "text": text, "tags": tags, "answers": &answers, "files": files };
     if !credits.is_empty() {
         post.insert("credit_keys", credits.iter().map(|a| crate::authors::key(a)).collect::<Vec<_>>());
@@ -600,6 +606,7 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
     post.insert("lang", written_in.map_or(Bson::Null, Bson::String));
     let (name, decl) = native.map_or((Bson::Null, Bson::Null), |(n, d)| (Bson::String(n), Bson::String(d)));
     post.insert("native", name);
+    post.insert("idents", idents);
     post.insert("native_decl", decl);
     post.extend(pictures);
     Ok((post, m.body, answers, wanted))

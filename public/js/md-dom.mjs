@@ -6,6 +6,7 @@ import {t as tr} from './i18n.mjs'
 import {icon} from './icons.mjs'
 import {tex} from './tex.mjs'
 import {diagram} from './diagram.mjs'
+import {decorate} from './code.mjs'
 
 /** A formula's MathML (tex.mjs's tree) as elements; its TeX kept as its text for a screen reader and a copy. */
 function mathml(n, source) {
@@ -260,7 +261,9 @@ export function render(src, o = {}) {
         if (n.type === 'item' && n.depth) el.style.marginLeft = `${n.depth * 1.5}em`
         return add(el, n)
     }
-    return add(box, parse(src))
+    // Its code coloured, the names a post describes linked (code.mjs).
+    decorate(add(box, parse(src)))
+    return box
 }
 
 /** A text as the editor shows it: every character there, in spans. */

@@ -191,6 +191,15 @@ function keepInPlace(el, top) {
     scrollBy({top: el.getBoundingClientRect().top - top, behavior: 'instant'})
 }
 
+/** A native's post: the posts whose code has its name (src/natives.rs `used_in`). */
+function usedIn(p) {
+    if (!p.used_in?.length) return null
+    return h('section.used-in', {}, h('h3.text-muted', {}, tr('Где используется')),
+        h('ul', {}, ...p.used_in.map(u => h('li', {}, u.title
+            ? h('a', {href: `/post/${u.id}`}, u.title)
+            : [tr('ответ в '), h('a', {href: `/post/${u.of?.id ?? u.id}#p-${u.id}`}, u.of?.title ?? tr('обсуждении'))]))))
+}
+
 /** Who made it (`<author>`, as written): to the author's page. */
 const credits = p => [tr(p.credits.length > 1 ? 'Авторы: ' : 'Автор: '), ...p.credits.flatMap((c, i) => [i ? ', ' : '', h('a.credit', {href: `/authors/${encodeURIComponent(c)}`}, c)])]
 
@@ -452,6 +461,7 @@ export async function post(main, id) {
         p.text ? render(p.shown?.text ?? p.text, {post: p.id, by: p.author?.id}) : null,
         filesOf(p),
         p.tags.length ? h('div.tags', {}, ...p.tags.map(t => tagLink([t]))) : null,
+        usedIn(p),
         (p.text?.length ?? 0) > LONG ? replyFoot(user, () => replyUnder(head, p.id, 0)) : null)
     if (user && hasDraft(p.id)) replyUnder(head, p.id, 0, false)
     if (v.series) main.append(series())

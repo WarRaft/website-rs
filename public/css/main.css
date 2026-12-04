@@ -12,6 +12,7 @@
 :root,
 :root.light {
     color-scheme: light;
+    --code-l: 0.48;
     --background: oklch(from var(--base-light, #cccccc) clamp(0.78, l, 0.96) min(c, 0.08) h);
     --blockBackground: oklch(from var(--background) calc(l + 0.05) c h);
     --color: oklch(from var(--background) 0.2 min(c, 0.03) h);
@@ -21,6 +22,7 @@
 
 :root.dark {
     color-scheme: dark;
+    --code-l: 0.8;
     --background: oklch(from var(--base-dark, #18191a) clamp(0.14, l, 0.32) min(c, 0.06) h);
     --blockBackground: oklch(from var(--background) calc(l + 0.06) c h);
     --color: oklch(from var(--background) 0.93 min(c, 0.02) h);
@@ -1722,3 +1724,16 @@ a.credit {
 .diff .taken, .diff .same { opacity: .45; }
 .diff .taken { box-shadow: inset 3px 0 0 var(--link); }
 .diff .conflict { text-decoration: line-through; opacity: .6; }
+
+/* Code coloured (code.mjs): the theme's lightness, a hue each. */
+code.coloured .tok-keyword { color: oklch(var(--code-l) 0.15 310); }
+code.coloured .tok-type { color: oklch(var(--code-l) 0.11 200); }
+code.coloured .tok-value { color: oklch(var(--code-l) 0.13 250); }
+code.coloured .tok-string { color: oklch(var(--code-l) 0.13 145); }
+code.coloured .tok-number { color: oklch(var(--code-l) 0.13 60); }
+code.coloured .tok-comment { color: var(--muted); font-style: italic; }
+/* A name a post describes: a link to it, its declaration the tip. */
+a.native-link { color: var(--link); text-decoration: underline dotted; text-underline-offset: 2px; }
+a.native-link:hover { text-decoration-style: solid; }
+/* A native's post: where its name is in others' code. */
+.used-in ul { margin: .3rem 0 0; padding-left: 1.2rem; }
