@@ -488,6 +488,8 @@ a.mention:hover {
 
 .post-form {
     display: grid;
+    /* Its width, not its widest line's (a phone's narrow screen). */
+    grid-template-columns: minmax(0, 1fr);
     gap: 12px;
     padding: var(--gap);
 }
