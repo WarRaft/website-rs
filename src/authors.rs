@@ -83,7 +83,8 @@ pub fn site_user(s: &str) -> Option<String> {
         (None, Some(at)) => w[at + 3..].split(['/', '?', '#']).next()?,
         (None, None) => w,
     };
-    let ok = (2..=32).contains(&k.chars().count()) && k.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.');
+    // A bot's name has `-` (bots.rs `username`: claude-bot).
+    let ok = (2..=32).contains(&k.chars().count()) && k.chars().all(|c| c.is_alphanumeric() || "_.-".contains(c));
     ok.then(|| if k.bytes().all(|b| b.is_ascii_digit()) { format!("id:{k}") } else { format!("name:{}", k.to_lowercase()) })
 }
 
@@ -374,6 +375,7 @@ mod tests {
         assert_eq!(site_user("@NazarPunk").as_deref(), Some("name:nazarpunk"));
         assert_eq!(site_user("<@466179529573138440>").as_deref(), Some("id:466179529573138440"));
         assert_eq!(site_user("https://warraft.org/u/nazarpunk").as_deref(), Some("name:nazarpunk"));
+        assert_eq!(site_user("@claude-bot").as_deref(), Some("name:claude-bot"));
         assert_eq!(key("  Мой   кот Василий "), "мой кот василий");
     }
 }
