@@ -569,7 +569,13 @@ a.mention:hover {
 
 .post-form label {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 4px;
+}
+
+/* The file picker its label's width (its own is wider than a phone). */
+.post-form input[type="file"] {
+    min-width: 0;
 }
 
 input,
