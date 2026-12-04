@@ -1596,3 +1596,22 @@ a.credit {
     align-items: center;
     gap: 6px;
 }
+
+/* A post's JASS problems before it's sent. */
+.code-problems:not(:empty) {
+    padding: 8px 12px;
+    border-left: 4px solid oklch(from var(--link) l c 75);
+    border-radius: var(--radius);
+    background: color-mix(in oklch, oklch(from var(--link) l c 75) 10%, transparent);
+}
+
+.code-problems p {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+}
+
+.code-problems ul {
+    margin: 6px 0;
+}

@@ -428,6 +428,10 @@ function composer(o) {
     const attached = h('div.images')
     // An edit's conflict, if there's one (`changed`).
     const conflict = h('div.conflict')
+    // Its ```jass blocks' problems (code.rs), told before it's sent; the
+    // text sent all the same once it's asked for.
+    const code = h('div.code-problems')
+    let sendAnyway = null
     const key = draftKey(o)
     const draft = sessionStorage.getItem(key)
     // An edit: the post's version it's made from (its draft's, if one is kept).
@@ -543,6 +547,7 @@ function composer(o) {
         h('label', {}, o.compact ? tr('Файлы (или перетащите в текст)') : tr('Файлы и картинки (или перетащите и вставьте прямо в текст)'), picker),
         attached,
         conflict,
+        code,
         h('button', {type: 'submit'}, icon(o.edit ? 'save' : 'send'), h('span.label', {}, o.edit ? tr('Сохранить') : o.reply ? tr('Ответить') : tr('Опубликовать'))),
         status)
     // An edit whose post changed meanwhile: the post as it is now, and
@@ -568,11 +573,33 @@ function composer(o) {
             h('details', {open: true}, h('summary', {}, tr('Текущая версия')), h('pre.current', {}, now.text)),
             h('div.actions', {}, take, over))
     }
+    /** The problems shown: each a link to its line; then send it as it is. */
+    const codeProblems = (found, value) => {
+        const lines = text.value.split('\n')
+        const at = line => lines.slice(0, line - 1).reduce((n, l) => n + l.length + 1, 0)
+        const anyway = h('button', {type: 'button'}, tr(o.edit ? 'Сохранить как есть' : 'Опубликовать как есть'))
+        anyway.addEventListener('click', () => {
+            sendAnyway = value
+            form.requestSubmit()
+        })
+        code.replaceChildren(
+            h('p', {}, icon('warning'), tr('В коде JASS ошибки синтаксиса (так его читает плагин; имена не проверяются):')),
+            h('ul', {}, ...found.map(p => h('li', {}, h('a', {href: '#', onclick: e => {
+                e.preventDefault()
+                text.caret(at(p.line) + p.col - 1)
+            }}, tr('строка {n}', {n: p.line})), ': ', h('code', {}, p.message)))),
+            h('div.actions', {}, anyway))
+    }
     form.addEventListener('submit', async e => {
         e.preventDefault()
         try {
             // A thread's answer: what it answers put first (unless written).
             const value = o.reply && !parse(text.value).parts.some(p => p.type === 'meta' && p.name === 'reply') ? `<reply>${o.reply}</reply>\n${text.value}` : text.value
+            if (/```v?jass\b/.test(value) && sendAnyway !== value) {
+                const found = await api('code/check', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text: text.value})}).catch(() => [])
+                if (found.length) return codeProblems(found, value)
+            }
+            code.replaceChildren()
             const {id} = await api(o.edit ? `posts/${o.edit.id}` : 'posts', {method: o.edit ? 'PUT' : 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(o.edit ? {text: value, rev: base} : {text: value})})
             sessionStorage.removeItem(key)
             sessionStorage.removeItem(baseKey)

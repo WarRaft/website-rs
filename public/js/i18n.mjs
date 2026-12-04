@@ -68,6 +68,11 @@ const STRINGS = {
     'Ответ на': ['An answer to', '回复的是'],
     'Ссылка на этот ответ': ['A link to this answer', '此回复的链接'],
     'Показать здесь': ['Show here', '在此显示'],
+    // A post's JASS checked before it's sent (code.rs).
+    'В коде JASS ошибки синтаксиса (так его читает плагин; имена не проверяются):': ['The JASS code has syntax errors (as the plugin reads it; names aren’t checked):', 'JASS 代码有语法错误（按插件的解析；不检查名称）：'],
+    'строка {n}': ['line {n}', '第 {n} 行'],
+    'Опубликовать как есть': ['Publish as it is', '照原样发布'],
+    'Сохранить как есть': ['Save as it is', '照原样保存'],
     // A callout's kinds (md-dom.mjs).
     'Заметка': ['Note', '注意'],
     'Совет': ['Tip', '提示'],

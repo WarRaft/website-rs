@@ -272,7 +272,7 @@ pub async fn create(req: &Req) -> Reply {
                 crate::proposals::make(id, &user, &answers, &wanted).await;
                 crate::notify::post_made(id, &user.id, &body, &answers).await;
             }
-            Reply::json(201, json!({ "id": id.map(|o| o.to_hex()) }).to_string())
+            Reply::json(201, json!({ "id": id.map(|o| o.to_hex()), "code": crate::code::json(&crate::code::problems(&new.text)) }).to_string())
         }
         Err(_) => Reply::error(500, "the database"),
     }
@@ -309,7 +309,7 @@ pub async fn edit(req: &Req, id: &str) -> Reply {
         None => crate::history::How::Edit,
     };
     match store(&c, &was, set, &user.id, how).await {
-        Ok(true) => Reply::json(200, json!({ "id": id.to_hex(), "rev": base + 1 }).to_string()),
+        Ok(true) => Reply::json(200, json!({ "id": id.to_hex(), "rev": base + 1, "code": crate::code::json(&crate::code::problems(&new.text)) }).to_string()),
         // Written between the read and now.
         Ok(false) => match c.find_one(doc! { "_id": id }).await {
             Ok(Some(now)) => changed(&now),

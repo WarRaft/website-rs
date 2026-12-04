@@ -2,6 +2,7 @@ mod auth;
 mod authors;
 mod bot;
 mod bots;
+mod code;
 mod derived;
 mod embed;
 mod files;
@@ -111,6 +112,7 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::POST, "auth/logout") => auth::logout(req).await,
         (&Method::GET, "posts") => posts::list(req).await,
         (&Method::GET, "titles") => posts::titles(req).await,
+        (&Method::POST, "code/check") if json => code::check_text(req),
         (&Method::GET, "tags") => tags::list(req).await,
         (&Method::GET, "authors") => authors::search(req).await,
         (&Method::GET, p) if p.starts_with("authors/") => authors::one(req, &p["authors/".len()..]).await,

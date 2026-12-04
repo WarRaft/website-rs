@@ -239,6 +239,16 @@ async fn reply(path: &str, req: Req) -> Result<Value, String> {
     Ok(v)
 }
 
+/// A post written: its JASS code blocks' problems with it, if it has any
+/// (saved all the same: for the assistant to look at).
+fn with_code(mut out: Value, r: &Value) -> Value {
+    if r["code"].as_array().is_some_and(|c| !c.is_empty()) {
+        out["code_problems"] = r["code"].clone();
+        out["code_note"] = json!("Saved. Its ```jass blocks' syntax as the plugin reads it (lines of the post's source); names aren't checked. A deliberate mistake (an example of one) may stay.");
+    }
+    out
+}
+
 /// A post as an assistant reads it: links whole, the text as written.
 fn post(p: &Value, site: &str, whole: bool) -> Value {
     let file = |f: &Value| {
@@ -373,13 +383,13 @@ async fn call(name: &str, args: &Value, site: &str, who: As<'_>) -> Result<Value
             let source = if head.is_empty() { text.to_string() } else { format!("{}\n\n{text}", head.join("\n")) };
             let r = send(hyper::Method::POST, "posts", &json!({ "text": source }), who).await?;
             let id = r["id"].as_str().unwrap_or("");
-            Ok(json!({ "id": id, "url": format!("{site}/post/{id}") }))
+            Ok(with_code(json!({ "id": id, "url": format!("{site}/post/{id}") }), &r))
         }
         "edit_post" => {
             let id = post_id("id")?;
             let rev = args["rev"].as_i64().ok_or("rev: get_post's")?;
             let r = send(hyper::Method::PUT, &format!("posts/{id}"), &json!({ "text": args["source"].as_str().unwrap_or(""), "rev": rev }), who).await?;
-            Ok(json!({ "id": id, "rev": r["rev"], "url": format!("{site}/post/{id}") }))
+            Ok(with_code(json!({ "id": id, "rev": r["rev"], "url": format!("{site}/post/{id}") }), &r))
         }
         "replace_in_post" => {
             let id = post_id("id")?;
@@ -399,7 +409,7 @@ async fn call(name: &str, args: &Value, site: &str, who: As<'_>) -> Result<Value
                 }
             }
             let r = send(hyper::Method::PUT, &format!("posts/{id}"), &json!({ "text": text, "rev": rev }), who).await?;
-            Ok(json!({ "id": id, "rev": r["rev"], "url": format!("{site}/post/{id}") }))
+            Ok(with_code(json!({ "id": id, "rev": r["rev"], "url": format!("{site}/post/{id}") }), &r))
         }
         "delete_post" => {
             let id = post_id("id")?;

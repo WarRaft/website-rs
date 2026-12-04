@@ -153,6 +153,17 @@ bar above and below it, ← the one before, the contents, the one after →
 (`contents`) are folded to their titles in the thread, shown there on
 asking. A long post (and answer) has its reply button at its end too.
 
+### Code checked
+
+A post's ```jass and ```vjass blocks (in quotes too) are read by the
+plugin's parser (jass-rs; `src/code.rs`): the syntax only, the game's
+natives not known here (so a name isn't checked); a block that isn't a
+whole file is read as a function's body (an example's piece). Never
+refused: the editor shows the problems before it's sent (`POST
+/api/code/check`), each a link to its line, and sends it as it is when
+asked; a post made or edited answers with them (`code`), MCP's
+create_post, edit_post and replace_in_post give them (`code_problems`).
+
 ### History
 
 Every version of a post's text is kept whole (`src/history.rs`,
