@@ -31,6 +31,10 @@ const PATHS = {
     download: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3',
     unlink: 'M18 6L6 18M6 6l12 12',
     save: 'M20 6L9 17l-5-5',
+    // A clock with a turning arrow (Lucide's history).
+    history: 'M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5M12 7v5l4 2',
+    // An arrow turning back (Lucide's undo-2).
+    undo: 'M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11',
     more: 'M6 9l6 6 6-6',
     bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0',
     code: 'M16 18l6-6-6-6M8 6l-6 6 6 6M14 4l-4 16',

@@ -13,6 +13,7 @@ import {tagged, byTags, post, newPost, allTags, postList} from './pages/posts.mj
 import {h} from './dom.mjs'
 import {admin} from './pages/admin.mjs'
 import {files, link, authorize} from './pages/files.mjs'
+import {postHistory} from './pages/history.mjs'
 import {user} from './pages/user.mjs'
 import {authorsPage, author} from './pages/authors.mjs'
 
@@ -39,7 +40,7 @@ const routes = {
 /** Paths with a part: /t/<tags>, /post/<id>, /u/<user>. */
 const prefixed = {
     '/t/': byTags,
-    '/post/': post,
+    '/post/': (main, rest) => rest.endsWith('/history') ? postHistory(main, rest.slice(0, -'/history'.length)) : post(main, rest),
     '/u/': user,
     '/authors/': author,
 }

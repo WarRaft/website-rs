@@ -75,6 +75,98 @@ a:hover {
     margin-bottom: 0;
 }
 
+/* A post's history (history.mjs): its versions, a diff. */
+.rev-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 4px var(--gap) 4px 4px;
+    margin-bottom: 4px;
+}
+
+.rev-row[aria-current] {
+    outline: 2px solid var(--link);
+}
+
+.rev-pick {
+    flex: 1;
+    min-width: 0;
+    text-align: left;
+    justify-content: flex-start;
+    border: none;
+    background: none;
+}
+
+.diff-counts {
+    display: flex;
+    gap: 6px;
+    font-variant-numeric: tabular-nums;
+}
+
+.added {
+    --diff: oklch(from var(--background) clamp(0.45, calc(1.1 - l), 0.75) 0.15 145);
+}
+
+.removed {
+    --diff: oklch(from var(--background) clamp(0.45, calc(1.1 - l), 0.75) 0.17 25);
+}
+
+.diff-counts .added, .diff-counts .removed {
+    color: var(--diff);
+}
+
+.diff {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.85em;
+    border-radius: var(--radius);
+    background: var(--blockBackground);
+    overflow-x: auto;
+    padding: 4px 0;
+    margin-bottom: 16px;
+}
+
+.diff-line {
+    display: grid;
+    grid-template-columns: 3.5em 3.5em 1.5em 1fr;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.diff-line.added, .diff-line.removed {
+    background: color-mix(in oklch, var(--diff) 14%, transparent);
+}
+
+.diff-line mark {
+    background: color-mix(in oklch, var(--diff) 40%, transparent);
+    color: inherit;
+    border-radius: 2px;
+}
+
+.diff-line .ln {
+    color: var(--muted);
+    text-align: right;
+    padding-right: 8px;
+    user-select: none;
+}
+
+.diff-line .sign {
+    color: var(--diff, var(--muted));
+    user-select: none;
+}
+
+.diff-gap {
+    color: var(--muted);
+    padding-left: 7em;
+}
+
+.diff-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: var(--blockBackground);
+    border-radius: var(--radius);
+    padding: 12px var(--gap);
+}
+
 /* Buttons side by side under a panel. */
 .buttons {
     display: flex;

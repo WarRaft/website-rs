@@ -140,6 +140,29 @@ the vote of who decides (the post's author, the right `tags` or
 it) or rejects it, who and when shown on it and in the changes log
 (`GET /api/proposals/log`, at `/admin`).
 
+### History
+
+Every version of a post's text is kept whole (`src/history.rs`,
+`post_rev`): its number (`rev`), who wrote it, when, how (`post`,
+`edit`, an accepted `proposal`, a `revert` to an older version, `start`:
+a post edited before the history was kept, its history begins there),
+lines added and removed. Diffs are made when shown (Myers, `similar`:
+lines, then a changed line's words against the line it replaces).
+`/post/<id>/history` (the post's "edited" leads there) lists them and
+shows the one picked against the one before; its author puts an older
+text back, a new version (nothing in the history is rewritten). Anyone
+sees a post's history, as they see the post.
+
+`GET /api/posts/<id>/history`, `GET /api/posts/<id>/rev/<n>` (its text
+and `diff`), `PUT /api/posts/<id>` with `revert: <n>` beside `text`,
+`rev`.
+
+A deleted post is kept 30 days (`post_gone`, the post as it was; its
+versions marked `gone`; both TTL indexes), seen and restored by its
+author or whoever deletes posts (`/files`, "Deleted posts";
+`GET /api/deleted-posts`, `POST /api/posts/<id>/restore`). What answers
+proposed to it and its notifications don't come back.
+
 Signing in: `src/auth.rs` (Discord's OAuth2, `identify` only; the
 session a random key in an HttpOnly cookie, only its SHA-256 in
 `session`, 30 days).
@@ -196,6 +219,8 @@ body, no streams, no sessions.
 | --- | --- |
 | `search_posts` | posts by words (title, text, author), tags, author; 50 a page |
 | `get_post` | a post: text, tags, author, files (versions, downloads), its thread |
+| `post_history` | a post's versions: who, when, how, lines added and removed |
+| `get_revision` | a version's source and its unified diff against the one before |
 | `list_tags` | the tags and their counts |
 | `search_authors` | authors by any of their names |
 | `get_author` | an author's names, profiles, newest works |
@@ -361,7 +386,8 @@ user's, said nowhere.
 `/mcp/me`'s tools: `/mcp`'s (reading; `get_post` with the post's
 `source` and `rev`) and `whoami`, `create_post`, `edit_post`,
 `delete_post`, `upload_image` (base64, kept as pixels), `my_files`,
-`delete_file`; `get_post` gives a post's `images` too.
+`delete_file`, `deleted_posts`, `restore_post`; `get_post` gives a post's
+`images` too.
 
 ## Bots
 

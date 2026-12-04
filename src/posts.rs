@@ -228,10 +228,13 @@ struct New {
     /// An edit's: the post's version it was made from (its `rev`).
     #[serde(default)]
     rev: Option<i64>,
+    /// An edit putting back an older version's text (history.rs): which.
+    #[serde(default)]
+    revert: Option<i64>,
 }
 
 /// A post's version: one more each time it's written (none: 0).
-fn rev_of(p: &Document) -> i64 {
+pub fn rev_of(p: &Document) -> i64 {
     p.get_i64("rev").or_else(|_| p.get_i32("rev").map(i64::from)).unwrap_or(0)
 }
 
@@ -249,6 +252,7 @@ pub async fn create(req: &Req) -> Reply {
         Ok(r) => {
             let id = r.inserted_id.as_object_id();
             if let Some(id) = id {
+                crate::history::wrote(id, None, &new.text, &user.id, crate::history::How::Post).await;
                 crate::proposals::make(id, &user, &answers, &wanted).await;
                 crate::notify::post_made(id, &user.id, &body, &answers).await;
             }
@@ -283,7 +287,12 @@ pub async fn edit(req: &Req, id: &str) -> Reply {
         Err(r) => return r,
     };
     set.insert("edited", mongodb::bson::DateTime::now());
-    match store(&c, &was, set).await {
+    let how = match new.revert {
+        Some(of) if (0..base).contains(&of) => crate::history::How::Revert(of),
+        Some(_) => return Reply::error(400, "revert: an older version"),
+        None => crate::history::How::Edit,
+    };
+    match store(&c, &was, set, &user.id, how).await {
         Ok(true) => Reply::json(200, json!({ "id": id.to_hex(), "rev": base + 1 }).to_string()),
         // Written between the read and now.
         Ok(false) => match c.find_one(doc! { "_id": id }).await {
@@ -298,7 +307,7 @@ pub async fn edit(req: &Req, id: &str) -> Reply {
 /// to its text as it is, read as its author's edit is (what it answers,
 /// its versions as they were); made again on the text written meanwhile
 /// if it was.
-pub async fn rewrite<F, Fut>(id: ObjectId, change: F) -> Result<(), Reply>
+pub async fn rewrite<F, Fut>(id: ObjectId, by: &str, change: F) -> Result<(), Reply>
 where
     F: Fn(String) -> Fut,
     Fut: std::future::Future<Output = String>,
@@ -309,7 +318,7 @@ where
         let text = change(was.get_str("text").unwrap_or("").to_string()).await;
         let owner = crate::roles::User { id: was.get_str("author").unwrap_or("").to_string(), rights: Vec::new(), superadmin: false };
         let (set, _, _, _) = read(&c, &text, &owner, "en", Some(&was)).await?;
-        if store(&c, &was, set).await? {
+        if store(&c, &was, set, by, crate::history::How::Proposal).await? {
             return Ok(());
         }
     }
@@ -317,9 +326,10 @@ where
 }
 
 /// A post's fields set anew (those it no longer has taken away), its
-/// version one more; only if it's still the version `was` (false: it
-/// was written meanwhile).
-async fn store(c: &mongodb::Collection<Document>, was: &Document, set: Document) -> Result<bool, Reply> {
+/// version one more, by `by` (kept in its history); only if it's still
+/// the version `was` (false: it was written meanwhile).
+async fn store(c: &mongodb::Collection<Document>, was: &Document, set: Document, by: &str, how: crate::history::How) -> Result<bool, Reply> {
+    let text = set.get_str("text").unwrap_or("").to_string();
     let Ok(id) = was.get_object_id("_id") else { return Err(Reply::error(404, "no such post")) };
     let rev = rev_of(was);
     let same = if rev == 0 { doc! { "$or": [{ "rev": { "$exists": false } }, { "rev": 0 }] } } else { doc! { "rev": rev } };
@@ -336,7 +346,11 @@ async fn store(c: &mongodb::Collection<Document>, was: &Document, set: Document)
     let mut filter = doc! { "_id": id };
     filter.extend(same);
     match c.update_one(filter, update).await {
-        Ok(r) => Ok(r.matched_count == 1),
+        Ok(r) if r.matched_count == 1 => {
+            crate::history::wrote(id, Some(was), &text, by, how).await;
+            Ok(true)
+        }
+        Ok(_) => Ok(false),
         Err(_) => Err(Reply::error(500, "the database")),
     }
 }
@@ -508,14 +522,21 @@ async fn versions_go_up(c: &mongodb::Collection<Document>, user: &str, answers: 
 pub async fn delete(req: &Req, id: &str) -> Reply {
     let Some(user) = crate::roles::user(req).await else { return Reply::error(401, "sign in") };
     let (Some(c), Some(id)) = (posts(), oid(id)) else { return Reply::error(404, "no such post") };
-    let filter = if user.can(crate::roles::Right::DeletePosts) { doc! { "_id": id } } else { doc! { "_id": id, "author": &user.id } };
-    match c.delete_one(filter).await {
+    let Ok(Some(p)) = c.find_one(doc! { "_id": id }).await else { return Reply::error(404, "no such post") };
+    if p.get_str("author") != Ok(user.id.as_str()) && !user.can(crate::roles::Right::DeletePosts) {
+        return Reply::error(403, "not yours");
+    }
+    // Kept first (a crash between: kept and still there, not lost).
+    if let Err(r) = crate::history::deleting(&p, &user.id).await {
+        return r;
+    }
+    match c.delete_one(doc! { "_id": id }).await {
         Ok(r) if r.deleted_count == 1 => {
             crate::proposals::forget(id).await;
             crate::notify::post_gone(id).await;
             Reply::json(200, "null".into())
         }
-        Ok(_) => Reply::error(403, "not yours"),
+        Ok(_) => Reply::error(404, "no such post"),
         Err(_) => Reply::error(500, "the database"),
     }
 }

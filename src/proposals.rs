@@ -152,7 +152,7 @@ async fn decide(id: ObjectId, user: &User, accept: bool) -> Result<(), Reply> {
         return Err(Reply::error(409, "decided already"));
     }
     if accept && changes(&post, &w) {
-        crate::posts::rewrite(target, |text| {
+        crate::posts::rewrite(target, &user.id, |text| {
             let w = w.clone();
             async move { applied(&text, &w).await }
         })

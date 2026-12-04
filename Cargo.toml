@@ -27,3 +27,4 @@ semver = "1"
 # Pictures kept as pixels (files.rs) and the links' JPEGs (derived.rs).
 image = { version = "0.25.10", default-features = false, features = ["webp", "jpeg", "png", "gif"] }
 tokio-tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
+similar = "3.2.1"

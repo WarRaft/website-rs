@@ -159,7 +159,7 @@ function actions(p, user, {onReply, onEdit, onDeleted}) {
         const what = words.length > 120 ? `${words.slice(0, 120)}…` : words
         confirmUnder(del.closest('.reply-body, article.post'), {
             question: tr('Удалить пост?'),
-            details: [what && `«${what}»`, tr('Ответы на него останутся.')].filter(Boolean),
+            details: [what && `«${what}»`, tr('Ответы на него останутся. Его можно восстановить 30 дней: «Мои файлы» → «Удалённые посты».')].filter(Boolean),
             action: async () => {
                 await api(`posts/${p.id}`, {method: 'DELETE'})
                 onDeleted()
@@ -224,8 +224,8 @@ function proposalsOf(p, user, onDecided) {
     return h('div.proposals', {}, h('div.text-muted', {}, tr('Предлагает изменить пост:')), ...p.proposals.map(row))
 }
 
-/** "edited", its time in the tip. */
-const edited = p => p.edited ? h('span', {}, ' · ', h('span', {'data-tip': when(p.edited)}, tr('изменено'))) : ''
+/** "edited", its time in the tip: its history's page. */
+const edited = p => p.rev ? h('span', {}, ' · ', h('a.text-muted', {href: `/post/${p.id}/history`, 'data-tip': p.edited ? `${when(p.edited)} · ${tr('История правок')}` : tr('История правок')}, tr('изменено'))) : ''
 
 /** The author's line, its actions (icons) at its right. */
 const metaRow = (meta, acts) => h('div.meta-row', {}, meta, acts)

@@ -101,7 +101,8 @@ pub async fn of(path: &str, req: &Req) -> (Embed, bool) {
             if PAGES.contains(&path) {
                 Some(site(lang))
             } else if let Some(id) = path.strip_prefix("/post/") {
-                post(id, lang).await
+                // Its history's page: the post's card (a deleted one's: none).
+                post(id.strip_suffix("/history").unwrap_or(id), lang).await
             } else if let Some(tags) = path.strip_prefix("/t/") {
                 let names: Vec<String> = tags.split('+').filter(|t| !t.is_empty()).map(|t| format!("#{}", decode(t))).collect();
                 (!names.is_empty()).then(|| page(&names.join(" "), &tr(lang, "Посты с тегами {tags}.").replace("{tags}", &names.join(" "))))

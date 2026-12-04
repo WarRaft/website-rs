@@ -70,7 +70,33 @@ export async function files(main) {
             v.files.length ? h('div', {}, ...v.files.map(f => fileRow(f, user, show))) : h('p.text-muted', {}, t('Файлов пока нет.')))
     }
     await show()
+    await deletedPosts(main)
     await tokens(main)
+}
+
+/** The user's deleted posts and those they deleted (kept 30 days): restoring. */
+async function deletedPosts(main) {
+    const list = await api('deleted-posts').catch(() => [])
+    if (!list.length) return
+    const box = h('section', {}, h('h2', {}, t('Удалённые посты')))
+    main.append(box)
+    for (const p of list) {
+        const said = h('span.text-muted', {})
+        const row = h('div.row.block', {},
+            h('span.grow', {},
+                h('a', {href: `/post/${p.id}/history`}, p.title ?? (p.start || t('Пост'))), ' ',
+                h('span.text-muted', {}, t('удалён {when}, исчезнет {until}', {when: when(p.deleted), until: when(p.kept_until)}),
+                    p.deleted_by.id !== p.author.id ? ` · ${t('удалил {name}', {name: p.deleted_by.name})}` : ''), ' ', said),
+            h('button', {type: 'button', onclick: async () => {
+                try {
+                    await api(`posts/${p.id}/restore`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'})
+                    row.replaceChildren(h('span.grow', {}, t('Восстановлен: '), h('a', {href: `/post/${p.id}`}, p.title ?? t('Пост'))))
+                } catch (e) {
+                    said.textContent = e.message
+                }
+            }}, icon('undo'), h('span.label', {}, t('Восстановить'))))
+        box.append(row)
+    }
 }
 
 /** What acts as the user by a token (VS Code, assistants): when, revoking. */

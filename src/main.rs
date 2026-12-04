@@ -5,6 +5,7 @@ mod bots;
 mod derived;
 mod embed;
 mod files;
+mod history;
 mod http;
 mod mcp;
 mod meta;
@@ -143,15 +144,17 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::GET, p) if p.starts_with("tags/") => tags::one(req, &p["tags/".len()..]).await,
         (&Method::PUT, p) if p.starts_with("tags/") && json => tags::edit(req, &p["tags/".len()..]).await,
         (&Method::POST, "posts") if json => posts::create(req).await,
-        (m, p) if p.starts_with("posts/") => {
-            let id = &p["posts/".len()..];
-            match *m {
-                Method::GET => posts::one(req, id).await,
-                Method::DELETE => posts::delete(req, id).await,
-                Method::PUT if json => posts::edit(req, id).await,
-                _ => Reply::error(405, "not allowed"),
-            }
-        }
+        (&Method::GET, "deleted-posts") => history::deleted(req).await,
+        (m, p) if p.starts_with("posts/") => match (m, p["posts/".len()..].split_once('/')) {
+            (&Method::GET, Some((id, "history"))) => history::list(req, id).await,
+            (&Method::GET, Some((id, rev))) if rev.starts_with("rev/") => history::one(req, id, &rev["rev/".len()..]).await,
+            (&Method::POST, Some((id, "restore"))) if json => history::restore(req, id).await,
+            (_, Some(_)) => Reply::error(404, "not found"),
+            (&Method::GET, None) => posts::one(req, &p["posts/".len()..]).await,
+            (&Method::DELETE, None) => posts::delete(req, &p["posts/".len()..]).await,
+            (&Method::PUT, None) if json => posts::edit(req, &p["posts/".len()..]).await,
+            _ => Reply::error(405, "not allowed"),
+        },
         _ => Reply::error(404, "not found"),
     }
 }
@@ -187,6 +190,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         };
         said("sessions' index", db.collection::<mongodb::bson::Document>("session").create_index(ttl).await.map(|_| ()));
         said("posts' indexes", posts::indexes(&db).await);
+        said("posts' history's indexes", history::indexes(&db).await);
         said("tags", tags::canonical(&db).await);
         said("files' indexes", files::indexes(&db).await);
         said("notifications' indexes", notify::indexes(&db).await);
