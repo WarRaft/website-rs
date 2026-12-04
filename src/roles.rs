@@ -51,7 +51,7 @@ impl User {
     }
 
     /// Whether they give rights at all.
-    fn gives(&self) -> bool {
+    pub fn gives(&self) -> bool {
         self.superadmin || self.can(Right::Rights)
     }
 
@@ -206,11 +206,15 @@ pub async fn log(req: &Req) -> Reply {
 pub async fn one(_req: &Req, key: &str) -> Reply {
     let Some(db) = crate::db() else { return Reply::error(503, "no database") };
     let key: String = form_urlencoded::parse(format!("k={key}").as_bytes()).next().map(|(_, v)| v.into_owned()).unwrap_or_default();
-    let filter = if !key.is_empty() && key.bytes().all(|b| b.is_ascii_digit()) { doc! { "_id": &key } } else { doc! { "username": key.to_lowercase() } };
+    // An id (Discord's digits, a bot's `b…`), else a page's name.
+    let by_id = (!key.is_empty() && key.bytes().all(|b| b.is_ascii_digit())) || key.strip_prefix('b').is_some_and(crate::files::is_id);
+    let filter = if by_id { doc! { "_id": &key } } else { doc! { "username": key.to_lowercase() } };
     let Ok(Some(u)) = db.collection::<Document>("user").find_one(filter).await else { return Reply::error(404, "no such user") };
     let Ok(id) = u.get_str("_id") else { return Reply::error(404, "no such user") };
     let mut j = crate::auth::user_json(id, &u);
-    j["discord"] = serde_json::json!(format!("https://discord.com/users/{id}"));
+    if !u.get_bool("bot").unwrap_or(false) {
+        j["discord"] = serde_json::json!(format!("https://discord.com/users/{id}"));
+    }
     j["joined"] = serde_json::json!(u.get_datetime("joined").ok().map(|d| d.timestamp_millis()));
     Reply::json(200, j.to_string())
 }

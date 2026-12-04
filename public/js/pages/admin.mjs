@@ -18,6 +18,7 @@ export async function admin(main) {
     if (rights.includes('limits')) await limits(main)
     if (user.superadmin || rights.includes('rights')) {
         await users(main)
+        await bots(main)
         await rightsLog(main)
     }
     if (rights.includes('tags') || rights.includes('authors')) await changesLog(main)
@@ -64,6 +65,58 @@ async function users(main) {
         }
         box.append(row)
     }
+}
+
+/** The site's bots: users without Discord signing in by a token (an
+ *  assistant, a script); made here, their token shown once. */
+async function bots(main) {
+    const list = h('div')
+    const name = h('input', {type: 'text', placeholder: tr('Имя бота'), maxlength: 32})
+    const make = h('button.button', {type: 'submit'}, icon('plus'), h('span.label', {}, tr('Создать')))
+    const said = h('div')
+    const box = h('section', {}, h('h2', {}, tr('Боты')),
+        h('p.text-muted', {}, tr('Пользователи без Discord: входят только токеном (ассистент, скрипт). Права — как у всех, сначала никаких. Токен показывается один раз; новый отзывает старый.')),
+        h('form.row', {}, name, make), said, list)
+    main.append(box)
+    // A token, once: shown with a button to copy it.
+    const show = (who, token) => {
+        const field = h('input.grow', {type: 'text', readonly: true, value: token})
+        const copy = h('button.button', {type: 'button'}, icon('copy'), h('span.label', {}, tr('Копировать')))
+        copy.addEventListener('click', () => navigator.clipboard.writeText(token))
+        said.replaceChildren(h('div.block', {}, h('p', {}, tr('Токен бота {name} — показывается один раз:', {name: who})), h('div.row', {}, field, copy)))
+    }
+    const load = async () => {
+        list.replaceChildren(...(await api('bots')).map(b => {
+            const renew = h('button.button', {type: 'button'}, tr('Новый токен'))
+            const revoke = h('button.button', {type: 'button', disabled: !b.token}, tr('Отозвать'))
+            renew.addEventListener('click', async () => {
+                show(b.name, (await api(`bots/${b.id}/token`, {method: 'POST'})).token)
+                await load()
+            })
+            revoke.addEventListener('click', async () => {
+                await api(`bots/${b.id}/token`, {method: 'DELETE'})
+                said.replaceChildren()
+                await load()
+            })
+            const when = b.token ? tr('токен с {from}, последний раз {last}', {from: new Date(b.token.created).toLocaleString(locale()), last: new Date(b.token.used ?? b.token.created).toLocaleString(locale())}) : tr('токен отозван')
+            return h('div.row.block', {},
+                h('a.grow', {href: `/u/${encodeURIComponent(b.username)}`}, b.name, ' ', h('span.text-muted', {}, `@${b.username} · ${when}`)),
+                renew, revoke)
+        }))
+    }
+    box.querySelector('form').addEventListener('submit', async e => {
+        e.preventDefault()
+        if (!name.value.trim()) return
+        try {
+            const r = await api('bots', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name: name.value})})
+            show(name.value.trim(), r.token)
+            name.value = ''
+            await load()
+        } catch (err) {
+            said.replaceChildren(h('p.text-muted', {}, err.message))
+        }
+    })
+    await load()
 }
 
 /** Who gave and took which rights of whom, the newest first. */

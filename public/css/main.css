@@ -1333,3 +1333,15 @@ a.credit {
     overflow: auto;
     white-space: pre-wrap;
 }
+
+/* A bot of the site's beside its name. */
+.bot-badge {
+    margin-left: 6px;
+    padding: 0 6px;
+    border: 1px solid var(--muted);
+    border-radius: 4px;
+    font-size: 0.75em;
+    font-weight: normal;
+    color: var(--muted);
+    vertical-align: middle;
+}

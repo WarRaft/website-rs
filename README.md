@@ -340,6 +340,20 @@ none: the site's icon, small). Sections, tags, users (their avatar) too.
 Discord's line beside it the sail's gold (`theme-color` for Discordbot
 only: for everyone else it's a phone browser's bar).
 
+## Bots
+
+`src/bots.rs` (not Discord's bot, below): users without Discord, signing
+in by a token only (an assistant, a script). Made at `/admin` ("Боты") by
+whoever gives rights, or `./new-bot.sh` here. Its id `b…` (never a
+Discord id), its page's name the name's letters and `-bot` (no Discord
+name has a `-`), `bot: true`: "bot" beside its name wherever it's shown.
+Otherwise a user as any: posts, uploads (its own limit), rights given as
+to anyone (none at first). Its token shown once; a new one revokes the
+old; revoked, it can't sign in (its posts stay).
+
+- `GET /api/bots`, `POST /api/bots` (`{name}`: its token given),
+  `POST`/`DELETE /api/bots/<id>/token` (a new one; revoked).
+
 ## The Discord bot
 
 The same binary runs @Raft, the community's bot (by
@@ -352,7 +366,13 @@ Its session is kept in Mongo (`discord_state`), so a restart resumes it.
 ## Working on it
 
 - `./run.sh`: built and run here, at http://127.0.0.1:3000 (stop with
-  Ctrl+C, run again after a change).
+  Ctrl+C, run again after a change). Its database `.env`'s (not in git),
+  else this machine's MongoDB (`127.0.0.1:27017`, the database
+  `warraft`); files in `target/run/files` (`local.env.sh`).
+- `./new-bot.sh <name>`: a bot of the site made in that database, its
+  token said: the site here has no Discord sign-in, so it's signed in to
+  by a bot (`Authorization: Bearer <token>`), an assistant's or a
+  script's.
 - `./build.sh`: the Linux binary (what the server runs).
 - `./deploy.sh`: what's committed built, sent to the server and the
   service restarted (warraft.org isn't production yet: deployed after

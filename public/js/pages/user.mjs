@@ -18,9 +18,9 @@ export async function user(main, key) {
     main.append(h('section.profile.block', {},
         h('img.profile-avatar', {src: u.avatar.replace('size=64', 'size=128'), alt: '', width: 96, height: 96}),
         h('div', {},
-            h('h1', {}, u.name),
+            h('h1', {}, u.name, u.bot ? h('span.bot-badge', {}, t('бот')) : null),
             h('p.text-muted', {}, u.username ? `@${u.username}` : '', u.joined ? ` · ${t('на сайте с {date}', {date: new Date(u.joined).toLocaleDateString(locale(), {dateStyle: 'long'})})}` : ''),
-            h('a.button', {href: u.discord, target: '_blank', rel: 'noopener noreferrer'}, icon('external'), h('span.label', {}, t('Профиль в Discord'))))))
+            u.discord ? h('a.button', {href: u.discord, target: '_blank', rel: 'noopener noreferrer'}, icon('external'), h('span.label', {}, t('Профиль в Discord'))) : null)))
     main.append(h('h2', {}, t('Посты')))
     await postList(main, {author: u.id})
 }

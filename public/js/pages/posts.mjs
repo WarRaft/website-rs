@@ -17,7 +17,7 @@ const tagLink = tags => h('a.tag', {href: `/t/${tags.map(t => encodeURIComponent
 export const userHref = u => `/u/${encodeURIComponent(u.username || u.id)}`
 
 /** Who wrote it: the avatar and the name, a link to their page. */
-export const byline = u => h('a.byline', {href: userHref(u)}, h('img.avatar', {src: u.avatar, alt: '', width: 20, height: 20}), ' ', u.name)
+export const byline = u => h('a.byline', {href: userHref(u)}, h('img.avatar', {src: u.avatar, alt: '', width: 20, height: 20}), ' ', u.name, u.bot ? h('span.bot-badge', {}, tr('бот')) : null)
 
 /**
  * A post's version badge: a map's its newest; a version's its own, and a

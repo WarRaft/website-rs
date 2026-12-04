@@ -185,13 +185,19 @@ pub async fn token_new(req: &Req) -> Reply {
     }
     let name = serde_json::from_slice::<New>(&req.body).map(|n| n.name.trim().chars().take(64).collect::<String>()).unwrap_or_default();
     let name = if name.is_empty() { "VS Code".to_string() } else { name };
-    let key = random_key();
-    let now = DateTime::now();
-    let t = doc! { "_id": hash(&key), "user": &user, "kind": "token", "name": &name, "created": now, "used": now };
-    match db.collection::<mongodb::bson::Document>("session").insert_one(t).await {
-        Ok(_) => Reply::json(201, serde_json::json!({ "token": key }).to_string()),
+    match token_for(db, &user, &name).await {
+        Ok(key) => Reply::json(201, serde_json::json!({ "token": key }).to_string()),
         Err(_) => Reply::error(500, "the database"),
     }
+}
+
+/// A token of `user`'s made (only its hash kept), given.
+pub async fn token_for(db: &mongodb::Database, user: &str, name: &str) -> Result<String, String> {
+    let key = random_key();
+    let now = DateTime::now();
+    let t = doc! { "_id": hash(&key), "user": user, "kind": "token", "name": name, "created": now, "used": now };
+    db.collection::<mongodb::bson::Document>("session").insert_one(t).await.map_err(|e| e.to_string())?;
+    Ok(key)
 }
 
 /// GET /api/tokens (the site's sign-in): the user's tokens.
@@ -235,7 +241,12 @@ pub fn user_json(id: &str, u: &mongodb::bson::Document) -> serde_json::Value {
         // Discord's default avatars: by the id.
         Err(_) => format!("https://cdn.discordapp.com/embed/avatars/{}.png", id.parse::<u64>().map(|n| (n >> 22) % 6).unwrap_or(0)),
     };
-    serde_json::json!({ "id": id, "name": name, "username": u.get_str("username").unwrap_or(""), "avatar": avatar })
+    let mut j = serde_json::json!({ "id": id, "name": name, "username": u.get_str("username").unwrap_or(""), "avatar": avatar });
+    // The site's bots (bots.rs): said wherever they're shown.
+    if u.get_bool("bot").unwrap_or(false) {
+        j["bot"] = serde_json::json!(true);
+    }
+    j
 }
 
 /// GET /api/me: the user signed in, or null.

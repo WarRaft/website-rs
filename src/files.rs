@@ -173,7 +173,7 @@ const ID_LEN: usize = 11;
 
 /// A new file's id: 11 random of a-z, A-Z, 0-9 (62^11: never the same
 /// by chance; the database's unique `_id` says if it were).
-fn new_id() -> String {
+pub fn new_id() -> String {
     let mut b = [0u8; ID_LEN];
     getrandom::fill(&mut b).expect("the system's random numbers");
     // 62 * 4 = 248: bytes past it would favour some (drawn again).

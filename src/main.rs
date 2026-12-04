@@ -1,6 +1,7 @@
 mod auth;
 mod authors;
 mod bot;
+mod bots;
 mod derived;
 mod embed;
 mod files;
@@ -117,6 +118,10 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::GET, "limits") => files::get_limits(req).await,
         (&Method::PUT, "limits") if json => files::set_limits(req).await,
         (&Method::GET, "tokens") => auth::tokens(req).await,
+        (&Method::GET, "bots") => bots::list(req).await,
+        (&Method::POST, "bots") if json => bots::create(req).await,
+        (&Method::POST, p) if p.starts_with("bots/") && p.ends_with("/token") => bots::token(req, &p["bots/".len()..p.len() - "/token".len()], true).await,
+        (&Method::DELETE, p) if p.starts_with("bots/") && p.ends_with("/token") => bots::token(req, &p["bots/".len()..p.len() - "/token".len()], false).await,
         (&Method::POST, "tokens") if json => auth::token_new(req).await,
         (&Method::DELETE, p) if p.starts_with("tokens/") => auth::token_delete(req, &p["tokens/".len()..]).await,
         (&Method::PUT, p) if p.starts_with("proposals/") && json => proposals::put(req, &p["proposals/".len()..]).await,
@@ -147,6 +152,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Mongo (MONGO_URL, MONGO_DATABASE: the service's); the bot beside the site.
     if let (Ok(url), Ok(name)) = (std::env::var("MONGO_URL"), std::env::var("MONGO_DATABASE")) {
         let db = mongodb::Client::with_uri_str(&url).await?.database(&name);
+        // `warraft new-bot <name>`: a bot of the site made, its token said
+        // (new-bot.sh; then nothing else).
+        let args: Vec<String> = std::env::args().collect();
+        if args.get(1).map(String::as_str) == Some("new-bot") {
+            let name = args[2..].join(" ");
+            let (id, token) = bots::make(&db, &name, None).await?;
+            println!("bot {id}\ntoken {token}");
+            return Ok(());
+        }
         // Sessions gone once expired (Mongo's TTL index).
         let ttl = mongodb::IndexModel::builder()
             .keys(mongodb::bson::doc! { "expires": 1 })
