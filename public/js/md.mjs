@@ -14,8 +14,8 @@
  * `||spoiler||`, `` `code` ``, `[text](https://…)` (or `(#heading)`: one
  * of the post's, see `slug`), `[[Title]]` a post by its title (a wiki
  * link: `[[Title#Heading]]`, `[[#Heading]]` the post's own, `|text` after
- * them its text), `$x^2$` a formula (LaTeX's math, tex.mjs; `$$…$$` on lines
- * of its own a block), bare `https://…`
+ * them its text), `<math>x^2</math>` a formula (LaTeX's math, tex.mjs;
+ * `<math>` and `</math>` each a line of its own: a block), bare `https://…`
  * (`<https://…>` too), `\` escaping a mark, `#tag` (a link to the tag's
  * posts; a post's tags are its `<tags>`), `@name` and `<@id>` (Discord's) a user.
  *
@@ -28,7 +28,7 @@
  * post's element's (`meta`, see META) `name`.
  */
 
-const PUNCT = '\\*_~`|[]()<>#-.>!@$'
+const PUNCT = '\\*_~`|[]()<>#-.>!@'
 
 /** A part of plain text (merged with the one before it if that's text too). */
 function pushText(parts, from, to) {
@@ -111,25 +111,12 @@ export function inline(src, from = 0, to = src.length) {
             i += 2
             continue
         }
-        // $formula$: as pandoc reads it, no space inside its `$`s, no digit
-        // after (`$5 and $10` is money, `$FF` JASS's hex).
-        // Nor after a word's letter (`US$`), nor across code (`` `$FF` ``).
-        if (c === '$' && src[i + 1] !== '$' && !isSpace(src[i + 1] ?? ' ') && !isWord(src[i - 1])) {
-            let end = -1
-            for (let j = i + 1; j < to; j++) {
-                if (src[j] === '\\') {
-                    j++
-                    continue
-                }
-                if ((src[j] === '\n' && src[j + 1] === '\n') || src[j] === '`') break
-                if (src[j] === '$') {
-                    if (!isSpace(src[j - 1]) && !/[0-9]/.test(src[j + 1] ?? '')) end = j
-                    break
-                }
-            }
-            if (end > i + 1) {
-                parts.push({type: 'math', from: i, to: end + 1, parts: [{mark: [i, i + 1]}, {text: [i + 1, end]}, {mark: [end, end + 1]}]})
-                i = end + 1
+        // <math>formula</math> (LaTeX's math) in a line.
+        if (c === '<' && src.startsWith('<math>', i)) {
+            const end = src.indexOf('</math>', i + 6)
+            if (end > i + 6 && end + 7 <= to) {
+                parts.push({type: 'math', from: i, to: end + 7, parts: [{mark: [i, i + 6]}, {text: [i + 6, end]}, {mark: [end, end + 7]}]})
+                i = end + 7
                 continue
             }
         }
@@ -393,25 +380,22 @@ export function blocks(src, from = 0, to = src.length, quotes = true, top = fals
                 continue
             }
         }
-        // $$ a formula's block $$: on one line, or its lines between two `$$`.
-        if (src.startsWith('$$', a)) {
-            const line = src.slice(a, b)
+        // A formula's block: `<math>` and `</math>` each a line of its own.
+        if (src.slice(a, b).trim() === '<math>') {
             let close = -1
-            if (line.length > 4 && line.trimEnd().endsWith('$$')) close = a + line.trimEnd().length - 2
-            else if (line.trim() === '$$') {
-                for (let e = k + 1; e < ls.length; e++) {
-                    if (src.slice(ls[e][0], ls[e][1]).trim() === '$$') {
-                        close = ls[e][0]
-                        break
-                    }
+            for (let e = k + 1; e < ls.length; e++) {
+                if (src.slice(ls[e][0], ls[e][1]).trim() === '</math>') {
+                    close = ls[e][0] + src.slice(ls[e][0], ls[e][1]).indexOf('</math>')
+                    break
                 }
             }
-            if (close > a + 2) {
-                parts.push({type: 'mathblock', from: a, to: close + 2, parts: [{mark: [a, a + 2]}, {text: [a + 2, close]}, {mark: [close, close + 2]}]})
-                while (k < ls.length && ls[k][1] < close + 2) k++
+            if (close > 0) {
+                const open = a + src.slice(a, b).indexOf('<math>') + 6
+                parts.push({type: 'mathblock', from: a, to: close + 7, parts: [{mark: [a, open]}, {text: [open, close]}, {mark: [close, close + 7]}]})
+                while (k < ls.length && ls[k][1] < close + 7) k++
                 if (k < ls.length) {
                     const [, e] = ls[k]
-                    pushText(parts, close + 2, e)
+                    pushText(parts, close + 7, e)
                     newline(e)
                     k++
                 }
@@ -524,7 +508,7 @@ export function blocks(src, from = 0, to = src.length, quotes = true, top = fals
         let end = k
         while (end + 1 < ls.length) {
             const [na, nb] = ls[end + 1]
-            if (src.startsWith('```', na) || src.startsWith('$$', na) || (quotes && src.startsWith('>', na)) || lineBlock(src, na, nb) || (top && metaAt(src, na, to)) || tableAt(src, na, to)) break
+            if (src.startsWith('```', na) || src.slice(na, nb).trim() === '<math>' || (quotes && src.startsWith('>', na)) || lineBlock(src, na, nb) || (top && metaAt(src, na, to)) || tableAt(src, na, to)) break
             end++
         }
         const pb = ls[end][1]

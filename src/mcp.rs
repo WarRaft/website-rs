@@ -65,7 +65,7 @@ fn write_tools() -> Value {
             "description": "A post as the user: a title, its text (Markdown), tags, pictures uploaded first (upload_image's ids). An answer: reply_to (the post's id), usually no title. Gives its id and address.",
             "inputSchema": { "type": "object", "properties": {
                 "title": { "type": "string", "description": "Its title (an answer: none)" },
-                "text": { "type": "string", "description": "Markdown (Discord's; HTML <table> with <tr>, <th>, <td>, colspan, rowspan; [[Title]], [[Title#Heading]], [[#Heading]], |text: a link to a post by its title; > [!NOTE] / [!TIP] / [!IMPORTANT] / [!WARNING] / [!CAUTION] and a title: a callout; $x^2$ and $$…$$ a formula, LaTeX's math)" },
+                "text": { "type": "string", "description": "Markdown (Discord's; HTML <table> with <tr>, <th>, <td>, colspan, rowspan; [[Title]], [[Title#Heading]], [[#Heading]], |text: a link to a post by its title; > [!NOTE] / [!TIP] / [!IMPORTANT] / [!WARNING] / [!CAUTION] and a title: a callout; <math>x^2</math> a formula, LaTeX's math in it; <math> and </math> on lines of their own a block)" },
                 "tags": { "type": "array", "items": { "type": "string" }, "description": "Tags, one word each (a tag's name or id; list_tags)" },
                 "reply_to": words.clone(),
                 "images": { "type": "array", "items": { "type": "string" }, "description": "Pictures' ids (upload_image)" }
