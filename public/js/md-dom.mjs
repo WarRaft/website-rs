@@ -53,13 +53,13 @@ function postTitled(by, title) {
     return p
 }
 
-/** Includes' parts asked of the site once a page (`by\ntitle\nanchor` → its part or null). */
+/** Includes' parts asked of the site once a page (`id#anchor` → its part or null). */
 const included = new Map()
 
-function includedPart(by, title, anchor) {
-    const key = `${by}\n${title.toLowerCase()}\n${anchor}`
+function includedPart(id, anchor) {
+    const key = `${id}#${anchor}`
     if (!included.has(key)) {
-        included.set(key, fetch(`/api/include?t=${encodeURIComponent(title)}&h=${encodeURIComponent(anchor)}&by=${encodeURIComponent(by)}`)
+        included.set(key, fetch(`/api/include?id=${id}&h=${encodeURIComponent(anchor)}`)
             .then(r => r.ok ? r.json() : null).catch(() => null))
     }
     return included.get(key)
@@ -188,19 +188,17 @@ export function render(src, o = {}) {
                 el.className = 'include'
                 const link = document.createElement('a')
                 link.className = 'include-from'
-                link.textContent = [n.title, n.heading].filter(Boolean).join(' › ')
+                link.href = `/post/${n.id}${n.anchor ? `#${n.anchor}` : ''}`
+                link.textContent = decodeURIComponent(link.pathname + link.hash)
                 el.append(link)
-                if (o.included) {
-                    postTitled(o.by ?? '', n.title).then(id => id && (link.href = `/post/${id}${n.anchor ? `#${n.anchor}` : ''}`))
-                    return el
-                }
-                includedPart(o.by ?? '', n.title, n.anchor).then(part => {
+                if (o.included) return el
+                includedPart(n.id, n.anchor).then(part => {
                     if (!part) {
                         el.classList.add('missing')
-                        link.dataset.tip = tr(n.heading ? 'Нет такого поста или заголовка в нём' : 'Нет поста с таким названием')
+                        link.dataset.tip = tr('Нет такого поста или заголовка в нём')
                         return
                     }
-                    link.href = `/post/${part.id}${n.anchor ? `#${n.anchor}` : ''}`
+                    link.textContent = [part.title, part.heading].filter(Boolean).join(' › ')
                     const body = render(part.text, {post: part.id, by: o.by, included: true})
                     // Its headings' ids are its post's: not this page's.
                     for (const h of body.querySelectorAll('[id]')) h.removeAttribute('id')

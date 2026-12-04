@@ -16,15 +16,16 @@
  * link: `[[Title#Heading]]`, `[[#Heading]]` the post's own, `|text` after
  * them its text), `<math>x^2</math>` a formula (LaTeX's math, tex.mjs;
  * `<math>` and `</math>` each a line of its own: a block),
- * `<include>Title#Heading</include>` on a line of its own (another post's
- * heading's section shown here, website-rs src/include.rs), bare `https://…`
+ * `<include>https://warraft.org/post/<id>#heading</include>` on a line of
+ * its own (another post's heading's section shown here, the address as
+ * the address bar has it; website-rs src/include.rs), bare `https://…`
  * (`<https://…>` too), `\` escaping a mark, `#tag` (a link to the tag's
  * posts; a post's tags are its `<tags>`), `@name` and `<@id>` (Discord's) a user.
  *
  * A node: `{type, from, to, parts}`, `parts` in the text's order, each a
  * node, `{mark: [from, to]}` (a mark: `**`, `# `, `](url)` …) or
  * `{text: [from, to]}`; covering the node's text exactly. Some have more:
- * a heading's `level`, a callout's `kind`, a table cell's `head`, `span` and `rows`, a link's and a url's `href`, a wiki link's and an include's `title`, `heading` (as written), `anchor` (its slug) and `label` (its text given), a code block's
+ * a heading's `level`, a callout's `kind`, a table cell's `head`, `span` and `rows`, a link's and a url's `href`, a wiki link's `title`, `heading` (as written), an include's `id` (its post's) and `anchor`, `anchor` (its slug) and `label` (its text given), a code block's
  * `lang`, a list's `ordered`, an item's `depth`, a hashtag's `tag`, a
  * mention's `name` or `id`, a
  * post's element's (`meta`, see META) `name`.
@@ -382,19 +383,23 @@ export function blocks(src, from = 0, to = src.length, quotes = true, top = fals
                 continue
             }
         }
-        // <include>Title#Heading</include>: another post's part.
-        const inc = /^<include>([^<>\n]+)<\/include>\s*$/.exec(src.slice(a, b))
+        // <include>https://warraft.org/post/<id>#heading</include> (or
+        // /post/<id>…): another post's part, by its address (an id never
+        // changes; a title may). The heading as the address bar has it,
+        // its letters %-escaped or not.
+        const inc = /^<include>(\s*(?:https?:\/\/[^/\s<>]+)?\/post\/([0-9a-f]{24})\/?(?:#([^\s<>]*))?\s*)<\/include>\s*$/.exec(src.slice(a, b))
         if (inc) {
-            const target = inc[1]
-            const hash = target.indexOf('#')
-            const title = (hash >= 0 ? target.slice(0, hash) : target).trim()
-            const heading = hash >= 0 ? target.slice(hash + 1).trim() : ''
-            if (title) {
-                parts.push({type: 'include', title, heading, anchor: slug(heading), from: a, to: b, parts: [{mark: [a, a + 9]}, {text: [a + 9, a + 9 + target.length]}, {mark: [a + 9 + target.length, b]}]})
-                newline(b)
-                k++
-                continue
+            let anchor = inc[3] ?? ''
+            try {
+                anchor = decodeURIComponent(anchor)
+            } catch {
+                // Not an escape: as written.
             }
+            const end = a + 9 + inc[1].length
+            parts.push({type: 'include', id: inc[2], anchor, from: a, to: b, parts: [{mark: [a, a + 9]}, {text: [a + 9, end]}, {mark: [end, b]}]})
+            newline(b)
+            k++
+            continue
         }
         // A formula's block: `<math>` and `</math>` each a line of its own.
         if (src.slice(a, b).trim() === '<math>') {

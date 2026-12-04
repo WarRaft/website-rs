@@ -95,6 +95,25 @@ function toHash() {
     watch.observe(main, {childList: true, subtree: true})
     setTimeout(() => watch.disconnect(), 5000)
 }
+// A post's page: the heading read put in the address as it's scrolled
+// (replaced, not a step back), so the address bar's is that place's link
+// (to send, or for an <include>).
+let reading = 0
+addEventListener('scroll', () => {
+    if (reading || !location.pathname.startsWith('/post/')) return
+    reading = requestAnimationFrame(() => {
+        reading = 0
+        const body = main.querySelector('article.post .md')
+        if (!body) return
+        const line = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) + 8
+        let at = ''
+        for (const h of body.querySelectorAll(':is(h3, h4, h5)[id]')) {
+            if (h.getBoundingClientRect().top > line) break
+            at = h.id
+        }
+        if (decodeURIComponent(location.hash.slice(1)) !== at) history.replaceState(history.state, '', location.pathname + location.search + (at ? `#${at}` : ''))
+    })
+}, {passive: true})
 // The top's icons (named in its HTML).
 for (const el of document.querySelectorAll('[data-icon]')) el.prepend(icon(el.dataset.icon))
 translateStatic()

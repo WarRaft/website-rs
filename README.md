@@ -203,11 +203,13 @@ code blocks with a language, formulas (`<math>x^2</math>` in a line, `<math>` an
 line of its own a block, as HTML's element but LaTeX's math in it:
 `public/js/tex.mjs` reads a part of it into MathML, the browser draws it:
 no library, no fonts), another post's part
-(`<include>Title#Heading</include>` on a line of its own: that heading's
-section, to the next heading as high, or with no heading the whole text;
-the post found as a wiki link's is; read when shown, so it's never a
-stale copy: `GET /api/include?t=&h=&by=`, `src/include.rs`; shown under a
-link to its source, its own includes only links), HTML's tables (`<table>` and `</table>`
+(`<include>https://warraft.org/post/<id>#heading</include>` on a line of
+its own, the address as the address bar has it: a post's page puts the
+heading read in it as it's scrolled; an id never changes, a title may;
+that heading's section, to the next heading as high, or with no heading
+the whole text; read when shown, so it's never a stale copy:
+`GET /api/include?id=&h=`, `src/include.rs`; shown under a link to its
+source, its own includes only links), HTML's tables (`<table>` and `</table>`
 each a line of its own, `<tr>` rows of `<th>` and `<td>` cells,
 `colspan`, `rowspan`; a cell's content markdown, never HTML); `**bold**`, `*italic*`, `_italic_`,
 `__underline__`, `~~strike~~`, `||spoiler||`, `` `code` ``,
