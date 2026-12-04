@@ -411,12 +411,34 @@ export function blocks(src, from = 0, to = src.length, quotes = true, top = fals
                 q.kind = kind
             }
             while (k < ls.length && (src.startsWith('> ', ls[k][0]) || (src[ls[k][0]] === '>' && ls[k][0] + 1 === ls[k][1]))) {
-                const [qa, qb] = ls[k]
+                const [qa] = ls[k]
+                let [, qb] = ls[k]
                 const m = Math.min(qa + 2, qb)
                 if (first) {
                     const t = a + c[0].length
                     q.parts.push({mark: [qa, t]}, {type: 'callout-title', kind, from: t, to: qb, parts: inline(src, t, qb)})
                     first = false
+                } else if (src.startsWith('```', m)) {
+                    // A code block in it: its lines each after its `> `.
+                    const quoted = i => i < ls.length && (src.startsWith('> ', ls[i][0]) || (src[ls[i][0]] === '>' && ls[i][0] + 1 === ls[i][1]))
+                    let e = k + 1
+                    while (quoted(e) && !src.startsWith('```', Math.min(ls[e][0] + 2, ls[e][1]))) e++
+                    const lang = /^[\w+#.-]*$/.exec(src.slice(m + 3, qb))?.[0]
+                    if (!quoted(e) || lang === undefined || e === k + 1) {
+                        q.parts.push({mark: [qa, m]}, ...blocks(src, m, qb, false))
+                    } else {
+                        const [ea, eb] = ls[e]
+                        const code = {type: 'codeblock', lang, from: m, to: eb, parts: [{mark: [m, qb + 1]}]}
+                        for (let i = k + 1; i < e; i++) {
+                            const [la, lb] = ls[i]
+                            const c = Math.min(la + 2, lb)
+                            code.parts.push({mark: [la, c]}, {text: [c, lb + 1]})
+                        }
+                        code.parts.push({mark: [ea, eb]})
+                        q.parts.push({mark: [qa, m]}, code)
+                        k = e
+                        qb = eb
+                    }
                 } else q.parts.push({mark: [qa, m]}, ...blocks(src, m, qb, false))
                 q.to = qb
                 k++
