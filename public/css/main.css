@@ -863,6 +863,27 @@ button.tag {
     margin: 0.2em 0 0;
 }
 
+/* A diagram (diagram.mjs): centred, wide ones scrolled; its source shown
+   till it's drawn, and marked if it can't be. */
+.md .diagram {
+    margin: 0.4em 0;
+    overflow-x: auto;
+    text-align: center;
+}
+
+.md .diagram svg {
+    max-width: 100%;
+    height: auto;
+}
+
+.md .diagram > pre {
+    text-align: left;
+}
+
+.md .diagram.broken > pre {
+    border-left: 2px solid var(--danger);
+}
+
 /* A formula (tex.mjs): a block's on a line of its own, wide ones scrolled. */
 .md math[display="block"] {
     margin: 0.4em 0;

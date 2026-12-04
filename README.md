@@ -199,7 +199,10 @@ A post's text is markdown as Discord writes it, read by our own parser
 lists, callouts (a quote whose first line is `> [!NOTE]`, `[!TIP]`,
 `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]`, GitHub's and Obsidian's,
 then its own title if it has one: a box of its kind's colour and icon),
-code blocks with a language, formulas (`<math>x^2</math>` in a line, `<math>` and `</math>` each a
+code blocks with a language (```` ```mermaid ````: a diagram, drawn by
+Mermaid as GitHub and Writerside draw it: `public/js/vendor/mermaid.min.js`,
+MIT, loaded only by a page that has one; the theme's colours, drawn again
+when it changes; labels text only, `public/js/diagram.mjs`), formulas (`<math>x^2</math>` in a line, `<math>` and `</math>` each a
 line of its own a block, as HTML's element but LaTeX's math in it:
 `public/js/tex.mjs` reads a part of it into MathML, the browser draws it:
 no library, no fonts), another post's part

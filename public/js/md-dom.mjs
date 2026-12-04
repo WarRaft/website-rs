@@ -5,6 +5,7 @@ import {parse, BLOCKS, slug} from './md.mjs'
 import {t as tr} from './i18n.mjs'
 import {icon} from './icons.mjs'
 import {tex} from './tex.mjs'
+import {diagram} from './diagram.mjs'
 
 /** A formula's MathML (tex.mjs's tree) as elements; its TeX kept as its text for a screen reader and a copy. */
 function mathml(n, source) {
@@ -165,6 +166,11 @@ export function render(src, o = {}) {
                 return mathml(tex(source, n.type === 'mathblock'), source)
             }
             case 'codeblock': {
+                // ```mermaid: a diagram (diagram.mjs).
+                if (n.lang?.toLowerCase() === 'mermaid') {
+                    const t = n.parts.filter(p => p.text).map(p => src.slice(...p.text)).join('')
+                    return diagram(t)
+                }
                 el = document.createElement('pre')
                 const code = add(document.createElement('code'), n)
                 if (n.lang) code.dataset.lang = n.lang
