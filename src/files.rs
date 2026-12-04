@@ -11,8 +11,13 @@
 //! Limits (Discord's way; `settings` `limits`, the right `limits`
 //! changes them): a user's files together (`user`), the server's (`total`), a
 //! file (`file`; Cloudflare passes 100 MB at most), an image (`image`).
-//! A file the right `files` marks `exempt` isn't counted in its owner's limit
-//! (still in the server's).
+//! A user's limit takes only what they did themselves: an upload of
+//! bytes the site hasn't got is counted at its size, of bytes it has
+//! (anyone's file) at nothing, decided once, as it's uploaded (`charged`)
+//! and never again: the first uploader deleting theirs leaves the others'
+//! as they were. The server's limit is the bytes on its disk (the blobs').
+//! A file the right `files` marks `exempt` isn't counted in its owner's
+//! limit (still in the server's).
 //!
 //! Served at `/files/<id>/<name>`: an image as itself, anything else as
 //! a download (never a page of this site: a file's HTML can't run here).
@@ -116,7 +121,7 @@ async fn freed(user: &str, map: &str, version: &semver::Version) -> i64 {
         .iter()
         .filter(|f| !f.contains_key("replaced_by") && !f.get_bool("exempt").unwrap_or(false) && !f.get_bool("gone").unwrap_or(false))
         .filter(|f| version_of(f).is_some_and(|v| v.major == version.major && v < *version))
-        .map(|f| f.get_i64("size").unwrap_or(0))
+        .map(charged)
         .sum()
 }
 
@@ -211,16 +216,23 @@ pub async fn limits() -> Limits {
     Limits { user: get("user", DEFAULT.user), total: get("total", DEFAULT.total), file: get("file", DEFAULT.file), image: get("image", DEFAULT.image) }
 }
 
-/// Bytes counted: a user's (not exempt, not replaced), or every file's
-/// on disk (`None`).
+/// What a file takes of its owner's limit (decided as it was uploaded).
+fn charged(f: &Document) -> i64 {
+    f.get_i64("charged").unwrap_or(0)
+}
+
+/// Bytes counted: what a user's files take (not exempt, not replaced),
+/// or the bytes on the disk (`None`: the blobs').
 async fn used(owner: Option<&str>) -> i64 {
-    let Some(c) = files() else { return 0 };
-    let filter = match owner {
-        Some(o) => doc! { "owner": o, "exempt": { "$ne": true }, "replaced_by": { "$exists": false } },
-        None => doc! { "gone": { "$ne": true } },
+    let (Some(c), Some(b)) = (files(), blobs()) else { return 0 };
+    let cur = match owner {
+        Some(o) => {
+            let filter = doc! { "owner": o, "exempt": { "$ne": true }, "replaced_by": { "$exists": false } };
+            c.aggregate([doc! { "$match": filter }, doc! { "$group": { "_id": null, "n": { "$sum": "$charged" } } }]).await
+        }
+        None => b.aggregate([doc! { "$group": { "_id": null, "n": { "$sum": "$size" } } }]).await,
     };
-    let pipeline = [doc! { "$match": filter }, doc! { "$group": { "_id": null, "n": { "$sum": "$size" } } }];
-    let Ok(cur) = c.aggregate(pipeline).await else { return 0 };
+    let Ok(cur) = cur else { return 0 };
     let list: Vec<Document> = cur.try_collect().await.unwrap_or_default();
     list.first().and_then(|d| d.get_i64("n").ok().or_else(|| d.get_i32("n").ok().map(i64::from))).unwrap_or(0)
 }
@@ -249,6 +261,9 @@ pub fn json(f: &Document) -> Value {
         "id": id,
         "name": name,
         "size": f.get_i64("size").unwrap_or(0),
+        // What it takes of the owner's limit: nothing when the site had
+        // its bytes already.
+        "charged": charged(f),
         "type": f.get_str("type").unwrap_or("application/octet-stream"),
         "image": f.get_bool("image").unwrap_or(false),
         "exempt": f.get_bool("exempt").unwrap_or(false),
@@ -314,6 +329,12 @@ pub async fn upload(req: &Req, body: hyper::body::Incoming) -> Reply {
     let Some(len) = req.header("content-length").and_then(|l| l.parse::<i64>().ok()).filter(|&l| l > 0) else {
         return Reply::error(411, "Content-Length");
     };
+    // Its hash, if the sender says it (checked as it comes): bytes the
+    // site has take no room, so none asked before sending.
+    let said = req.header("x-sha256").map(str::to_ascii_lowercase);
+    if said.as_deref().is_some_and(|s| !is_sha(s)) {
+        return Reply::error(400, "X-SHA256: the file's SHA-256, 64 hex digits");
+    }
     let l = limits().await;
     let image_ext = matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp");
     let max = if image_ext { l.image } else { l.file }.min(REQUEST_MAX);
@@ -328,21 +349,25 @@ pub async fn upload(req: &Req, body: hyper::body::Incoming) -> Reply {
     };
     // The room: asked now (nothing sent for nothing), and again when its
     // record is written.
-    let room = async || -> Result<(), Reply> {
+    let room = async |cost: i64| -> Result<(), Reply> {
         let freed = match (&map, &version_parsed) {
             (Some(m), Some(v)) => freed(&user, m, v).await,
             _ => 0,
         };
         let mine = used(Some(&user)).await - freed;
-        if mine + len > l.user {
+        if mine + cost > l.user {
             return Err(Reply::error(413, &format!("your files would be over your {} MB ({} MB used)", l.user / MB, mine / MB)));
         }
-        if used(None).await + len > l.total {
+        if used(None).await + cost > l.total {
             return Err(Reply::error(507, "the server's space is full"));
         }
         Ok(())
     };
-    if let Err(r) = room().await {
+    let cost = match &said {
+        Some(s) if have(s).await => 0,
+        _ => len,
+    };
+    if let Err(r) = room(cost).await {
         return r;
     }
 
@@ -384,6 +409,10 @@ pub async fn upload(req: &Req, body: hyper::body::Incoming) -> Reply {
             return Reply::error(400, e);
         }
     };
+    if said.as_ref().is_some_and(|s| *s != sha) {
+        let _ = tokio::fs::remove_file(&tmp).await;
+        return Reply::error(400, "X-SHA256: not the file's");
+    }
     // An image is what its bytes say (a .png that isn't one: a file).
     let kind = image_type(&head).filter(|_| image_ext);
     if image_ext && kind.is_none() {
@@ -407,8 +436,12 @@ pub async fn upload(req: &Req, body: hyper::body::Incoming) -> Reply {
         f.insert("map", m);
         f.insert("settle", m);
     }
+    // What it takes: decided here, once, under the ledger's lock (of two
+    // uploading the same bytes at once, the one recorded first pays).
     let ledger_lock = ledger().lock().await;
-    if let Err(r) = room().await {
+    let charge = if have(&sha).await { 0 } else { len };
+    f.insert("charged", charge);
+    if let Err(r) = room(charge).await {
         let _ = tokio::fs::remove_file(&tmp).await;
         return r;
     }
@@ -461,6 +494,17 @@ pub async fn upload(req: &Req, body: hyper::body::Incoming) -> Reply {
     Reply::json(201, json(&f).to_string())
 }
 
+/// Whether the site has these bytes: a file of them not gone (one being
+/// uploaded too).
+async fn have(sha: &str) -> bool {
+    let Some(c) = files() else { return false };
+    c.find_one(doc! { "sha256": sha, "gone": { "$ne": true } }).await.is_ok_and(|f| f.is_some())
+}
+
+pub fn is_sha(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 /// The file `id` has these bytes no more (made again: nothing); a blob
 /// of no files gone, and its bytes.
 async fn release(id: &str, sha: &str) {
@@ -482,7 +526,9 @@ async fn drop_empty(b: &mongodb::Collection<Document>, sha: &str) {
 /// GET /api/files: the signed-in user's files (newest first), what they
 /// use and the limits (the server's use too, for whoever sets limits);
 /// with `map` (a map's post) and `version`: what that version's upload
-/// frees (`freed`: the versions it'd replace, counted no more).
+/// frees (`freed`: the versions it'd replace, counted no more); with
+/// `have` (SHA-256es, commas): which of them the site has (`have`: an
+/// upload of them takes no room).
 pub async fn mine(req: &Req) -> Reply {
     let Some(user) = crate::roles::user(req).await else { return Reply::error(401, "sign in") };
     let Some(c) = files() else { return Reply::error(503, "no database") };
@@ -500,6 +546,16 @@ pub async fn mine(req: &Req) -> Reply {
     }
     if let (Some(map), Some(version)) = (req.query("map"), req.query("version").and_then(|v| semver::Version::parse(&v).ok())) {
         v["freed"] = json!(freed(&user.id, &map, &version).await);
+    }
+    // `have=<sha256>,…`: which of these bytes the site has (taking no room).
+    if let Some(asked) = req.query("have") {
+        let mut have_list = Vec::new();
+        for s in asked.split(',').filter(|s| is_sha(s)).take(20) {
+            if have(s).await {
+                have_list.push(s.to_string());
+            }
+        }
+        v["have"] = json!(have_list);
     }
     Reply::json(200, v.to_string())
 }
@@ -684,6 +740,23 @@ async fn purge(urls: Vec<String>) {
         Ok(r) if r.status().is_success() => println!("[files] Cloudflare's copies dropped: {}", urls.join(" ")),
         Ok(r) => eprintln!("[files] Cloudflare's copies not dropped ({}): {}", r.status(), r.text().await.unwrap_or_default().chars().take(300).collect::<String>()),
         Err(e) => eprintln!("[files] Cloudflare's copies not dropped: {e}"),
+    }
+}
+
+/// Once (the files before `charged`): of each bytes the first uploaded
+/// counted at its size, the rest at nothing.
+pub async fn charge_old() {
+    let Some(c) = files() else { return };
+    let Ok(cur) = c.find(doc! { "charged": { "$exists": false } }).sort(doc! { "created": 1 }).await else { return };
+    let list: Vec<Document> = cur.try_collect().await.unwrap_or_default();
+    for f in &list {
+        let (Ok(id), Ok(sha)) = (f.get_str("_id"), f.get_str("sha256")) else { continue };
+        let earlier = c.find_one(doc! { "sha256": sha, "_id": { "$ne": id }, "charged": { "$gt": 0_i64 } }).await.is_ok_and(|x| x.is_some());
+        let charge = if earlier { 0 } else { f.get_i64("size").unwrap_or(0) };
+        let _ = c.update_one(doc! { "_id": id }, doc! { "$set": { "charged": charge } }).await;
+    }
+    if !list.is_empty() {
+        println!("[files] {} files' charge set", list.len());
     }
 }
 

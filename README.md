@@ -275,7 +275,15 @@ that post's files and of its answers' by them.
 
 Limits, Discord's way (`settings` `limits`, the right `limits` at `/admin`):
 a user's files together (100 MB), the server's (20 GB), a file (100 MB:
-what Cloudflare passes), an image (10 MB). An admin marks a file `exempt`:
+what Cloudflare passes), an image (10 MB). A user's limit takes only
+what they did themselves: the same file may be uploaded by many, and
+only an upload of bytes the site hasn't got is counted (at its size);
+of bytes it has, at nothing. Decided once, as it's uploaded (the file's
+`charged`), never again: A uploads, B uploads the same (B counted at
+nothing), A deletes theirs: B still at nothing. The server's limit is
+the bytes on its disk (the blobs'). The page and the extension send the
+file's hash (`X-SHA256`, checked) and ask first which the site has
+(`GET /api/files?have=<sha256>,…`). An admin marks a file `exempt`:
 not counted in its owner's limit (still in the server's). A user sees
 their files and what they use at `/files`.
 

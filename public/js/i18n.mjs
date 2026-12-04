@@ -102,6 +102,7 @@ const STRINGS = {
     'КБ': ['KB', 'KB'],
     '{used} из {limit}': ['{used} of {limit}', '{used} / {limit}'],
     'не учитывается в лимите': ['not counted in the limit', '不计入限额'],
+    'уже был на сайте: не учитывается': ['already on the site: not counted', '网站上已有：不计入'],
     'заменена новой версией: не учитывается в лимите, удалится {date}': ['replaced by a newer version: not counted in the limit, removed {date}', '已被新版本取代：不计入限额，将于 {date} 删除'],
     'заменила {v}': ['replaced {v}', '取代了 {v}'],
     'последняя версия {v}': ['the latest version {v}', '最新版本 {v}'],

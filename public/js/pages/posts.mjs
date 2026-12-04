@@ -417,12 +417,15 @@ function composer(o) {
         status.textContent = tr('Загрузка {name}…', {name: file.name || tr('картинки')})
         try {
             const name = file.name || `image.${(file.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`
-            const room = await api('files')
+            // Bytes the site has take no room (its limit: the user's own uploads only).
+            const sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()))].map(b => b.toString(16).padStart(2, '0')).join('')
+            const room = await api(`files?have=${sha}`)
             const image = file.type.startsWith('image/')
             const max = image ? room.limits.image : room.limits.file
             if (file.size > max) throw new Error(tr(image ? '{name}: {size}, а картинка — до {max}' : '{name}: {size}, а файл — до {max}', {name, size: size(file.size), max: size(max)}))
-            if (room.used + file.size > room.limits.user) throw new Error(tr('{name}: {size}, а свободно {free} из {all}', {name, size: size(file.size), free: size(Math.max(0, room.limits.user - room.used)), all: size(room.limits.user)}))
-            const r = await fetch('/api/files', {method: 'POST', headers: {'X-Name': encodeURIComponent(name), 'Content-Type': file.type || 'application/octet-stream'}, body: file})
+            const cost = room.have?.includes(sha) ? 0 : file.size
+            if (room.used + cost > room.limits.user) throw new Error(tr('{name}: {size}, а свободно {free} из {all}', {name, size: size(file.size), free: size(Math.max(0, room.limits.user - room.used)), all: size(room.limits.user)}))
+            const r = await fetch('/api/files', {method: 'POST', headers: {'X-Name': encodeURIComponent(name), 'X-SHA256': sha, 'Content-Type': file.type || 'application/octet-stream'}, body: file})
             const v = await r.json()
             if (!r.ok) throw new Error(v?.error ?? r.statusText)
             addTo('files', v.id)

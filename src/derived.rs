@@ -60,10 +60,6 @@ pub fn dir() -> PathBuf {
     crate::files::dir().join("derived")
 }
 
-fn is_sha(s: &str) -> bool {
-    s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-}
-
 /// One made at a time (the CPU's; two asking the same: made once).
 fn making() -> &'static tokio::sync::Mutex<()> {
     static M: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -77,7 +73,7 @@ pub async fn serve(path: &str) -> Reply {
     let none = || Reply::new(404, "text/plain", "").header("Cache-Control", "no-store".into());
     let Some((folder, file)) = path.split_once('/') else { return none() };
     let Some(r) = RECIPES.iter().find(|r| r.folder() == folder) else { return none() };
-    let Some(sha) = file.strip_suffix(r.ext).and_then(|s| s.strip_suffix('.')).filter(|s| is_sha(s)) else { return none() };
+    let Some(sha) = file.strip_suffix(r.ext).and_then(|s| s.strip_suffix('.')).filter(|s| crate::files::is_sha(s)) else { return none() };
     let made = r.path(sha);
     if !made.is_file() {
         let mut want = doc! { "sha256": sha, "uploading": { "$ne": true }, "gone": { "$ne": true } };
@@ -137,7 +133,7 @@ pub async fn sweep() {
             while let Ok(Some(e)) = list.next_entry().await {
                 let file = e.file_name().to_string_lossy().into_owned();
                 let sha = file.strip_suffix(r.ext).and_then(|s| s.strip_suffix('.')).unwrap_or("");
-                if !is_sha(sha) || !crate::files::path_of(sha).is_file() {
+                if !crate::files::is_sha(sha) || !crate::files::path_of(sha).is_file() {
                     let _ = tokio::fs::remove_file(e.path()).await;
                 }
             }
