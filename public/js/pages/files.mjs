@@ -73,13 +73,13 @@ export async function files(main) {
     await tokens(main)
 }
 
-/** The tokens VS Code signed in by: when, revoking. */
+/** What acts as the user by a token (VS Code, assistants): when, revoking. */
 async function tokens(main) {
-    const box = h('section', {}, h('h2', {}, 'VS Code'))
+    const box = h('section', {}, h('h2', {}, t('Подключения')))
     main.append(box)
     const list = await api('tokens').catch(() => [])
     if (!list.length) {
-        box.append(h('p.text-muted', {}, t('VS Code не подключён. В расширении WarRaft: «Войти на WarRaft».')))
+        box.append(h('p.text-muted', {}, t('Ничего не подключено. VS Code: в расширении WarRaft «Войти на WarRaft»; ассистент (Claude, Cursor …): MCP-сервер {url}.', {url: `${location.origin}/mcp/me`})))
         return
     }
     for (const tk of list) {
@@ -91,6 +91,55 @@ async function tokens(main) {
             }}, icon('unlink'), h('span.label', {}, t('Отключить'))))
         box.append(row)
     }
+}
+
+/** /oauth/authorize?…: an assistant (MCP's OAuth, oauth.rs) asks to act
+ *  as the user; they see who (the name it gave itself, where it'll be sent
+ *  back) and allow or not. */
+export async function authorize(main) {
+    document.title = `${t('Доступ к аккаунту')} · WarRaft`
+    main.append(h('h1', {}, t('Доступ к аккаунту')))
+    const q = new URLSearchParams(location.search)
+    const ask = {
+        client_id: q.get('client_id') ?? '', redirect_uri: q.get('redirect_uri') ?? '', state: q.get('state') ?? '',
+        code_challenge: q.get('code_challenge') ?? '', code_challenge_method: q.get('code_challenge_method') ?? '', resource: q.get('resource') ?? '',
+    }
+    if (q.get('response_type') !== 'code' || !ask.client_id || !ask.redirect_uri) {
+        main.append(h('p', {}, t('Ссылка неполная: начните подключение в ассистенте заново.')))
+        return
+    }
+    let client
+    try {
+        client = await api(`oauth/client?${new URLSearchParams({client_id: ask.client_id, redirect_uri: ask.redirect_uri})}`)
+    } catch (e) {
+        main.append(h('p', {}, e.message))
+        return
+    }
+    const user = await me()
+    if (!user) {
+        main.append(
+            h('p', {}, t('«{name}» просит доступ к аккаунту WarRaft. Сначала войдите.', {name: client.name})),
+            h('p', {}, h('a.button', {href: `/api/auth/login?back=${encodeURIComponent(location.pathname + location.search)}`}, icon('login'), h('span.label', {}, t('Войти через Discord')))))
+        return
+    }
+    const status = h('p.text-muted')
+    const go = allow => async () => {
+        try {
+            const {redirect} = await api('oauth/approve', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({...ask, allow})})
+            status.textContent = allow ? t('Готово: вернитесь в ассистента.') : t('Отказано.')
+            location.href = redirect
+        } catch (e) {
+            status.textContent = e.message
+        }
+    }
+    main.append(
+        h('div.block', {},
+            h('p', {}, t('«{name}» просит действовать от имени {user}: читать, писать, править и удалять ваши посты, загружать картинки.', {name: client.name, user: user.name})),
+            h('p.text-muted', {}, t('Имя приложение указало само. После разрешения вы вернётесь на {to}. Права модератора и админа через него не работают. Отключить можно в «Моих файлах».', {to: client.to}))),
+        h('div.actions', {},
+            h('button', {type: 'button', onclick: go(true)}, icon('check'), h('span.label', {}, t('Разрешить'))),
+            h('button', {type: 'button', onclick: go(false)}, icon('close'), h('span.label', {}, t('Отказать')))),
+        status)
 }
 
 /** The editors whose URIs a token may go to. */

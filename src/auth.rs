@@ -71,7 +71,7 @@ pub fn login(req: &Req) -> Reply {
         .append_pair("prompt", "none")
         .finish();
     // Back to a path of this site only (not `//elsewhere`).
-    let back = req.query("back").filter(|b| b.starts_with('/') && !b.starts_with("//") && !b.contains('\\') && b.len() <= 512).unwrap_or_else(|| "/".into());
+    let back = req.query("back").filter(|b| b.starts_with('/') && !b.starts_with("//") && !b.contains('\\') && b.len() <= 2048).unwrap_or_else(|| "/".into());
     let back: String = form_urlencoded::byte_serialize(back.as_bytes()).collect();
     Reply::redirect(&format!("https://discord.com/oauth2/authorize?{query}"))
         .cookie(cookie(req, STATE_COOKIE, &state, "/api/auth", 600))
@@ -147,30 +147,42 @@ pub async fn callback(req: &Req) -> Reply {
 /// A session's user: the session's key's hash, its kind (`token`: the
 /// extension's, kept till it's revoked, when it was last used noted;
 /// else the site's cookie, till it expires).
-async fn session_user(key: &str, token: bool) -> Option<String> {
+async fn session(key: &str, token: bool) -> Option<mongodb::bson::Document> {
     let db = crate::db()?;
     let sessions = db.collection::<mongodb::bson::Document>("session");
-    let s = if token {
-        sessions.find_one_and_update(doc! { "_id": hash(key), "kind": "token" }, doc! { "$set": { "used": DateTime::now() } }).await.ok()??
+    if token {
+        sessions.find_one_and_update(doc! { "_id": hash(key), "kind": "token" }, doc! { "$set": { "used": DateTime::now() } }).await.ok()?
     } else {
-        sessions.find_one(doc! { "_id": hash(key), "kind": { "$ne": "token" }, "expires": { "$gt": DateTime::now() } }).await.ok()??
-    };
-    s.get_str("user").ok().map(String::from)
-}
-
-/// The signed-in user's id: by the site's cookie, or the extension's
-/// token (`Authorization: Bearer <token>`).
-pub async fn user_id(req: &Req) -> Option<String> {
-    if let Some(token) = req.header("authorization").and_then(|a| a.strip_prefix("Bearer ")) {
-        return session_user(token.trim(), true).await;
+        sessions.find_one(doc! { "_id": hash(key), "kind": { "$ne": "token" }, "expires": { "$gt": DateTime::now() } }).await.ok()?
     }
-    cookie_user(req).await
 }
 
-/// The user by the site's cookie only (what only the site does: making
-/// tokens).
-async fn cookie_user(req: &Req) -> Option<String> {
-    session_user(&req.cookie(SESSION_COOKIE)?, false).await
+/// Who asks: the user, and whether by an assistant's token (oauth.rs:
+/// the user's rights not with it).
+pub struct Caller {
+    pub id: String,
+    pub assistant: bool,
+}
+
+/// The signed-in user: by the site's cookie, or a token (`Authorization:
+/// Bearer <token>`: VS Code's, a bot's, an assistant's).
+pub async fn caller(req: &Req) -> Option<Caller> {
+    let s = match req.header("authorization").and_then(|a| a.strip_prefix("Bearer ")) {
+        Some(token) => session(token.trim(), true).await?,
+        None => session(&req.cookie(SESSION_COOKIE)?, false).await?,
+    };
+    Some(Caller { id: s.get_str("user").ok()?.to_string(), assistant: s.contains_key("client") })
+}
+
+/// The signed-in user's id (see [`caller`]).
+pub async fn user_id(req: &Req) -> Option<String> {
+    caller(req).await.map(|c| c.id)
+}
+
+/// The user by the site's cookie only (what only their own hands do:
+/// making tokens, letting an assistant in).
+pub async fn cookie_user(req: &Req) -> Option<String> {
+    session(&req.cookie(SESSION_COOKIE)?, false).await?.get_str("user").ok().map(String::from)
 }
 
 /// POST /api/tokens (the site's sign-in; JSON `{name}`): a token for the
@@ -193,9 +205,21 @@ pub async fn token_new(req: &Req) -> Reply {
 
 /// A token of `user`'s made (only its hash kept), given.
 pub async fn token_for(db: &mongodb::Database, user: &str, name: &str) -> Result<String, String> {
+    insert_token(db, doc! { "user": user, "name": name }).await
+}
+
+/// An assistant's token (oauth.rs): `client` its registration.
+pub async fn token_for_client(db: &mongodb::Database, user: &str, name: &str, client: &str) -> Result<String, String> {
+    insert_token(db, doc! { "user": user, "name": name, "client": client }).await
+}
+
+async fn insert_token(db: &mongodb::Database, mut t: mongodb::bson::Document) -> Result<String, String> {
     let key = random_key();
     let now = DateTime::now();
-    let t = doc! { "_id": hash(&key), "user": user, "kind": "token", "name": name, "created": now, "used": now };
+    t.insert("_id", hash(&key));
+    t.insert("kind", "token");
+    t.insert("created", now);
+    t.insert("used", now);
     db.collection::<mongodb::bson::Document>("session").insert_one(t).await.map_err(|e| e.to_string())?;
     Ok(key)
 }
@@ -255,7 +279,8 @@ pub async fn me(req: &Req) -> Reply {
     match db.collection::<mongodb::bson::Document>("user").find_one(doc! { "_id": &id }).await {
         Ok(Some(u)) => {
             let mut j = user_json(&id, &u);
-            let who = crate::roles::of(&id, &u);
+            // As it may act (an assistant: without rights).
+            let who = crate::roles::user(req).await.unwrap_or_else(|| crate::roles::of(&id, &u));
             j["rights"] = serde_json::json!(who.rights());
             j["superadmin"] = serde_json::json!(who.superadmin);
             Reply::json(200, j.to_string())

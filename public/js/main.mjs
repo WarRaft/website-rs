@@ -12,7 +12,7 @@ import {notFound} from './pages/stub.mjs'
 import {tagged, byTags, post, newPost, allTags, postList} from './pages/posts.mjs'
 import {h} from './dom.mjs'
 import {admin} from './pages/admin.mjs'
-import {files, link} from './pages/files.mjs'
+import {files, link, authorize} from './pages/files.mjs'
 import {user} from './pages/user.mjs'
 import {authorsPage, author} from './pages/authors.mjs'
 
@@ -33,6 +33,7 @@ const routes = {
     '/admin': admin,
     '/files': files,
     '/link': link,
+    '/oauth/authorize': authorize,
 }
 
 /** Paths with a part: /t/<tags>, /post/<id>, /u/<user>. */

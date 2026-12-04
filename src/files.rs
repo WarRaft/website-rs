@@ -313,7 +313,10 @@ fn header_text(req: &Req, name: &str) -> Option<String> {
 /// percent-encoded), `X-Map` the map's post it's a version of (optional:
 /// the versions it updates replaced, their room its own), `Content-Length`
 /// its size. The file's JSON.
-pub async fn upload(req: &Req, body: hyper::body::Incoming) -> Reply {
+pub async fn upload<B>(req: &Req, body: B) -> Reply
+where
+    B: hyper::body::Body<Data = bytes::Bytes> + Unpin,
+{
     let Some(user) = crate::auth::user_id(req).await else { return Reply::error(401, "sign in") };
     let Some(c) = files() else { return Reply::error(503, "no database") };
     let Some(name) = header_text(req, "x-name").filter(|n| n.chars().count() <= NAME_MAX && !n.contains(['/', '\\', '\0'])) else {

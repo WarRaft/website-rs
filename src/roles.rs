@@ -71,11 +71,18 @@ pub fn of(id: &str, u: &Document) -> User {
     }
 }
 
-/// The user signed in, with their rights.
+/// The user signed in, with their rights. By an assistant's token
+/// (oauth.rs) without them: what a post's text might talk an assistant
+/// into, rights would let it do (a bot's given ones aside: given to it).
 pub async fn user(req: &Req) -> Option<User> {
-    let id = crate::auth::user_id(req).await?;
-    let u = crate::db()?.collection::<Document>("user").find_one(doc! { "_id": &id }).await.ok()??;
-    Some(of(&id, &u))
+    let c = crate::auth::caller(req).await?;
+    let u = crate::db()?.collection::<Document>("user").find_one(doc! { "_id": &c.id }).await.ok()??;
+    let mut who = of(&c.id, &u);
+    if c.assistant && !u.get_bool("bot").unwrap_or(false) {
+        who.rights.clear();
+        who.superadmin = false;
+    }
+    Some(who)
 }
 
 /// The signed-in user if they have `right`, else the reply saying no.

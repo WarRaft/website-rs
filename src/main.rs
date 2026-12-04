@@ -9,6 +9,7 @@ mod http;
 mod mcp;
 mod meta;
 mod notify;
+mod oauth;
 mod pixels;
 mod posts;
 mod proposals;
@@ -48,7 +49,8 @@ async fn handle(req: hyper::Request<hyper::body::Incoming>) -> Result<Response<h
     if req.method == Method::POST && req.path == "/api/files" {
         return Ok(files::upload(&req, body).await.into_response());
     }
-    if !req.read_body(body).await {
+    let max = if req.path == "/mcp/me" { http::MCP_BODY_MAX } else { http::BODY_MAX };
+    if !req.read_body(body, max).await {
         return Ok(Reply::error(413, "too big").into_response());
     }
     let reply = if let Some(path) = req.path.strip_prefix("/files/").filter(|_| req.method == Method::GET || req.method == Method::HEAD) {
@@ -57,8 +59,12 @@ async fn handle(req: hyper::Request<hyper::body::Incoming>) -> Result<Response<h
         derived::serve(path).await
     } else if let Some(api) = req.path.strip_prefix("/api/") {
         api_reply(api, &req).await
-    } else if req.path == "/mcp" {
+    } else if req.path == "/mcp" || req.path == "/mcp/me" {
         mcp::handle(&req).await
+    } else if req.path == "/.well-known/oauth-protected-resource" || req.path == "/.well-known/oauth-protected-resource/mcp/me" {
+        oauth::protected_resource(&req)
+    } else if req.path == "/.well-known/oauth-authorization-server" {
+        oauth::server_metadata(&req)
     } else if req.method != Method::GET && req.method != Method::HEAD {
         Reply::new(405, "text/plain", "")
     } else {
@@ -118,6 +124,10 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::GET, "limits") => files::get_limits(req).await,
         (&Method::PUT, "limits") if json => files::set_limits(req).await,
         (&Method::GET, "tokens") => auth::tokens(req).await,
+        (&Method::POST, "oauth/register") if json => oauth::register(req).await,
+        (&Method::GET, "oauth/client") => oauth::describe(req).await,
+        (&Method::POST, "oauth/approve") if json => oauth::approve(req).await,
+        (&Method::POST, "oauth/token") => oauth::token(req).await,
         (&Method::GET, "bots") => bots::list(req).await,
         (&Method::POST, "bots") if json => bots::create(req).await,
         (&Method::POST, p) if p.starts_with("bots/") && p.ends_with("/token") => bots::token(req, &p["bots/".len()..p.len() - "/token".len()], true).await,
@@ -180,6 +190,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         said("notifications' indexes", notify::indexes(&db).await);
         said("authors' indexes", authors::indexes(&db).await);
         said("proposals' indexes", proposals::indexes(&db).await);
+        said("OAuth's indexes", oauth::indexes(&db).await);
         let _ = DB.set(db.clone());
         tokio::spawn(files::repair());
         tokio::spawn(bot::run(db));

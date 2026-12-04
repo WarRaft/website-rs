@@ -340,6 +340,28 @@ none: the site's icon, small). Sections, tags, users (their avatar) too.
 Discord's line beside it the sail's gold (`theme-color` for Discordbot
 only: for everyone else it's a phone browser's bar).
 
+## Assistants (OAuth)
+
+`src/oauth.rs`: a user lets an assistant (Claude, Cursor …) act as them,
+the MCP spec's way. The assistant is given `https://warraft.org/mcp/me`;
+without a token that answers 401 naming its metadata
+(`/.well-known/oauth-protected-resource/mcp/me`, then
+`/.well-known/oauth-authorization-server`); it registers itself
+(`POST /api/oauth/register`, public: no secret), sends the user to
+`/oauth/authorize` (the page shows the name it gave itself and where it
+goes back; allowing is the site's sign-in only, never a token), gets a
+code (10 minutes, once, PKCE S256 only) and changes it at
+`POST /api/oauth/token` for a token: a session of the kind `token` as
+VS Code's, with `client`, among the user's connections at `/files` (kept
+till it's revoked there). It does what the user does, without their
+rights (moderating and admin's: their own hands only; a bot's given ones
+aside): a post's text can't talk it into them. What it posts is the
+user's, said nowhere.
+
+`/mcp/me`'s tools: `/mcp`'s (reading; `get_post` with the post's
+`source` and `rev`) and `whoami`, `create_post`, `edit_post`,
+`delete_post`, `upload_image` (base64, kept as pixels), `my_files`.
+
 ## Bots
 
 `src/bots.rs` (not Discord's bot, below): users without Discord, signing

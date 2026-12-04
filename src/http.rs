@@ -22,6 +22,9 @@ pub struct Req {
 /// README.
 pub const BODY_MAX: usize = 512 * 1024;
 
+/// The MCP server as a user's (`/mcp/me`): an image in base64 fits.
+pub const MCP_BODY_MAX: usize = 16 * 1024 * 1024;
+
 impl Req {
     /// A request's head (no body yet).
     pub fn head(parts: &hyper::http::request::Parts) -> Self {
@@ -40,9 +43,24 @@ impl Req {
         Self { method: hyper::Method::GET, path: format!("/api/{path}"), query, headers, body: Bytes::new() }
     }
 
-    /// Its body read, if it's at most [`BODY_MAX`] (else false).
-    pub async fn read_body(&mut self, body: hyper::body::Incoming) -> bool {
-        match http_body_util::Limited::new(body, BODY_MAX).collect().await {
+    /// The same asked as `method`, with `body`.
+    pub fn with(mut self, method: hyper::Method, body: impl Into<Bytes>) -> Self {
+        self.method = method;
+        self.body = body.into();
+        self
+    }
+
+    /// The same with this header.
+    pub fn set(mut self, name: &'static str, value: &str) -> Self {
+        if let Ok(v) = HeaderValue::from_str(value) {
+            self.headers.insert(name, v);
+        }
+        self
+    }
+
+    /// Its body read, if it's at most `max` (else false).
+    pub async fn read_body(&mut self, body: hyper::body::Incoming, max: usize) -> bool {
+        match http_body_util::Limited::new(body, max).collect().await {
             Ok(b) => {
                 self.body = b.to_bytes();
                 true
