@@ -185,7 +185,10 @@ session a random key in an HttpOnly cookie, only its SHA-256 in
 A post's text is markdown as Discord writes it, read by our own parser
 (`public/js/md.mjs`, no DOM: the extension may use it too): `#`, `##`,
 `###` headings, `-#` small text, `>` and `>>>` quotes, `-`, `*`, `1.`
-lists, code blocks with a language, HTML's tables (`<table>` and `</table>`
+lists, callouts (a quote whose first line is `> [!NOTE]`, `[!TIP]`,
+`[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]`, GitHub's and Obsidian's,
+then its own title if it has one: a box of its kind's colour and icon),
+code blocks with a language, HTML's tables (`<table>` and `</table>`
 each a line of its own, `<tr>` rows of `<th>` and `<td>` cells,
 `colspan`, `rowspan`; a cell's content markdown, never HTML); `**bold**`, `*italic*`, `_italic_`,
 `__underline__`, `~~strike~~`, `||spoiler||`, `` `code` ``,

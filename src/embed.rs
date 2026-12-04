@@ -215,6 +215,8 @@ pub fn plain(md: &str) -> String {
             continue;
         }
         let t = t.trim_start_matches('#').trim_start_matches('>').trim_start();
+        // A callout's kind (`> [!NOTE] title`): its title only.
+        let t = t.strip_prefix("[!").and_then(|r| r.split_once(']')).filter(|(k, _)| k.chars().all(|c| c.is_ascii_alphabetic())).map_or(t, |(_, r)| r.trim_start());
         let t = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")).or_else(|| t.strip_prefix("+ ")).unwrap_or(t);
         let t = links(&wiki(t));
         let t: String = t.chars().filter(|c| !matches!(c, '*' | '_' | '`' | '~')).collect();

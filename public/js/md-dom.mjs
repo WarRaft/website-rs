@@ -3,6 +3,16 @@
 // as typed, its marks dimmed, what they mark styled (`editor`).
 import {parse, BLOCKS, slug} from './md.mjs'
 import {t as tr} from './i18n.mjs'
+import {icon} from './icons.mjs'
+
+/** A callout's kind: its icon and its title when it has none of its own. */
+const CALLOUT = {
+    note: ['info', 'Заметка'],
+    tip: ['bulb', 'Совет'],
+    important: ['important', 'Важно'],
+    warning: ['warning', 'Внимание'],
+    caution: ['stop', 'Осторожно'],
+}
 
 const TAGS = {
     bold: 'strong', italic: 'em', underline: 'u', strike: 's', code: 'code',
@@ -101,6 +111,20 @@ export function render(src, o = {}) {
             case 'table':
                 el = document.createElement('table')
                 break
+            case 'callout':
+                el = document.createElement('div')
+                el.className = `callout callout-${n.kind}`
+                el.setAttribute('role', 'note')
+                break
+            case 'callout-title': {
+                // Its kind's icon, then its own title, else the kind's name.
+                el = add(document.createElement('div'), n)
+                const kind = CALLOUT[n.kind ?? 'note']
+                if (!el.textContent.trim()) el.replaceChildren(tr(kind[1]))
+                el.className = 'callout-title'
+                el.prepend(icon(kind[0]))
+                return el
+            }
             case 'row':
                 el = document.createElement('tr')
                 break

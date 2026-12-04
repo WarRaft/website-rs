@@ -68,6 +68,12 @@ const STRINGS = {
     'Ответ на': ['An answer to', '回复的是'],
     'Ссылка на этот ответ': ['A link to this answer', '此回复的链接'],
     'Показать здесь': ['Show here', '在此显示'],
+    // A callout's kinds (md-dom.mjs).
+    'Заметка': ['Note', '注意'],
+    'Совет': ['Tip', '提示'],
+    'Важно': ['Important', '重要'],
+    'Внимание': ['Warning', '警告'],
+    'Осторожно': ['Caution', '小心'],
     'Нет поста с таким названием': ['No post has this title', '没有此标题的帖子'],
     'Продолжить ветку ({n}) →': ['Continue the thread ({n}) →', '继续查看此分支（{n}）→'],
     'Свернуть': ['Fold', '收起'],

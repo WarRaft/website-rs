@@ -838,6 +838,51 @@ button.tag {
     border-left: 4px solid var(--muted);
 }
 
+/* A callout (`> [!NOTE]` ...): a box of its kind's hue, the theme's
+   lightness (as the links': it reads on any background). */
+.md .callout {
+    --hue: 250;
+    --tint: oklch(from var(--link) l c var(--hue));
+    margin: 0.4em 0;
+    padding: 8px 12px;
+    border-left: 4px solid var(--tint);
+    border-radius: var(--radius);
+    background: color-mix(in oklch, var(--tint) 10%, transparent);
+}
+
+.md .callout-tip {
+    --hue: 150;
+}
+
+.md .callout-important {
+    --hue: 300;
+}
+
+.md .callout-warning {
+    --hue: 75;
+}
+
+.md .callout-caution {
+    --hue: 25;
+}
+
+.md .callout-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+    color: var(--tint);
+}
+
+.md .callout-title .icon {
+    flex: none;
+}
+
+.md-editor .md-callout {
+    border-left: 4px solid var(--link);
+    padding-left: 8px;
+}
+
 .md :is(ul, ol) {
     margin: 0.2em 0;
     padding-left: 1.5em;

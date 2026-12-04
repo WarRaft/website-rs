@@ -7,7 +7,8 @@
  *
  * Blocks (at a line's start): `# `, `## `, `### ` headings, `-# `
  * small text, `> ` a quoted line, `>>> ` the rest quoted, `- `, `* `,
- * `1. ` list items, ``` code ``` blocks (```lang), HTML's `<table>`
+ * `1. ` list items, a callout (`> [!NOTE]` on a quote's first line, its
+ * own title after it: see CALLOUTS), ``` code ``` blocks (```lang), HTML's `<table>`
  * (`<tr>`, `<th>`, `<td>`; see `tableAt`). Inline: `**bold**`,
  * `*italic*` and `_italic_`, `__underline__`, `~~strike~~`,
  * `||spoiler||`, `` `code` ``, `[text](https://…)` (or `(#heading)`: one
@@ -20,7 +21,7 @@
  * A node: `{type, from, to, parts}`, `parts` in the text's order, each a
  * node, `{mark: [from, to]}` (a mark: `**`, `# `, `](url)` …) or
  * `{text: [from, to]}`; covering the node's text exactly. Some have more:
- * a heading's `level`, a table cell's `head`, `span` and `rows`, a link's and a url's `href`, a wiki link's `title`, `heading` (as written), `anchor` (its slug) and `label` (its text given), a code block's
+ * a heading's `level`, a callout's `kind`, a table cell's `head`, `span` and `rows`, a link's and a url's `href`, a wiki link's `title`, `heading` (as written), `anchor` (its slug) and `label` (its text given), a code block's
  * `lang`, a list's `ordered`, an item's `depth`, a hashtag's `tag`, a
  * mention's `name` or `id`, a
  * post's element's (`meta`, see META) `name`.
@@ -309,6 +310,13 @@ function tableAt(src, a, to) {
     return {type: 'table', from: a, to: end, parts}
 }
 
+/**
+ * A callout's kinds, GitHub's and Obsidian's (`> [!NOTE]`, any case): a
+ * quote shown as a box of its kind's colour and icon, its title the
+ * rest of the first line, else the kind's name.
+ */
+export const CALLOUTS = ['note', 'tip', 'important', 'warning', 'caution']
+
 /** The blocks of `src` from `from` to `to` (`quotes`: whether `>` quotes here). */
 /**
  * A post's own elements (its title, tags, the posts it answers, its
@@ -394,10 +402,22 @@ export function blocks(src, from = 0, to = src.length, quotes = true, top = fals
         if (quotes && (src.startsWith('> ', a) || (src[a] === '>' && a + 1 === b))) {
             // Quoted lines together: each its mark and its line's blocks.
             const q = {type: 'quote', from: a, to: b, parts: []}
+            // `> [!KIND] title`: a callout, its first line its kind and title.
+            const c = /^> \[!([a-z]+)\][ \t]*/i.exec(src.slice(a, b))
+            const kind = c && c[1].toLowerCase()
+            let first = !!kind && CALLOUTS.includes(kind)
+            if (first) {
+                q.type = 'callout'
+                q.kind = kind
+            }
             while (k < ls.length && (src.startsWith('> ', ls[k][0]) || (src[ls[k][0]] === '>' && ls[k][0] + 1 === ls[k][1]))) {
                 const [qa, qb] = ls[k]
                 const m = Math.min(qa + 2, qb)
-                q.parts.push({mark: [qa, m]}, ...blocks(src, m, qb, false))
+                if (first) {
+                    const t = a + c[0].length
+                    q.parts.push({mark: [qa, t]}, {type: 'callout-title', kind, from: t, to: qb, parts: inline(src, t, qb)})
+                    first = false
+                } else q.parts.push({mark: [qa, m]}, ...blocks(src, m, qb, false))
                 q.to = qb
                 k++
                 if (k < ls.length && (src.startsWith('> ', ls[k][0]) || (src[ls[k][0]] === '>' && ls[k][0] + 1 === ls[k][1]))) pushText(q.parts, qb, qb + 1)
@@ -451,7 +471,7 @@ export function parse(src) {
 }
 
 /** The block types (shown as blocks; the newline after one is theirs). */
-export const BLOCKS = new Set(['meta', 'heading', 'subtext', 'quote', 'list', 'item', 'codeblock', 'table'])
+export const BLOCKS = new Set(['meta', 'heading', 'subtext', 'quote', 'callout', 'callout-title', 'list', 'item', 'codeblock', 'table'])
 
 /**
  * A post's elements read: `{title, tags, reply, files, preview,
