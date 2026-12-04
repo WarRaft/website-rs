@@ -1715,3 +1715,10 @@ a.credit {
 .link-button:hover {
     text-decoration: underline;
 }
+
+/* An edit proposed: its changes picked, taken already, in the post already, can't go. */
+.diff.pickable [data-c] { cursor: pointer; }
+.diff .picked { outline: 2px solid var(--link); outline-offset: -2px; }
+.diff .taken, .diff .same { opacity: .45; }
+.diff .taken { box-shadow: inset 3px 0 0 var(--link); }
+.diff .conflict { text-decoration: line-through; opacity: .6; }

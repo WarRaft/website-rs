@@ -275,6 +275,15 @@ struct New {
     /// An edit putting back an older version's text (history.rs): which.
     #[serde(default)]
     revert: Option<i64>,
+    /// An edit's pieces of edits proposed (edits.rs): which, their changes.
+    #[serde(default)]
+    took: Vec<Took>,
+}
+
+#[derive(Deserialize)]
+struct Took {
+    proposal: String,
+    changes: Vec<usize>,
 }
 
 /// A post's version: one more each time it's written (none: 0).
@@ -339,8 +348,9 @@ pub async fn edit(req: &Req, id: &str) -> Reply {
     let (Some(c), Some(id)) = (posts(), oid(id)) else { return Reply::error(404, "no such post") };
     let Ok(new) = serde_json::from_slice::<New>(&req.body) else { return Reply::error(400, "not a post") };
     let Ok(Some(was)) = c.find_one(doc! { "_id": id }).await else { return Reply::error(404, "no such post") };
-    // Who posted it, or its <author> (authors.rs `writers`): others propose.
-    if !crate::authors::writers(&was).await.contains(&user.id) {
+    // Who posted it, or its <author> (authors.rs `writers`), or the right
+    // `edits`: others propose.
+    if !user.can(crate::roles::Right::Edits) && !crate::authors::writers(&was).await.contains(&user.id) {
         return Reply::error(403, "not yours: propose an edit (<edit>)");
     }
     let Some(base) = new.rev else { return Reply::error(400, "rev: the version edited from") };
@@ -360,7 +370,24 @@ pub async fn edit(req: &Req, id: &str) -> Reply {
         Some(_) => return Reply::error(400, "revert: an older version"),
         None => crate::history::How::Edit,
     };
+    // What it takes of edits proposed to it.
+    let mut took = Vec::new();
+    for t in &new.took {
+        let pr = match (crate::db(), mongodb::bson::oid::ObjectId::parse_str(&t.proposal)) {
+            (Some(db), Ok(pid)) => db.collection::<Document>("proposal").find_one(doc! { "_id": pid, "post": id, "what": "edit" }).await.ok().flatten(),
+            _ => None,
+        };
+        let Some(pr) = pr else { return Reply::error(400, "took: an edit proposed to this post") };
+        took.push((pr.get_object_id("_id").unwrap_or(id), pr.get_str("by").unwrap_or("").to_string(), t.changes.clone()));
+    }
     match store(&c, &was, set, &user.id, how).await {
+        Ok(true) if !took.is_empty() => {
+            for (pid, _, changes) in &took {
+                crate::proposals::taken(*pid, base + 1, changes, &user.id).await;
+            }
+            crate::history::took(id, base + 1, took.iter().map(|(pid, by, _)| doc! { "proposal": pid, "by": by }).collect()).await;
+            Reply::json(200, json!({ "id": id.to_hex(), "rev": base + 1, "code": crate::code::json(&crate::code::problems(&text)), "authors_restored": restored, "authors_dropped": dropped }).to_string())
+        }
         Ok(true) => Reply::json(200, json!({ "id": id.to_hex(), "rev": base + 1, "code": crate::code::json(&crate::code::problems(&text)), "authors_restored": restored, "authors_dropped": dropped }).to_string()),
         // Written between the read and now.
         Ok(false) => match c.find_one(doc! { "_id": id }).await {
@@ -418,21 +445,6 @@ async fn authors_kept(was: &Document, text: &str, user: &crate::roles::User) -> 
         out = crate::meta::author_added(&out, n);
     }
     (out, restored, dropped)
-}
-
-/// A post's text made an accepted edit's (edits.rs), written by its
-/// proposer `by`: only if it's still the version `base`.
-pub async fn edited(id: ObjectId, base: i64, text: &str, by: &str) -> Result<(), Reply> {
-    let Some(c) = posts() else { return Err(Reply::error(503, "no database")) };
-    let Ok(Some(was)) = c.find_one(doc! { "_id": id }).await else { return Err(Reply::error(404, "no such post")) };
-    let stale = || Reply::error(409, "the post changed since the edit was proposed: it's proposed again on its text now");
-    if rev_of(&was) != base {
-        return Err(stale());
-    }
-    let owner = crate::roles::User { id: was.get_str("author").unwrap_or("").to_string(), rights: Vec::new(), superadmin: false };
-    let (mut set, _, _, _) = read(&c, text, &owner, "en", Some(&was)).await?;
-    set.insert("edited", mongodb::bson::DateTime::now());
-    if store(&c, &was, set, by, crate::history::How::Proposal).await? { Ok(()) } else { Err(stale()) }
 }
 
 /// A post's fields set anew (those it no longer has taken away), its

@@ -33,7 +33,7 @@ export function diffView(hunks) {
         if (i) rows.push(h('div.diff-gap', {}, '⋯'))
         for (const l of hk.lines) {
             const cls = l.t === '+' ? '.added' : l.t === '-' ? '.removed' : ''
-            rows.push(h(`div.diff-line${cls}`, {},
+            rows.push(h(`div.diff-line${cls}`, l.c == null ? {} : {'data-c': l.c},
                 h('span.ln', {}, l.o ?? ''), h('span.ln', {}, l.n ?? ''), h('span.sign', {}, l.t),
                 h('span.code', {}, ...l.parts.map(([changed, s]) => changed ? h('mark', {}, s) : s))))
         }
@@ -129,7 +129,7 @@ export async function postHistory(main, id) {
         const row = h('div.rev-row.block', {},
             h('button.rev-pick', {type: 'button', onclick: () => show(r.rev)},
                 h('span.version', {}, `v${r.rev}`), ' ',
-                h('span.text-muted', {}, `${when(r.at)} · ${how(r)}`),
+                h('span.text-muted', {}, `${when(r.at)} · ${how(r)}`, r.took?.length ? ` · ${tr('из предложений: {names}', {names: r.took.map(u => u.name).join(', ')})}` : ''),
                 r.rev === p.rev ? h('span.text-muted', {}, ` · ${tr('текущая')}`) : null),
             byline(r.by),
             counts(r))

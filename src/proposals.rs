@@ -16,7 +16,9 @@
 //! its author wrote it) or rejected, who and when kept (the log).
 //!
 //! A translation (translations.rs) is one too: accepted, it changes no
-//! text, its units are shown to the post's readers.
+//! text, its units are shown to the post's readers. An edit (edits.rs)
+//! isn't decided: it stays, its changes taken in pieces (`merge`, kept
+//! in `taken`), voted on.
 //!
 //! `proposal`: `post` (the post changed), `from` (the answer), `by`,
 //! `what` (`tags`, `author`, `translation`), `op` (`add`, `rm`), `value`
@@ -180,20 +182,6 @@ async fn decide(id: ObjectId, user: &User, accept: bool) -> Result<(), Reply> {
     if pr.get_str("state") != Ok("open") {
         return Err(Reply::error(409, "decided already"));
     }
-    // An edit: the post's text made it (its proposer the writer).
-    if pr.get_str("what") == Ok("edit") {
-        if !decides(user, &post, &pr).await {
-            return Err(Reply::error(403, "the post's author decides, or the right to"));
-        }
-        if accept {
-            let (Ok(base), Ok(text), Ok(by)) = (pr.get_i64("base").or_else(|_| pr.get_i32("base").map(i64::from)), pr.get_str("text"), pr.get_str("by")) else { return Err(Reply::error(500, "the proposal")) };
-            crate::posts::edited(target, base, text, by).await?;
-        }
-        let state = if accept { "accepted" } else { "rejected" };
-        let _ = c.update_one(doc! { "_id": id, "state": "open" }, doc! { "$set": { "state": state, "decided_by": &user.id, "decided": mongodb::bson::DateTime::now() } }).await;
-        println!("[proposal] {} {state} {id}: an edit", user.id);
-        return Ok(());
-    }
     // A translation: its units shown once accepted; no text changed.
     if pr.get_str("what") == Ok("translation") {
         if !decides(user, &post, &pr).await {
@@ -226,6 +214,39 @@ async fn decide(id: ObjectId, user: &User, accept: bool) -> Result<(), Reply> {
 }
 
 #[derive(Deserialize)]
+struct MergeAsk {
+    /// The text its changes are put into.
+    onto: String,
+    /// Which (merge.rs `changes`' numbers); none: all.
+    #[serde(default)]
+    take: Option<Vec<usize>>,
+}
+
+/// POST /api/proposals/<id>/merge (`{onto, take}`): an edit's changes
+/// `take` put into `onto` (the post now, or a text being written of
+/// it): `{text, states}` (each change's: `ok`, `same` there already,
+/// `conflict` its lines changed there).
+pub async fn merge(req: &Req, id: &str) -> Reply {
+    if crate::roles::user(req).await.is_none() {
+        return Reply::error(401, "sign in");
+    }
+    let Ok(id) = ObjectId::parse_str(id) else { return Reply::error(404, "no such proposal") };
+    let Ok(ask) = serde_json::from_slice::<MergeAsk>(&req.body) else { return Reply::error(400, "{onto, take}") };
+    let Some(c) = proposals() else { return Reply::error(503, "no database") };
+    let Ok(Some(pr)) = c.find_one(doc! { "_id": id, "what": "edit" }).await else { return Reply::error(404, "no such edit proposed") };
+    let (text, states) = crate::merge::merge(pr.get_str("was").unwrap_or(""), pr.get_str("text").unwrap_or(""), &ask.onto, ask.take.as_deref());
+    Reply::json(200, json!({ "text": text, "states": states.iter().map(|s| s.name()).collect::<Vec<_>>() }).to_string())
+}
+
+/// An edit's changes taken into its post's version `rev` by `by`.
+pub async fn taken(id: ObjectId, rev: i64, changes: &[usize], by: &str) {
+    if let Some(c) = proposals() {
+        let changes: Vec<i64> = changes.iter().map(|&n| n as i64).collect();
+        let _ = c.update_one(doc! { "_id": id }, doc! { "$push": { "taken": { "rev": rev, "changes": changes, "by": by, "at": mongodb::bson::DateTime::now() } } }).await;
+    }
+}
+
+#[derive(Deserialize)]
 struct Decision {
     accept: bool,
 }
@@ -246,7 +267,8 @@ pub async fn put(req: &Req, id: &str) -> Reply {
         Err(_) => None,
     };
     let Some(target) = target else { return Reply::error(404, "the post isn't there") };
-    if decides(&user, &target, &pr).await {
+    // An edit isn't decided: it's taken from, in pieces (merge); voted on.
+    if pr.get_str("what") != Ok("edit") && decides(&user, &target, &pr).await {
         return match decide(id, &user, d.accept).await {
             Ok(()) => Reply::json(200, json!({ "state": if d.accept { "accepted" } else { "rejected" } }).to_string()),
             Err(r) => r,
@@ -375,6 +397,8 @@ pub fn json(d: &Document, tag_names: &HashMap<String, String>, authors: &HashMap
         // An edit's: the version it's of, what it changes.
         "base": d.get_i64("base").or_else(|_| d.get_i32("base").map(i64::from)).ok(),
         "diff": (what == "edit").then(|| crate::history::diff(d.get_str("was").unwrap_or(""), d.get_str("text").unwrap_or(""))),
+        // An edit's changes taken (`c`), in which versions.
+        "taken": d.get_array("taken").ok().map(|t| t.iter().filter_map(mongodb::bson::Bson::as_document).map(|t| json!({ "rev": t.get_i64("rev").ok(), "changes": t.get_array("changes").map(|c| c.iter().filter_map(|n| n.as_i64().or(n.as_i32().map(i64::from))).collect::<Vec<_>>()).unwrap_or_default() })).collect::<Vec<_>>()),
     })
 }
 

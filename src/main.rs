@@ -12,6 +12,7 @@ mod http;
 mod import;
 mod include;
 mod mcp;
+mod merge;
 mod meta;
 mod natives;
 mod notify;
@@ -150,6 +151,7 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::DELETE, p) if p.starts_with("bots/") && p.ends_with("/token") => bots::token(req, &p["bots/".len()..p.len() - "/token".len()], false).await,
         (&Method::POST, "tokens") if json => auth::token_new(req).await,
         (&Method::DELETE, p) if p.starts_with("tokens/") => auth::token_delete(req, &p["tokens/".len()..]).await,
+        (&Method::POST, p) if p.starts_with("proposals/") && p.ends_with("/merge") && json => proposals::merge(req, &p["proposals/".len()..p.len() - "/merge".len()]).await,
         (&Method::PUT, p) if p.starts_with("proposals/") && json => proposals::put(req, &p["proposals/".len()..]).await,
         (&Method::PUT, p) if p.starts_with("authors/") && json => authors::edit(req, &p["authors/".len()..]).await,
         (&Method::PUT, p) if p.starts_with("users/") && p.ends_with("/rights") && json => roles::set(req, &p["users/".len()..p.len() - "/rights".len()]).await,

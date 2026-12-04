@@ -192,11 +192,19 @@ an edit under the post opens its text with `<edit><id> <rev></edit>`
 first; sent, it's an answer (`<reply>` to the post alone) and a
 proposal (`what: edit`) holding the whole new text and the text it was
 made of. Proposals are kept for good and shown to all as a diff under
-their answer. A writer or the right `edits` accepts it (a writer's own
-at once): the post's text becomes it, the proposer the version's
-writer (the history says `proposal`); only if the post is still the
-version it was made of (else "the post has changed since": propose it
-again). An edit keeps what the post answers and its authors (proposed
+their answer, and never closed (voted on, not decided): a new version
+isn't all good, so the post's writers (or the right `edits`) take it
+in pieces. A click picks a change; Take the picked (or Take all) puts
+them into the post's edit form (`POST /api/proposals/<id>/merge`,
+`{onto, take}` → `{text, states}`, `src/merge.rs`: a change goes where
+the lines it changes are, if they're there unchanged), so the text is
+put together from several proposals and edited further; saved, it's
+their edit, which says what it took (`took`): the proposal marks those
+changes taken (`taken`), the history's version names whose proposals
+it took from. Nothing of it is in the post's text. Each change shows
+whether it's taken, in the post already, or can't go (the post
+changed there).
+An edit keeps what the post answers and its authors (proposed
 apart, `<author add>`, `<author rm>`) and adds no files.
 Translations (above) are the other proposal kept for good; tags' and
 authors' go with their answer.

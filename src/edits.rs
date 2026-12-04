@@ -7,10 +7,11 @@
 //!
 //! The answer made for it is `<reply>` to the post alone (its text is in
 //! the proposal: the post's title and tags in it aren't the answer's).
-//! It's a proposal (proposals.rs, `what: edit`): the post's author or the
-//! right `edits` accepts it (theirs at once): the post's text becomes it,
-//! the proposer its version's writer; only if the post is still the
-//! version it was made from (else it's proposed again on the new text).
+//! It's a proposal (proposals.rs, `what: edit`), never closed: a new
+//! version isn't all good, so its writers (or the right `edits`) take
+//! its changes in pieces (merge.rs: into the post, or into a text being
+//! written of it, so pieces of several are put together) and save the
+//! text as their edit, which says what it took (`took`).
 //! What it can't change: what the post answers, its authors (proposed
 //! apart: `<author add>`, `<author rm>`), its files (the author's; taken
 //! away, yes).
@@ -100,11 +101,8 @@ pub async fn propose(user: &crate::roles::User, target: ObjectId, base: i64, tex
     crate::history::wrote(id, None, &format!("<reply>{}</reply>", target.to_hex()), &user.id, crate::history::How::Post).await;
     crate::notify::post_made(id, &user.id, "", &[target]).await;
     let d = doc! { "post": target, "from": id, "by": &user.id, "what": "edit", "op": "set", "value": "", "base": base, "was": was, "text": text, "state": "open" };
-    if let Some(p) = crate::db().map(|d| d.collection::<Document>("proposal"))
-        && let Ok(r) = p.insert_one(d).await
-        && let Some(pid) = r.inserted_id.as_object_id()
-    {
-        crate::proposals::decide_if_theirs(pid, user).await;
+    if let Some(p) = crate::db().map(|d| d.collection::<Document>("proposal")) {
+        let _ = p.insert_one(d).await;
     }
     Reply::json(201, json!({ "id": id.to_hex(), "edit": target.to_hex() }).to_string())
 }

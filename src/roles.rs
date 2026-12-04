@@ -31,7 +31,7 @@ pub enum Right {
     Authors,
     /// Translations of anyone's posts accepted or rejected.
     Translations,
-    /// Edits proposed to anyone's posts accepted or rejected.
+    /// Anyone's posts edited (edits proposed to them taken).
     Edits,
 }
 

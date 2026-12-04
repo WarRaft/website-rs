@@ -66,16 +66,18 @@ pub fn counts(old: &str, new: &str) -> (i64, i64) {
 }
 
 /// `old` to `new` as hunks: each where it starts (lines from 1) and its
-/// lines: `t` " ", "+" or "-", `o`/`n` its numbers, `parts` its pieces,
+/// lines: `t` " ", "+" or "-", `o`/`n` its numbers, `c` a changed line's
+/// change (in order, as merge.rs `changes` numbers them), `parts` its pieces,
 /// `[changed, text]` (a changed line's words, against the line it
 /// replaces: the first removed with the first added …).
 pub fn diff(old: &str, new: &str) -> Value {
     let (old, new) = lines(old, new);
     let d = TextDiff::configure().timeout(Duration::from_secs(1)).diff_lines(old.as_ref(), new.as_ref());
     let text = |l: Option<&str>| l.unwrap_or("").trim_end_matches(['\n', '\r']).to_string();
-    let line = |t: &str, o: Option<usize>, n: Option<usize>, parts: Vec<(bool, String)>| {
+    let mut change = 0usize;
+    let line = |t: &str, o: Option<usize>, n: Option<usize>, parts: Vec<(bool, String)>, c: Option<usize>| {
         let parts: Vec<Value> = parts.into_iter().filter(|(_, s)| !s.is_empty()).map(|(c, s)| json!([c, s])).collect();
-        json!({ "t": t, "o": o.map(|i| i + 1), "n": n.map(|i| i + 1), "parts": parts })
+        json!({ "t": t, "o": o.map(|i| i + 1), "n": n.map(|i| i + 1), "c": c, "parts": parts })
     };
     let hunks: Vec<Value> = d
         .grouped_ops(CONTEXT)
@@ -84,10 +86,14 @@ pub fn diff(old: &str, new: &str) -> Value {
             let mut lines = Vec::new();
             for op in group {
                 let (tag, o, n) = op.as_tag_tuple();
+                let c = (tag != DiffTag::Equal).then(|| {
+                    change += 1;
+                    change - 1
+                });
                 match tag {
-                    DiffTag::Equal => lines.extend(o.zip(n).map(|(i, j)| line(" ", Some(i), Some(j), vec![(false, text(d.old_slice(i)))]))),
-                    DiffTag::Delete => lines.extend(o.map(|i| line("-", Some(i), None, vec![(false, text(d.old_slice(i)))]))),
-                    DiffTag::Insert => lines.extend(n.map(|j| line("+", None, Some(j), vec![(false, text(d.new_slice(j)))]))),
+                    DiffTag::Equal => lines.extend(o.zip(n).map(|(i, j)| line(" ", Some(i), Some(j), vec![(false, text(d.old_slice(i)))], None))),
+                    DiffTag::Delete => lines.extend(o.map(|i| line("-", Some(i), None, vec![(false, text(d.old_slice(i)))], c))),
+                    DiffTag::Insert => lines.extend(n.map(|j| line("+", None, Some(j), vec![(false, text(d.new_slice(j)))], c))),
                     DiffTag::Replace => {
                         let (o, n): (Vec<usize>, Vec<usize>) = (o.collect(), n.collect());
                         let mut removed = Vec::new();
@@ -99,10 +105,10 @@ pub fn diff(old: &str, new: &str) -> Value {
                                 _ => (vec![(false, a.clone().unwrap_or_default())], vec![(false, b.clone().unwrap_or_default())]),
                             };
                             if let Some(&i) = o.get(k) {
-                                removed.push(line("-", Some(i), None, pa));
+                                removed.push(line("-", Some(i), None, pa, c));
                             }
                             if let Some(&j) = n.get(k) {
-                                added.push(line("+", None, Some(j), pb));
+                                added.push(line("+", None, Some(j), pb, c));
                             }
                         }
                         lines.extend(removed);
@@ -249,6 +255,14 @@ pub async fn wrote(id: ObjectId, was: Option<&Document>, text: &str, by: &str, h
     }
 }
 
+/// A version's pieces of edits proposed (posts.rs `took`): each its
+/// proposal and who proposed it.
+pub async fn took(post: ObjectId, rev: i64, list: Vec<Document>) {
+    if let Some(c) = revs() {
+        let _ = c.update_one(doc! { "post": post, "rev": rev }, doc! { "$set": { "took": list } }).await;
+    }
+}
+
 /// A post about to be deleted by `by`: kept (with its history) [`KEPT_DAYS`].
 pub async fn deleting(p: &Document, by: &str) -> Result<(), Reply> {
     let (Some(r), Some(g), Ok(id)) = (revs(), gone(), p.get_object_id("_id")) else { return Err(Reply::error(503, "no database")) };
@@ -322,6 +336,8 @@ fn rev_json(r: &Document, users: &std::collections::HashMap<String, Value>) -> V
         "of": r.get_i64("of").ok(),
         "added": r.get_i64("added").unwrap_or(0),
         "removed": r.get_i64("removed").unwrap_or(0),
+        // Edits proposed it took pieces of: whose.
+        "took": r.get_array("took").ok().map(|t| t.iter().filter_map(|d| d.as_document()?.get_str("by").ok()).map(|b| who(users, b)).collect::<Vec<_>>()),
         // Its authors come, gone.
         "authors_added": r.get_array("authors_added").ok(),
         "authors_removed": r.get_array("authors_removed").ok(),
@@ -358,6 +374,7 @@ pub async fn list(req: &Req, id: &str) -> Reply {
         Err(r) => return r,
     };
     let mut ids: Vec<&str> = list.iter().filter_map(|r| r.get_str("by").ok()).collect();
+    ids.extend(list.iter().flat_map(|r| r.get_array("took").map(|t| t.iter().filter_map(|d| d.as_document()?.get_str("by").ok()).collect::<Vec<_>>()).unwrap_or_default()));
     ids.push(p.get_str("author").unwrap_or(""));
     let users = users(ids).await;
     let revs: Vec<Value> = list.iter().map(|r| rev_json(r, &users)).collect();

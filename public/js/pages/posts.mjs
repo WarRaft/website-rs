@@ -195,23 +195,88 @@ function keepInPlace(el, top) {
 const credits = p => [tr(p.credits.length > 1 ? 'Авторы: ' : 'Автор: '), ...p.credits.flatMap((c, i) => [i ? ', ' : '', h('a.credit', {href: `/authors/${encodeURIComponent(c)}`}, c)])]
 
 /**
+ * An edit proposed (edits.rs): what it changes, as a diff, kept for
+ * good. Its post's writers (or the right `edits`) pick its changes
+ * (a click on one) and take them, or all: into the post's edit form
+ * (opened if it isn't; pieces of several put together there), saved
+ * as their edit. Each change says whether it's taken already, in the
+ * post already, or can't go (the post changed there).
+ */
+function editProposed(pr, target, user, openEdit) {
+    const taken = new Set((pr.taken ?? []).flatMap(t => t.changes))
+    const diff = diffView(pr.diff ?? [])
+    const said = h('span.text-muted')
+    const may = user && target && (target.writers?.includes(user.id) || user.rights?.includes('edits'))
+    const picked = new Set()
+    const lines = c => diff.querySelectorAll(`[data-c="${c}"]`)
+    for (const c of taken) lines(c).forEach(l => l.classList.add('taken'))
+    const take = async all => {
+        const form = openEdit?.(pr.post)
+        if (!form?.editor) return
+        const want = all ? null : [...picked]
+        try {
+            const r = await api(`proposals/${pr.id}/merge`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({onto: form.editor.value, take: want})})
+            const put = r.states.map((s, c) => s === 'ok' && (!want || want.includes(c)) ? c : null).filter(c => c !== null)
+            const stuck = (want ?? r.states.map((_, c) => c)).filter(c => r.states[c] === 'conflict')
+            if (put.length) {
+                form.editor.value = r.text
+                form.took.push({proposal: pr.id, changes: put})
+            }
+            said.textContent = tr('Взято в форму правки: {n}', {n: put.length}) + (stuck.length ? ` · ${tr('не легло (там уже изменено): {n}', {n: stuck.length})}` : '')
+            picked.clear()
+            diff.querySelectorAll('.picked').forEach(l => l.classList.remove('picked'))
+            form.scrollIntoView({block: 'nearest'})
+        } catch (e) {
+            said.textContent = e.message
+        }
+    }
+    const box = h('details.edit-diff', {},
+        h('summary', {}, tr('правка текста (версия {n})', {n: pr.base}), taken.size ? h('span.text-muted', {}, ' · ', tr('взято изменений: {n}', {n: taken.size})) : ''),
+        may ? h('p.text-muted', {}, tr('Щёлкните изменения, чтобы выбрать, и возьмите их в правку поста: можно собрать текст из нескольких предложений.')) : null,
+        diff,
+        may ? h('div.buttons', {},
+            h('button', {type: 'button', onclick: () => take(false)}, icon('check'), h('span.label', {}, tr('Взять выбранное'))),
+            h('button', {type: 'button', onclick: () => take(true)}, icon('check'), h('span.label', {}, tr('Взять всё'))),
+            said) : null)
+    if (may) {
+        diff.classList.add('pickable')
+        diff.addEventListener('click', e => {
+            const c = e.target.closest('[data-c]')?.dataset.c
+            if (c === undefined) return
+            const on = !picked.has(+c)
+            on ? picked.add(+c) : picked.delete(+c)
+            lines(c).forEach(l => l.classList.toggle('picked', on))
+        })
+        // Against the post as it is: there already, or can't go.
+        box.addEventListener('toggle', async () => {
+            if (!box.open || box.dataset.checked) return
+            box.dataset.checked = '1'
+            const r = await api(`proposals/${pr.id}/merge`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({onto: target.text, take: []})}).catch(() => null)
+            r?.states.forEach((s, c) => s !== 'ok' && lines(c).forEach(l => l.classList.add(s)))
+        })
+    }
+    return box
+}
+
+/**
  * What an answer proposes to the post it answers (`<tags add>` …, kept
  * apart from its text), above it: each with its votes; anyone signed in
  * votes, the vote of who decides it (the post's author, the right to)
  * applies or rejects it; a decided one says who decided it.
  */
-function proposalsOf(p, user, onDecided, revs = {}) {
+function proposalsOf(p, user, onDecided, posts = {}, openEdit = null) {
     if (!p.proposals?.length) return null
     const says = pr => pr.what === 'tags'
         ? [pr.op === 'add' ? '+ ' : '− ', h('a.tag', {href: `/t/${encodeURIComponent(pr.value)}`}, `#${pr.name}`)]
         : pr.what === 'translation'
             ? [tr('перевод {from} → {into}, блоков: {n}', {from: pr.source, into: pr.value, n: pr.units})]
         : pr.what === 'edit'
-            ? [h('details.edit-diff', {}, h('summary', {}, tr('правка текста (версия {n})', {n: pr.base}), pr.state === 'open' && revs[pr.post] !== undefined && revs[pr.post] !== pr.base ? h('span.text-muted', {}, ' · ', tr('пост с тех пор изменён')) : ''), diffView(pr.diff ?? []))]
+            ? [editProposed(pr, posts[pr.post], user, openEdit)]
             : [pr.op === 'add' ? tr('автор: ') : tr('убрать автора: '), h('b', {}, pr.name)]
     const right = {tags: 'tags', translation: 'translations', edit: 'edits'}
     const row = pr => {
-        const decides = user && ((pr.what === 'author' ? pr.post_writers?.[0] === user.id : pr.post_writers?.includes(user.id)) || user.rights?.includes(right[pr.what] ?? 'authors'))
+        // An edit isn't decided (its pieces are taken): voted on.
+        const decides = pr.what !== 'edit' && user && ((pr.what === 'author' ? pr.post_writers?.[0] === user.id : pr.post_writers?.includes(user.id)) || user.rights?.includes(right[pr.what] ?? 'authors'))
         const mine = user && (pr.for.includes(user.id) ? true : pr.against.includes(user.id) ? false : null)
         const vote = accept => async () => {
             try {
@@ -354,8 +419,14 @@ export async function post(main, id) {
             sessionStorage.removeItem(draftKey({edit: t}))
             return open.remove()
         }
-        box.append(composer({edit: t, compact: t.id !== p.id, onDone: () => again(t.id === p.id ? '' : `p-${t.id}`)}))
+        const form = composer({edit: t, compact: t.id !== p.id, onDone: () => again(t.id === p.id ? '' : `p-${t.id}`)})
+        box.append(form)
+        return form
     }
+    // The posts here by id; a post's edit form (opened if it isn't), by its id.
+    const byId = Object.fromEntries([p, ...v.thread].map(x => [x.id, x]))
+    const openers = new Map()
+    const openEdit = id => document.querySelector(`form.editing[data-post="${id}"]`) ?? openers.get(id)?.()
 
     // A series' post (its place in the contents of the post it answers):
     // ← the one before · the contents · the one after →.
@@ -369,12 +440,13 @@ export async function post(main, id) {
     const note = sessionStorage.getItem('note')
     sessionStorage.removeItem('note')
     if (note) main.append(h('div.callout.block', {}, note))
+    openers.set(p.id, () => editIn(head, p))
     const head = h('article.post.block', {},
         title ? h('div.post-head', {}, h('h1', {}, title), versionBadge(p)) : null,
         p.native ? render(`\`\`\`jass\n${p.native}\n\`\`\``, {post: p.id}) : null,
         metaRow(h('div.meta.text-muted', {}, byline(p.author), ' · ', when(p.created), edited(p), p.credits?.length ? h('span', {}, ' · ', ...credits(p)) : ''),
             actions(p, user, {onReply: () => replyUnder(head, p.id, 0), onEdit: () => editIn(head, p), onPropose: () => proposeIn(head, p), onDeleted: () => history.back()})),
-        proposalsOf(p, user, () => again(), {[p.id]: p.rev}),
+        proposalsOf(p, user, () => again(), byId, openEdit),
         languagesOf(p, user, () => head),
         pictures(p),
         p.text ? render(p.shown?.text ?? p.text, {post: p.id, by: p.author?.id}) : null,
@@ -401,12 +473,13 @@ export async function post(main, id) {
         const kids = children.get(t.id) ?? []
         const folded = contents.has(t.id)
         const content = h('div.reply-content', {hidden: folded},
-            proposalsOf(t, user, () => again(`p-${t.id}`), {[p.id]: p.rev}),
+            proposalsOf(t, user, () => again(`p-${t.id}`), byId, openEdit),
             pictures(t),
             t.text ? asTranslation(t, render(t.text, {post: t.id, by: t.author?.id})) : null,
             filesOf(t),
             t.tags.length ? h('div.tags', {}, ...t.tags.map(tag => tagLink([tag]))) : null,
             (t.text?.length ?? 0) > LONG ? replyFoot(user, () => replyUnder(body, t.id, depth)) : null)
+        openers.set(t.id, () => editIn(body, t))
         const body = h('div.reply-body', {},
             metaRow(h('div.meta.text-muted', {},
                 byline(t.author), ' · ',
@@ -608,7 +681,7 @@ function composer(o) {
     const suggest = o.compact ? null : h('div.tags.suggest')
     if (suggest) api('tags').then(list => suggest.append(...list.slice(0, 30).map(t => h('button.tag', {type: 'button', onclick: () => addTo('tags', /^[\p{L}\p{N}_-]+$/u.test(t.name) ? t.name : t.id)}, '#' + t.name)))).catch(() => {})
     const code = s => h('code', {}, s)
-    const form = h(`form.post-form.block${o.compact ? '.compact' : ''}${o.edit ? '.editing' : ''}`, {},
+    const form = h(`form.post-form.block${o.compact ? '.compact' : ''}${o.edit ? '.editing' : ''}`, o.edit ? {'data-post': o.edit.id} : {},
         o.compact ? null : h('p.text-muted.post-help', {},
             tr('Пост — это текст (markdown как в Discord). Его поля — элементы в начале строки: '),
             code(`<title>${tr('Заголовок')}</title>`), tr(' (у комментария не нужен), '), code('<tags>map jass</tags>'), tr(' (через пробел, любое написание), '),
@@ -664,6 +737,9 @@ function composer(o) {
             }}, tr('строка {n}', {n: p.line})), ': ', h('code', {}, p.message)))),
             h('div.actions', {}, anyway))
     }
+    // For edits proposed taken into it (editProposed): its text, what it took.
+    form.editor = text
+    form.took = []
     form.addEventListener('submit', async e => {
         e.preventDefault()
         try {
@@ -674,7 +750,7 @@ function composer(o) {
                 if (found.length) return codeProblems(found, value)
             }
             problemsBox.replaceChildren()
-            const r = await api(o.edit ? `posts/${o.edit.id}` : 'posts', {method: o.edit ? 'PUT' : 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(o.edit ? {text: value, rev: base} : {text: value})})
+            const r = await api(o.edit ? `posts/${o.edit.id}` : 'posts', {method: o.edit ? 'PUT' : 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(o.edit ? {text: value, rev: base, took: form.took} : {text: value})})
             sessionStorage.removeItem(key)
             sessionStorage.removeItem(baseKey)
             // An edit proposed (<edit>, a native described already): the
