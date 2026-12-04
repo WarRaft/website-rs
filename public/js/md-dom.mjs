@@ -53,6 +53,18 @@ function postTitled(by, title) {
     return p
 }
 
+/** Includes' parts asked of the site once a page (`by\ntitle\nanchor` → its part or null). */
+const included = new Map()
+
+function includedPart(by, title, anchor) {
+    const key = `${by}\n${title.toLowerCase()}\n${anchor}`
+    if (!included.has(key)) {
+        included.set(key, fetch(`/api/include?t=${encodeURIComponent(title)}&h=${encodeURIComponent(anchor)}&by=${encodeURIComponent(by)}`)
+            .then(r => r.ok ? r.json() : null).catch(() => null))
+    }
+    return included.get(key)
+}
+
 /** A heading's text (its words, the marks gone). */
 function words(src, node) {
     return node.parts.map(p => p.text ? src.slice(...p.text) : p.mark ? '' : words(src, p)).join('')
@@ -63,8 +75,9 @@ function words(src, node) {
  * HTML (text nodes only); links only to http(s) and the site's posts.
  * Headings get ids (`slug`): a link's `#…`.
  * @param {string} src
- * @param {{post?: string, by?: string}} [o] the post it is (its headings'
- *   links), its author (a wiki link's post: theirs first)
+ * @param {{post?: string, by?: string, included?: boolean}} [o] the post it
+ *   is (its headings' links), its author (a wiki link's post: theirs
+ *   first), whether it's an include's part (its own includes only links)
  * @returns {HTMLElement}
  */
 export function render(src, o = {}) {
@@ -169,6 +182,32 @@ export function render(src, o = {}) {
                 el.target = '_blank'
                 el.rel = 'noopener nofollow ugc'
                 break
+            case 'include': {
+                // Another post's part: drawn when it comes, under a link to it.
+                el = document.createElement('div')
+                el.className = 'include'
+                const link = document.createElement('a')
+                link.className = 'include-from'
+                link.textContent = [n.title, n.heading].filter(Boolean).join(' › ')
+                el.append(link)
+                if (o.included) {
+                    postTitled(o.by ?? '', n.title).then(id => id && (link.href = `/post/${id}${n.anchor ? `#${n.anchor}` : ''}`))
+                    return el
+                }
+                includedPart(o.by ?? '', n.title, n.anchor).then(part => {
+                    if (!part) {
+                        el.classList.add('missing')
+                        link.dataset.tip = tr(n.heading ? 'Нет такого поста или заголовка в нём' : 'Нет поста с таким названием')
+                        return
+                    }
+                    link.href = `/post/${part.id}${n.anchor ? `#${n.anchor}` : ''}`
+                    const body = render(part.text, {post: part.id, by: o.by, included: true})
+                    // Its headings' ids are its post's: not this page's.
+                    for (const h of body.querySelectorAll('[id]')) h.removeAttribute('id')
+                    el.append(body)
+                })
+                return el
+            }
             case 'wiki': {
                 // Its text: given, else the title (› the heading).
                 el = document.createElement('a')

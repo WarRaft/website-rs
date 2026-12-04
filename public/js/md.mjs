@@ -15,14 +15,16 @@
  * of the post's, see `slug`), `[[Title]]` a post by its title (a wiki
  * link: `[[Title#Heading]]`, `[[#Heading]]` the post's own, `|text` after
  * them its text), `<math>x^2</math>` a formula (LaTeX's math, tex.mjs;
- * `<math>` and `</math>` each a line of its own: a block), bare `https://…`
+ * `<math>` and `</math>` each a line of its own: a block),
+ * `<include>Title#Heading</include>` on a line of its own (another post's
+ * heading's section shown here, website-rs src/include.rs), bare `https://…`
  * (`<https://…>` too), `\` escaping a mark, `#tag` (a link to the tag's
  * posts; a post's tags are its `<tags>`), `@name` and `<@id>` (Discord's) a user.
  *
  * A node: `{type, from, to, parts}`, `parts` in the text's order, each a
  * node, `{mark: [from, to]}` (a mark: `**`, `# `, `](url)` …) or
  * `{text: [from, to]}`; covering the node's text exactly. Some have more:
- * a heading's `level`, a callout's `kind`, a table cell's `head`, `span` and `rows`, a link's and a url's `href`, a wiki link's `title`, `heading` (as written), `anchor` (its slug) and `label` (its text given), a code block's
+ * a heading's `level`, a callout's `kind`, a table cell's `head`, `span` and `rows`, a link's and a url's `href`, a wiki link's and an include's `title`, `heading` (as written), `anchor` (its slug) and `label` (its text given), a code block's
  * `lang`, a list's `ordered`, an item's `depth`, a hashtag's `tag`, a
  * mention's `name` or `id`, a
  * post's element's (`meta`, see META) `name`.
@@ -380,6 +382,20 @@ export function blocks(src, from = 0, to = src.length, quotes = true, top = fals
                 continue
             }
         }
+        // <include>Title#Heading</include>: another post's part.
+        const inc = /^<include>([^<>\n]+)<\/include>\s*$/.exec(src.slice(a, b))
+        if (inc) {
+            const target = inc[1]
+            const hash = target.indexOf('#')
+            const title = (hash >= 0 ? target.slice(0, hash) : target).trim()
+            const heading = hash >= 0 ? target.slice(hash + 1).trim() : ''
+            if (title) {
+                parts.push({type: 'include', title, heading, anchor: slug(heading), from: a, to: b, parts: [{mark: [a, a + 9]}, {text: [a + 9, a + 9 + target.length]}, {mark: [a + 9 + target.length, b]}]})
+                newline(b)
+                k++
+                continue
+            }
+        }
         // A formula's block: `<math>` and `</math>` each a line of its own.
         if (src.slice(a, b).trim() === '<math>') {
             let close = -1
@@ -508,7 +524,7 @@ export function blocks(src, from = 0, to = src.length, quotes = true, top = fals
         let end = k
         while (end + 1 < ls.length) {
             const [na, nb] = ls[end + 1]
-            if (src.startsWith('```', na) || src.slice(na, nb).trim() === '<math>' || (quotes && src.startsWith('>', na)) || lineBlock(src, na, nb) || (top && metaAt(src, na, to)) || tableAt(src, na, to)) break
+            if (src.startsWith('```', na) || src.slice(na, nb).trim() === '<math>' || src.startsWith('<include>', na) || (quotes && src.startsWith('>', na)) || lineBlock(src, na, nb) || (top && metaAt(src, na, to)) || tableAt(src, na, to)) break
             end++
         }
         const pb = ls[end][1]
@@ -525,7 +541,7 @@ export function parse(src) {
 }
 
 /** The block types (shown as blocks; the newline after one is theirs). */
-export const BLOCKS = new Set(['meta', 'heading', 'subtext', 'quote', 'callout', 'callout-title', 'list', 'item', 'codeblock', 'mathblock', 'table'])
+export const BLOCKS = new Set(['meta', 'heading', 'subtext', 'quote', 'callout', 'callout-title', 'list', 'item', 'codeblock', 'mathblock', 'include', 'table'])
 
 /**
  * A post's elements read: `{title, tags, reply, files, preview,

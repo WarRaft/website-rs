@@ -79,6 +79,7 @@ const STRINGS = {
     'Важно': ['Important', '重要'],
     'Внимание': ['Warning', '警告'],
     'Осторожно': ['Caution', '小心'],
+    'Нет такого поста или заголовка в нём': ['No such post, or no such heading in it', '没有此帖子或其中没有此标题'],
     'Нет поста с таким названием': ['No post has this title', '没有此标题的帖子'],
     'Продолжить ветку ({n}) →': ['Continue the thread ({n}) →', '继续查看此分支（{n}）→'],
     'Свернуть': ['Fold', '收起'],

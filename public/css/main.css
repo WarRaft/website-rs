@@ -838,6 +838,31 @@ button.tag {
     border-left: 4px solid var(--muted);
 }
 
+/* Another post's part (<include>): its source above it, small. */
+.md .include {
+    margin: 0.4em 0;
+    padding: 6px 12px;
+    border-left: 2px dashed var(--muted);
+}
+
+.md .include-from {
+    display: block;
+    font-size: 0.85em;
+    color: var(--muted);
+}
+
+.md .include-from::before {
+    content: '↪ ';
+}
+
+.md .include.missing .include-from {
+    text-decoration: underline dashed;
+}
+
+.md .include > .md {
+    margin: 0.2em 0 0;
+}
+
 /* A formula (tex.mjs): a block's on a line of its own, wide ones scrolled. */
 .md math[display="block"] {
     margin: 0.4em 0;

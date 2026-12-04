@@ -202,7 +202,12 @@ then its own title if it has one: a box of its kind's colour and icon),
 code blocks with a language, formulas (`<math>x^2</math>` in a line, `<math>` and `</math>` each a
 line of its own a block, as HTML's element but LaTeX's math in it:
 `public/js/tex.mjs` reads a part of it into MathML, the browser draws it:
-no library, no fonts), HTML's tables (`<table>` and `</table>`
+no library, no fonts), another post's part
+(`<include>Title#Heading</include>` on a line of its own: that heading's
+section, to the next heading as high, or with no heading the whole text;
+the post found as a wiki link's is; read when shown, so it's never a
+stale copy: `GET /api/include?t=&h=&by=`, `src/include.rs`; shown under a
+link to its source, its own includes only links), HTML's tables (`<table>` and `</table>`
 each a line of its own, `<tr>` rows of `<th>` and `<td>` cells,
 `colspan`, `rowspan`; a cell's content markdown, never HTML); `**bold**`, `*italic*`, `_italic_`,
 `__underline__`, `~~strike~~`, `||spoiler||`, `` `code` ``,
