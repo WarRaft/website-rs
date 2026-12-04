@@ -1,6 +1,7 @@
-//! Authors. A post says who made it in one `<author>`: any text, kept as
-//! written (`<author>Мой кот Василий</author>`; the post's `credit`, its
-//! key `credit_key`: trimmed, spaces one, lowercase).
+//! Authors. A post says who made it in `<author>`s, a name each: any
+//! text, kept as written (`<author>Мой кот Василий</author>`; the post's
+//! `credits`, their keys `credit_keys`: trimmed, spaces one, lowercase).
+//! The site's users they name write the post with its poster (`writers`).
 //!
 //! Who that is lives apart, in the table `author`: a person, the names
 //! posts give them (`keys`: an alias belongs to one person only) and
@@ -99,9 +100,17 @@ async fn resolve_user(s: &str) -> Option<String> {
 /// How many posts credit each name key.
 async fn counts(filter: Document) -> Vec<(String, String, u64)> {
     let Some(c) = posts() else { return Vec::new() };
-    let mut m = doc! { "credit_key": { "$exists": true } };
-    m.extend(filter);
-    let pipeline = [doc! { "$match": m }, doc! { "$sort": { "_id": -1 } }, doc! { "$group": { "_id": "$credit_key", "name": { "$first": "$credit" }, "n": { "$sum": 1 } } }, doc! { "$limit": 500 }];
+    let mut m = doc! { "credit_keys": { "$exists": true } };
+    m.extend(filter.clone());
+    // Each name of a post apart (the name as written beside its key).
+    let pipeline = [
+        doc! { "$match": m },
+        doc! { "$sort": { "_id": -1 } },
+        doc! { "$unwind": { "path": "$credit_keys", "includeArrayIndex": "i" } },
+        doc! { "$match": filter },
+        doc! { "$group": { "_id": "$credit_keys", "name": { "$first": { "$arrayElemAt": ["$credits", "$i"] } }, "n": { "$sum": 1 } } },
+        doc! { "$limit": 500 },
+    ];
     let Ok(cur) = c.aggregate(pipeline).await else { return Vec::new() };
     cur.try_collect::<Vec<_>>()
         .await
@@ -145,7 +154,7 @@ pub async fn search(req: &Req) -> Reply {
     let mut keys: Vec<Bson> = records.iter().flat_map(|a| a.get_array("keys").cloned().unwrap_or_default()).collect();
     keys.dedup();
     let mut groups = counts(match like {
-        Some(r) => doc! { "$or": [{ "credit_key": r }, { "credit_key": { "$in": &keys } }] },
+        Some(r) => doc! { "$or": [{ "credit_keys": r }, { "credit_keys": { "$in": &keys } }] },
         None => doc! {},
     })
     .await;
@@ -170,18 +179,24 @@ fn from_path(name: &str) -> String {
     form_urlencoded::parse(format!("v={}", name.replace('+', "%2B")).as_bytes()).next().map(|(_, v)| v.into_owned()).unwrap_or_default()
 }
 
-/// Who writes a post: who posted it, and the site's user the table
-/// says is its `<author>` (they edit it and decide what's proposed to
-/// it; anyone else proposes).
+/// The site's user a name is (the table's record of it says), if any.
+pub async fn user_of(name: &str) -> Option<String> {
+    record_of(&key(name)).await?.get_str("user").ok().filter(|u| !u.is_empty()).map(String::from)
+}
+
+/// Who writes a post: who posted it (first), and the site's users its
+/// `<author>`s are (they edit it; anyone else proposes). Its poster
+/// changes its authors as they like; an author only takes themselves
+/// away (posts.rs `authors_kept`).
 pub async fn writers(post: &Document) -> Vec<String> {
     let mut out: Vec<String> = post.get_str("author").ok().map(String::from).into_iter().collect();
-    if let Ok(k) = post.get_str("credit_key")
-        && let Some(a) = record_of(k).await
-        && let Ok(u) = a.get_str("user")
-        && !u.is_empty()
-        && !out.iter().any(|x| x == u)
-    {
-        out.push(u.to_string());
+    let keys: Vec<&str> = post.get_array("credit_keys").map(|a| a.iter().filter_map(Bson::as_str).collect()).unwrap_or_default();
+    for k in keys {
+        if let Some(u) = record_of(k).await.and_then(|a| a.get_str("user").ok().filter(|u| !u.is_empty()).map(String::from))
+            && !out.contains(&u)
+        {
+            out.push(u);
+        }
     }
     out
 }
@@ -215,14 +230,14 @@ pub async fn one(req: &Req, name: &str) -> Reply {
     }
     let a = record_of(&k).await;
     let keys = keys_of(&name).await;
-    let n: u64 = counts(doc! { "credit_key": { "$in": &keys } }).await.iter().map(|g| g.2).sum();
+    let n: u64 = counts(doc! { "credit_keys": { "$in": &keys } }).await.iter().map(|g| g.2).sum();
     if a.is_none() && n == 0 {
         return Reply::error(404, "no such author");
     }
     // The name as posts write it, when there's no record.
     let shown = match &a {
         Some(_) => name.clone(),
-        None => counts(doc! { "credit_key": &k }).await.first().map(|g| g.1.clone()).unwrap_or(name.clone()),
+        None => counts(doc! { "credit_keys": &k }).await.first().map(|g| g.1.clone()).unwrap_or(name.clone()),
     };
     let mut v = json(&shown, a.as_ref(), n);
     let me = crate::roles::user(req).await;
@@ -335,7 +350,11 @@ pub async fn indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
     for k in ["keys", "hive", "xgm", "email", "user"] {
         c.create_index(mongodb::IndexModel::builder().keys(doc! { k: 1 }).options(unique(k)).build()).await?;
     }
-    db.collection::<Document>("post").create_index(mongodb::IndexModel::builder().keys(doc! { "credit_key": 1, "_id": -1 }).build()).await?;
+    let posts = db.collection::<Document>("post");
+    // A post had one author (`credit`, `credit_key`): its list now.
+    posts.update_many(doc! { "credit": { "$type": "string" } }, vec![doc! { "$set": { "credits": ["$credit"], "credit_keys": ["$credit_key"] } }, doc! { "$unset": ["credit", "credit_key"] }]).await?;
+    let _ = posts.drop_index("credit_key_1__id_-1").await;
+    posts.create_index(mongodb::IndexModel::builder().keys(doc! { "credit_keys": 1, "_id": -1 }).build()).await?;
     Ok(())
 }
 

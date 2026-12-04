@@ -22,8 +22,9 @@ pub struct Meta {
     pub files: Vec<String>,
     pub preview: Option<String>,
     pub minimap: Option<String>,
-    /// `<author>`: who made it, as written (one).
-    pub author: Option<String>,
+    /// `<author>`s: who made it, one name each, as written (spaces one;
+    /// a name given twice, any case, once).
+    pub authors: Vec<String>,
     /// Proposed to the answered post: tags added, taken away.
     pub tags_add: Vec<String>,
     pub tags_rm: Vec<String>,
@@ -140,7 +141,7 @@ pub fn spans(src: &str) -> Vec<Span> {
 }
 
 /// `src` read; an error for an element given twice that's one
-/// (a title, a preview, a minimap, an author, an author proposed).
+/// (a title, a preview, a minimap, an author proposed).
 pub fn parse(src: &str) -> Result<Meta, String> {
     let mut m = Meta::default();
     walk(src, |p| {
@@ -169,7 +170,12 @@ pub fn parse(src: &str) -> Result<Meta, String> {
             "tags add" => list(&mut m.tags_add),
             "tags rm" => list(&mut m.tags_rm),
             "reply" => list(&mut m.reply),
-            "author" => one(&mut m.author)?,
+            "author" => {
+                let name = value.split_whitespace().collect::<Vec<_>>().join(" ");
+                if !name.is_empty() && !m.authors.iter().any(|a| a.to_lowercase() == name.to_lowercase()) {
+                    m.authors.push(name);
+                }
+            }
             "author add" => one(&mut m.author_add)?,
             "author rm" => one(&mut m.author_rm)?,
             "lang" => one(&mut m.lang)?,
@@ -225,17 +231,23 @@ pub fn tags_removed(src: &str, gone: impl Fn(&str) -> bool) -> String {
     out
 }
 
-/// `src` with its `<author>` this name (made if none), or taken out (`None`).
-pub fn author_set(src: &str, name: Option<&str>) -> String {
-    match (spans(src).into_iter().find(|e| e.name == "author"), name) {
-        (Some(e), Some(n)) => format!("{}{n}{}", &src[..e.open], &src[e.close..]),
-        (Some(e), None) => without(src, &e),
-        (None, Some(n)) => {
-            let at = insert_at(src);
-            format!("{}<author>{n}</author>\n{}", &src[..at], &src[at..])
+/// `src` with `<author>name</author>` added: after its last `<author>`'s
+/// line, else after the title's.
+pub fn author_added(src: &str, name: &str) -> String {
+    let at = spans(src).iter().rfind(|e| e.name == "author").map_or_else(|| insert_at(src), |e| (e.line_end + 1).min(src.len()));
+    let gap = if at == src.len() && !src.is_empty() && !src.ends_with('\n') { "\n" } else { "" };
+    format!("{}{gap}<author>{name}</author>\n{}", &src[..at], &src[at..])
+}
+
+/// `src` without the `<author>`s whose name `gone` says.
+pub fn authors_without(src: &str, gone: impl Fn(&str) -> bool) -> String {
+    let mut out = src.to_string();
+    for e in spans(src).iter().rev().filter(|e| e.name == "author") {
+        if gone(&src[e.open..e.close].split_whitespace().collect::<Vec<_>>().join(" ")) {
+            out = without(&out, e);
         }
-        (None, None) => src.to_string(),
     }
+    out
 }
 
 /// Who a text mentions, as the page's parser reads it (md.mjs): `@name`

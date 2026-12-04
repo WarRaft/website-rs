@@ -1,7 +1,7 @@
 //! Proposals: anyone signed in changes another's post by asking. An
 //! answer proposes, to the post it answers directly (its `<reply>`s, not
 //! further up the thread), tags added (`<tags add>`), taken away (`<tags
-//! rm>`), its author (`<author add>`) or no author (`<author rm>`); its
+//! rm>`), an author added (`<author add>`) or taken away (`<author rm>`); its
 //! own `<tags>`, `<author>` stay its own. When the answer is published
 //! they're taken out of its text and kept here; one whose poster decides
 //! it is applied at once, one changing nothing isn't kept. Written in
@@ -10,8 +10,9 @@
 //! are edited in freely).
 //!
 //! Anyone signed in votes for or against an open one; the vote of who
-//! decides it (the post's author, the right of what it changes: `Tags`,
-//! `Authors`) decides it: accepted (the post's text changed by it, as if
+//! decides it (the post's writers, the right of what it changes: `Tags`,
+//! `Authors`; its authors only its poster, an author their own name
+//! taken away) decides it: accepted (the post's text changed by it, as if
 //! its author wrote it) or rejected, who and when kept (the log).
 //!
 //! A translation (translations.rs) is one too: accepted, it changes no
@@ -82,15 +83,24 @@ pub async fn wanted(m: &Meta, lang: &str) -> Result<Vec<Wanted>, Reply> {
     Ok(out)
 }
 
-/// Whether `user` decides a proposal of `what` to `post`.
-async fn decides(user: &User, post: &Document, what: &str) -> bool {
+/// Whether `user` decides a proposal (`what`, `op`, `value`) to `post`:
+/// the right of what it changes, or its writers; its authors only its
+/// poster (an author: their own name taken away).
+async fn decides(user: &User, post: &Document, pr: &Document) -> bool {
+    let what = pr.get_str("what").unwrap_or("");
     let right = match what {
         "tags" => Right::Tags,
         "translation" => Right::Translations,
         "edit" => Right::Edits,
         _ => Right::Authors,
     };
-    user.can(right) || crate::authors::writers(post).await.contains(&user.id)
+    if user.can(right) || post.get_str("author") == Ok(user.id.as_str()) {
+        return true;
+    }
+    if what == "author" {
+        return pr.get_str("op") == Ok("rm") && crate::authors::user_of(pr.get_str("value").unwrap_or("")).await.as_deref() == Some(user.id.as_str());
+    }
+    crate::authors::writers(post).await.contains(&user.id)
 }
 
 /// A proposal just made by `user`, decided (accepted) if it's theirs to.
@@ -99,7 +109,7 @@ pub async fn decide_if_theirs(id: ObjectId, user: &User) {
     let Ok(Some(pr)) = c.find_one(doc! { "_id": id }).await else { return };
     let Ok(target) = pr.get_object_id("post") else { return };
     if let Ok(Some(post)) = p.find_one(doc! { "_id": target }).await
-        && decides(user, &post, pr.get_str("what").unwrap_or("")).await
+        && decides(user, &post, &pr).await
     {
         let _ = decide(id, user, true).await;
     }
@@ -108,12 +118,13 @@ pub async fn decide_if_theirs(id: ObjectId, user: &User) {
 /// Whether it would change the post.
 fn changes(post: &Document, w: &Wanted) -> bool {
     let has_tag = post.get_array("tags").is_ok_and(|t| t.iter().any(|t| t.as_str() == Some(w.value.as_str())));
-    let credit = post.get_str("credit_key").ok();
+    let key = crate::authors::key(&w.value);
+    let credited = post.get_array("credit_keys").is_ok_and(|a| a.iter().any(|k| k.as_str() == Some(key.as_str())));
     match (w.what, w.op) {
         ("tags", "add") => !has_tag,
         ("tags", _) => has_tag,
-        (_, "add") => credit != Some(crate::authors::key(&w.value).as_str()),
-        _ => credit == Some(crate::authors::key(&w.value).as_str()),
+        (_, "add") => !credited,
+        _ => credited,
     }
 }
 
@@ -125,8 +136,8 @@ pub async fn make(from: ObjectId, user: &User, answers: &[ObjectId], wanted: &[W
         let Ok(Some(post)) = p.find_one(doc! { "_id": target }).await else { continue };
         for w in wanted.iter().filter(|w| changes(&post, w)) {
             let d = doc! { "post": target, "from": from, "by": &user.id, "what": w.what, "op": w.op, "value": &w.value, "state": "open" };
-            let Ok(r) = c.insert_one(d).await else { continue };
-            if decides(user, &post, w.what).await
+            let Ok(r) = c.insert_one(d.clone()).await else { continue };
+            if decides(user, &post, &d).await
                 && let Some(id) = r.inserted_id.as_object_id()
             {
                 let _ = decide(id, user, true).await;
@@ -151,8 +162,11 @@ async fn applied(text: &str, w: &Wanted) -> String {
             }
             crate::meta::tags_removed(text, |word| gone.iter().any(|g| g == word))
         }
-        (_, "add") => crate::meta::author_set(text, Some(&w.value)),
-        _ => crate::meta::author_set(text, None),
+        (_, "add") => crate::meta::author_added(text, &w.value),
+        _ => {
+            let key = crate::authors::key(&w.value);
+            crate::meta::authors_without(text, |n| crate::authors::key(n) == key)
+        }
     }
 }
 
@@ -168,7 +182,7 @@ async fn decide(id: ObjectId, user: &User, accept: bool) -> Result<(), Reply> {
     }
     // An edit: the post's text made it (its proposer the writer).
     if pr.get_str("what") == Ok("edit") {
-        if !decides(user, &post, "edit").await {
+        if !decides(user, &post, &pr).await {
             return Err(Reply::error(403, "the post's author decides, or the right to"));
         }
         if accept {
@@ -182,7 +196,7 @@ async fn decide(id: ObjectId, user: &User, accept: bool) -> Result<(), Reply> {
     }
     // A translation: its units shown once accepted; no text changed.
     if pr.get_str("what") == Ok("translation") {
-        if !decides(user, &post, "translation").await {
+        if !decides(user, &post, &pr).await {
             return Err(Reply::error(403, "the post's author decides, or the right to"));
         }
         let state = if accept { "accepted" } else { "rejected" };
@@ -195,7 +209,7 @@ async fn decide(id: ObjectId, user: &User, accept: bool) -> Result<(), Reply> {
         op: if pr.get_str("op") == Ok("add") { "add" } else { "rm" },
         value: pr.get_str("value").unwrap_or("").to_string(),
     };
-    if !decides(user, &post, w.what).await {
+    if !decides(user, &post, &pr).await {
         return Err(Reply::error(403, "the post's author decides, or the right to"));
     }
     if accept && changes(&post, &w) {
@@ -232,7 +246,7 @@ pub async fn put(req: &Req, id: &str) -> Reply {
         Err(_) => None,
     };
     let Some(target) = target else { return Reply::error(404, "the post isn't there") };
-    if decides(&user, &target, pr.get_str("what").unwrap_or("")).await {
+    if decides(&user, &target, &pr).await {
         return match decide(id, &user, d.accept).await {
             Ok(()) => Reply::json(200, json!({ "state": if d.accept { "accepted" } else { "rejected" } }).to_string()),
             Err(r) => r,
@@ -377,7 +391,7 @@ pub async fn indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
 pub async fn post_authors(ids: Vec<ObjectId>) -> HashMap<ObjectId, Vec<String>> {
     let mut out = HashMap::new();
     let Some(p) = posts() else { return out };
-    if let Ok(cur) = p.find(doc! { "_id": { "$in": ids } }).projection(doc! { "author": 1, "credit_key": 1 }).await {
+    if let Ok(cur) = p.find(doc! { "_id": { "$in": ids } }).projection(doc! { "author": 1, "credit_keys": 1 }).await {
         for d in cur.try_collect::<Vec<_>>().await.unwrap_or_default() {
             if let Ok(id) = d.get_object_id("_id") {
                 out.insert(id, crate::authors::writers(&d).await);

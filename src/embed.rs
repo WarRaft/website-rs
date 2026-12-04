@@ -150,7 +150,7 @@ async fn post(id: &str, lang: &str) -> Option<Embed> {
     }
 
     // Who made it (`<author>`, as written), else who posted it.
-    let credit = p.get_str("credit").ok().filter(|c| !c.is_empty()).map(String::from).unwrap_or_else(|| poster.clone());
+    let credit = p.get_array("credits").map(|a| a.iter().filter_map(Bson::as_str).collect::<Vec<_>>().join(", ")).ok().filter(|c| !c.is_empty()).unwrap_or_else(|| poster.clone());
     let head = [Some(credit).filter(|c| !c.is_empty()), (!tags.is_empty()).then(|| tags.join(" ")), version].into_iter().flatten().collect::<Vec<_>>().join(" · ");
     let text = plain(&crate::meta::parse(p.get_str("text").unwrap_or("")).map(|m| m.body).unwrap_or_default());
     let description = cut(&[head, text].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n"), DESCRIPTION_MAX);

@@ -17,6 +17,8 @@ use serde_json::{Value, json};
 const TITLE_MAX: usize = 200;
 /// A README published with a map fits.
 const TEXT_MAX: usize = 100_000;
+/// A post's `<author>`s at most.
+const AUTHORS_MAX: usize = 10;
 const TAGS_MAX: usize = 10;
 const ANSWERS_MAX: usize = 10;
 const PAGE: i64 = 50;
@@ -106,8 +108,8 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
                     "files": files,
                     "preview": preview,
                     "minimap": minimap,
-                    // Who made it (`<author>`), as written.
-                    "credit": p.get_str("credit").ok(),
+                    // Who made it (its `<author>`s), as written.
+                    "credits": p.get_array("credits").map(|a| a.iter().filter_map(Bson::as_str).collect::<Vec<_>>()).unwrap_or_default(),
                     "latest": latest,
                     "answers": p.get_array("answers").map(|a| a.iter().filter_map(|b| b.as_object_id().map(|o| o.to_hex())).collect::<Vec<_>>()).unwrap_or_default(),
                     "proposals": p.get_object_id("_id").ok().and_then(|id| proposals.get(&id)).map(|l| l.iter().map(|d| crate::proposals::json(d, &tag_names, &post_authors, &proposal_users)).collect::<Vec<_>>()).unwrap_or_default(),
@@ -162,7 +164,7 @@ pub async fn list(req: &Req) -> Reply {
         let esc = |ch: char| if "\\^$.|?*+()[]{}".contains(ch) { format!("\\{ch}") } else { ch.to_string() };
         let like = doc! { "$regex": q.chars().map(esc).collect::<String>(), "$options": "i" };
         let loose = doc! { "$regex": q.chars().filter(|c| !c.is_whitespace()).map(esc).collect::<Vec<_>>().join("[\\s_.-]*"), "$options": "i" };
-        let mut any = vec![doc! { "title": like.clone() }, doc! { "text": like.clone() }, doc! { "credit": like }];
+        let mut any = vec![doc! { "title": like.clone() }, doc! { "text": like.clone() }, doc! { "credits": like }];
         if let Some(db) = crate::db() {
             let found: Vec<Document> = match db.collection::<Document>("file").find(doc! { "name": loose }).limit(500).await {
                 Ok(cur) => cur.try_collect().await.unwrap_or_default(),
@@ -177,7 +179,7 @@ pub async fn list(req: &Req) -> Reply {
     }
     // An author's works (`<author>`: any of their names).
     if let Some(name) = req.query("credit").filter(|n| !n.trim().is_empty()) {
-        filter.insert("credit_key", doc! { "$in": crate::authors::keys_of(&name).await });
+        filter.insert("credit_keys", doc! { "$in": crate::authors::keys_of(&name).await });
     }
     if let Some(before) = req.query("before").as_deref().and_then(oid) {
         filter.insert("_id", doc! { "$lt": before });
@@ -346,7 +348,9 @@ pub async fn edit(req: &Req, id: &str) -> Reply {
     if rev_of(&was) != base {
         return changed(&was);
     }
-    let (mut set, _, _, _) = match read(&c, &new.text, &user, &crate::tags::lang(req), Some(&was)).await {
+    // An author (not its poster) takes away only themselves.
+    let (text, restored, dropped) = authors_kept(&was, &new.text, &user).await;
+    let (mut set, _, _, _) = match read(&c, &text, &user, &crate::tags::lang(req), Some(&was)).await {
         Ok(r) => r,
         Err(r) => return r,
     };
@@ -357,7 +361,7 @@ pub async fn edit(req: &Req, id: &str) -> Reply {
         None => crate::history::How::Edit,
     };
     match store(&c, &was, set, &user.id, how).await {
-        Ok(true) => Reply::json(200, json!({ "id": id.to_hex(), "rev": base + 1, "code": crate::code::json(&crate::code::problems(&new.text)) }).to_string()),
+        Ok(true) => Reply::json(200, json!({ "id": id.to_hex(), "rev": base + 1, "code": crate::code::json(&crate::code::problems(&text)), "authors_restored": restored, "authors_dropped": dropped }).to_string()),
         // Written between the read and now.
         Ok(false) => match c.find_one(doc! { "_id": id }).await {
             Ok(Some(now)) => changed(&now),
@@ -389,6 +393,33 @@ where
     Err(Reply::error(409, "the post keeps changing: try again"))
 }
 
+/// The authors `user`'s edit of `was` may give it: its poster (or the
+/// right `authors`) any; another writer only takes themselves away (the
+/// site's user an `<author>` names): the others they took away put back,
+/// those they added taken out. The text kept, the names put back, taken out.
+async fn authors_kept(was: &Document, text: &str, user: &crate::roles::User) -> (String, Vec<String>, Vec<String>) {
+    let unchanged = (text.to_string(), Vec::new(), Vec::new());
+    if was.get_str("author") == Ok(user.id.as_str()) || user.can(crate::roles::Right::Authors) {
+        return unchanged;
+    }
+    let Ok(m) = crate::meta::parse(text) else { return unchanged };
+    let key = crate::authors::key;
+    let old: Vec<String> = was.get_array("credits").map(|a| a.iter().filter_map(Bson::as_str).map(String::from).collect()).unwrap_or_default();
+    let has = |list: &[String], n: &str| list.iter().any(|x| key(x) == key(n));
+    let mut restored = Vec::new();
+    for n in old.iter().filter(|n| !has(&m.authors, n)) {
+        if crate::authors::user_of(n).await.as_deref() != Some(user.id.as_str()) {
+            restored.push(n.clone());
+        }
+    }
+    let dropped: Vec<String> = m.authors.iter().filter(|n| !has(&old, n)).cloned().collect();
+    let mut out = crate::meta::authors_without(text, |n| has(&dropped, n));
+    for n in &restored {
+        out = crate::meta::author_added(&out, n);
+    }
+    (out, restored, dropped)
+}
+
 /// A post's text made an accepted edit's (edits.rs), written by its
 /// proposer `by`: only if it's still the version `base`.
 pub async fn edited(id: ObjectId, base: i64, text: &str, by: &str) -> Result<(), Reply> {
@@ -413,7 +444,7 @@ async fn store(c: &mongodb::Collection<Document>, was: &Document, set: Document,
     let rev = rev_of(was);
     let same = if rev == 0 { doc! { "$or": [{ "rev": { "$exists": false } }, { "rev": 0 }] } } else { doc! { "rev": rev } };
     let mut unset = doc! {};
-    for k in ["title", "credit", "credit_key", "preview", "minimap"] {
+    for k in ["title", "credits", "credit_keys", "preview", "minimap"] {
         if !set.contains_key(k) {
             unset.insert(k, "");
         }
@@ -492,11 +523,11 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
     if empty || title.as_ref().is_some_and(|t| t.chars().count() > TITLE_MAX) {
         return Err(Reply::error(400, "a text (none only for files with a <title>), the title up to 200 characters"));
     }
-    // Who made it, as written (one line; who that is: authors.rs's table).
-    let credit = m.author.map(|a| a.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|a| !a.is_empty());
-    if credit.as_ref().is_some_and(|a| a.chars().count() > 100) {
-        return Err(Reply::error(400, "<author>: up to 100 characters"));
+    // Who made it, as written (who that is: authors.rs's table).
+    if m.authors.len() > AUTHORS_MAX || m.authors.iter().any(|a| a.chars().count() > 100) {
+        return Err(Reply::error(400, "up to 10 <author>s, a name up to 100 characters"));
     }
+    let credits = m.authors.clone();
     if m.tags.len() > TAGS_MAX {
         return Err(Reply::error(400, "up to 10 tags and 10 answered posts"));
     }
@@ -546,9 +577,9 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
     // The text kept whole (its elements in it); what they say beside it,
     // for finding and showing.
     let mut post = doc! { "text": text, "tags": tags, "answers": &answers, "files": files };
-    if let Some(a) = credit {
-        post.insert("credit_key", crate::authors::key(&a));
-        post.insert("credit", a);
+    if !credits.is_empty() {
+        post.insert("credit_keys", credits.iter().map(|a| crate::authors::key(a)).collect::<Vec<_>>());
+        post.insert("credits", credits);
     }
     if let Some(t) = title {
         post.insert("title", t);

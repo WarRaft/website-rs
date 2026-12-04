@@ -74,7 +74,7 @@ export function card(p) {
         h('div.card-head', {}, h('a.card-title', {href: `/post/${p.id}`}, head), versionBadge(p)),
         h('div.meta.text-muted', {},
             byline(p.author), ' · ', when(p.created),
-            p.credit ? h('span', {}, ' · ', ...credits(p)) : '',
+            p.credits?.length ? h('span', {}, ' · ', ...credits(p)) : '',
             p.answers.length ? ` · ${tr('ответ на {n}', {n: p.answers.length})}` : '',
             p.files?.length ? ` · ${tr('файлов: {n}', {n: p.files.length})}` : ''),
         p.tags.length ? h('div.tags', {}, ...p.tags.map(t => tagLink([t]))) : null)
@@ -192,7 +192,7 @@ function keepInPlace(el, top) {
 }
 
 /** Who made it (`<author>`, as written): to the author's page. */
-const credits = p => [tr('Автор: '), h('a.credit', {href: `/authors/${encodeURIComponent(p.credit)}`}, p.credit)]
+const credits = p => [tr(p.credits.length > 1 ? 'Авторы: ' : 'Автор: '), ...p.credits.flatMap((c, i) => [i ? ', ' : '', h('a.credit', {href: `/authors/${encodeURIComponent(c)}`}, c)])]
 
 /**
  * What an answer proposes to the post it answers (`<tags add>` …, kept
@@ -211,7 +211,7 @@ function proposalsOf(p, user, onDecided, revs = {}) {
             : [pr.op === 'add' ? tr('автор: ') : tr('убрать автора: '), h('b', {}, pr.name)]
     const right = {tags: 'tags', translation: 'translations', edit: 'edits'}
     const row = pr => {
-        const decides = user && (pr.post_writers?.includes(user.id) || user.rights?.includes(right[pr.what] ?? 'authors'))
+        const decides = user && ((pr.what === 'author' ? pr.post_writers?.[0] === user.id : pr.post_writers?.includes(user.id)) || user.rights?.includes(right[pr.what] ?? 'authors'))
         const mine = user && (pr.for.includes(user.id) ? true : pr.against.includes(user.id) ? false : null)
         const vote = accept => async () => {
             try {
@@ -366,10 +366,13 @@ export async function post(main, id) {
     // The contents (in the series' bar) not again as a card.
     const answered = v.answers.filter(a => a.id !== v.series?.of.id)
     if (answered.length) main.append(h('section.answers-to', {}, h('h3.text-muted', {}, tr('Ответ на')), h('div.cards', {}, ...answered.map(card))))
+    const note = sessionStorage.getItem('note')
+    sessionStorage.removeItem('note')
+    if (note) main.append(h('div.callout.block', {}, note))
     const head = h('article.post.block', {},
         title ? h('div.post-head', {}, h('h1', {}, title), versionBadge(p)) : null,
         p.native ? render(`\`\`\`jass\n${p.native}\n\`\`\``, {post: p.id}) : null,
-        metaRow(h('div.meta.text-muted', {}, byline(p.author), ' · ', when(p.created), edited(p), p.credit ? h('span', {}, ' · ', ...credits(p)) : ''),
+        metaRow(h('div.meta.text-muted', {}, byline(p.author), ' · ', when(p.created), edited(p), p.credits?.length ? h('span', {}, ' · ', ...credits(p)) : ''),
             actions(p, user, {onReply: () => replyUnder(head, p.id, 0), onEdit: () => editIn(head, p), onPropose: () => proposeIn(head, p), onDeleted: () => history.back()})),
         proposalsOf(p, user, () => again(), {[p.id]: p.rev}),
         languagesOf(p, user, () => head),
@@ -680,6 +683,9 @@ function composer(o) {
                 history.pushState(null, '', `/post/${r.edit}#p-${r.id}`)
                 return dispatchEvent(new PopStateEvent('popstate'))
             }
+            // Authors only its poster changes: what was put back, said on the page shown again.
+            if (r.authors_restored?.length || r.authors_dropped?.length)
+                sessionStorage.setItem('note', tr('Авторов меняет только опубликовавший: возвращены {back}; не добавлены {gone}.', {back: r.authors_restored.join(', ') || '—', gone: r.authors_dropped.join(', ') || '—'}))
             o.onDone(r.id)
         } catch (err) {
             if (o.edit && err.status === 409 && err.body?.text !== undefined) return changed(err.body)

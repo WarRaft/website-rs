@@ -115,7 +115,17 @@ export async function postHistory(main, id) {
             body)
     }
 
+    /** An author come or gone with a version: a row of its own (shows that version). */
+    const authorRow = (r, name, came) => h('div.rev-row.block.author-change', {},
+        h('button.rev-pick', {type: 'button', onclick: () => show(r.rev)},
+            h('span.version', {}, `v${r.rev}`), ' ',
+            h('span.text-muted', {}, `${when(r.at)} · `),
+            came ? tr('добавлен автор ') : tr('убран автор '),
+            h('a.credit', {href: `/authors/${encodeURIComponent(name)}`, onclick: e => e.stopPropagation()}, name)),
+        byline(r.by))
     for (const r of v.revs) {
+        for (const name of r.authors_added ?? []) list.append(authorRow(r, name, true))
+        for (const name of r.authors_removed ?? []) list.append(authorRow(r, name, false))
         const row = h('div.rev-row.block', {},
             h('button.rev-pick', {type: 'button', onclick: () => show(r.rev)},
                 h('span.version', {}, `v${r.rev}`), ' ',

@@ -551,17 +551,19 @@ export const BLOCKS = new Set(['meta', 'heading', 'subtext', 'quote', 'callout',
 
 /**
  * A post's elements read: `{title, tags, reply, files, preview,
- * minimap, author, 'tags add', 'tags rm', 'author add', 'author rm',
+ * minimap, authors, 'tags add', 'tags rm', 'author add', 'author rm',
  * lang, translation, native, edit}`
- * (lists split at whitespace, those given more than once together; a
- * title, a preview, a minimap, an author the last given).
+ * (lists split at whitespace, those given more than once together;
+ * `authors` a name each `<author>`; a title, a preview, a minimap the
+ * last given).
  */
 export function meta(src) {
-    const out = {title: null, tags: [], reply: [], files: [], preview: null, minimap: null, author: null, 'tags add': [], 'tags rm': [], 'author add': null, 'author rm': null, lang: null, translation: null, native: null, edit: null}
+    const out = {title: null, tags: [], reply: [], files: [], preview: null, minimap: null, authors: [], 'tags add': [], 'tags rm': [], 'author add': null, 'author rm': null, lang: null, translation: null, native: null, edit: null}
     for (const p of parse(src).parts) {
         if (p.type !== 'meta') continue
         const value = p.parts.find(x => x.text) ? src.slice(...p.parts.find(x => x.text).text).trim() : ''
-        if (Array.isArray(out[p.name])) out[p.name].push(...value.split(/\s+/).filter(Boolean))
+        if (p.name === 'author') value && out.authors.push(value.split(/\s+/).join(' '))
+        else if (Array.isArray(out[p.name])) out[p.name].push(...value.split(/\s+/).filter(Boolean))
         else out[p.name] = value
     }
     return out

@@ -230,6 +230,17 @@ pub async fn wrote(id: ObjectId, was: Option<&Document>, text: &str, by: &str, h
         How::Revert(_) => "revert",
     };
     let mut d = doc! { "post": id, "rev": rev, "text": text, "by": by, "at": DateTime::now(), "how": name, "added": added, "removed": removed };
+    // Its authors come and gone (each a row of the history of its own).
+    let authors = |t: &str| crate::meta::parse(t).map(|m| m.authors).unwrap_or_default();
+    let (before, after) = (authors(old), authors(text));
+    let missing = |a: &[String], b: &[String]| -> Vec<String> { a.iter().filter(|n| !b.iter().any(|x| crate::authors::key(x) == crate::authors::key(n))).cloned().collect() };
+    let (came, went) = (missing(&after, &before), missing(&before, &after));
+    if !came.is_empty() {
+        d.insert("authors_added", came);
+    }
+    if !went.is_empty() {
+        d.insert("authors_removed", went);
+    }
     if let How::Revert(of) = how {
         d.insert("of", of);
     }
@@ -311,6 +322,9 @@ fn rev_json(r: &Document, users: &std::collections::HashMap<String, Value>) -> V
         "of": r.get_i64("of").ok(),
         "added": r.get_i64("added").unwrap_or(0),
         "removed": r.get_i64("removed").unwrap_or(0),
+        // Its authors come, gone.
+        "authors_added": r.get_array("authors_added").ok(),
+        "authors_removed": r.get_array("authors_removed").ok(),
     })
 }
 

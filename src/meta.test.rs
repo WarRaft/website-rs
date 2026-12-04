@@ -37,7 +37,7 @@ fn proposals_read_apart_from_its_own() {
     assert_eq!(m.tags_add, ["map", "pve"]);
     assert_eq!(m.tags_rm, ["pvp"]);
     assert_eq!(m.author_add.as_deref(), Some("Мой кот"));
-    assert_eq!(m.author, None);
+    assert!(m.authors.is_empty());
     assert_eq!(m.body.trim(), "why");
 }
 
@@ -47,7 +47,9 @@ fn texts_changed_by_meaning() {
     assert_eq!(tag_added(src, "pve"), "<title>T</title>\n<tags>map pve</tags>\n\ntext <tags>no</tags>\n<tags>pvp x</tags> after\n");
     assert_eq!(tags_removed(src, |w| w == "map" || w == "pvp"), "<title>T</title>\n\ntext <tags>no</tags>\n<tags>x</tags> after\n");
     assert_eq!(tag_added("<title>T</title>\nbody", "map"), "<title>T</title>\n<tags>map</tags>\nbody");
-    assert_eq!(author_set("<title>T</title>\nbody", Some("Василий")), "<title>T</title>\n<author>Василий</author>\nbody");
-    assert_eq!(author_set("<title>T</title>\n<author>A</author>\nbody", Some("B")), "<title>T</title>\n<author>B</author>\nbody");
-    assert_eq!(author_set("<title>T</title>\n<author>A</author>\nbody", None), "<title>T</title>\nbody");
+    assert_eq!(author_added("<title>T</title>\nbody", "Василий"), "<title>T</title>\n<author>Василий</author>\nbody");
+    assert_eq!(author_added("<title>T</title>\n<author>A</author>\nbody", "B"), "<title>T</title>\n<author>A</author>\n<author>B</author>\nbody");
+    assert_eq!(authors_without("<title>T</title>\n<author>A</author>\n<author>B</author>\nbody", |n| n == "A"), "<title>T</title>\n<author>B</author>\nbody");
+    let m = parse("<author>Мой  кот</author>\n<author>мой кот</author>\n<author>B</author>\nx").unwrap();
+    assert_eq!(m.authors, ["Мой кот", "B"]);
 }

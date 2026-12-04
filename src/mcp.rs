@@ -468,7 +468,7 @@ fn post(p: &Value, site: &str, whole: bool) -> Value {
         "url": format!("{site}/post/{}", p["id"].as_str().unwrap_or("")),
         "title": p["title"],
         "posted_by": p["author"]["name"],
-        "author": p["credit"],
+        "authors": p["credits"],
         "created": p["created"].as_i64().and_then(chrono_iso),
         "tags": p["tags"].as_array().map(|t| t.iter().map(|t| t["name"].clone()).collect::<Vec<_>>()),
         "latest_version": p["latest"]["version"],

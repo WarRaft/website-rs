@@ -131,8 +131,8 @@ logged (`rights_log`, shown at `/admin`).
 
 Proposals (`src/proposals.rs`): an answer proposes, to the post it
 answers directly (not further up the thread), tags added `<tags add>`,
-taken away `<tags rm>`, its author `<author add>`, no author `<author
-rm>` (its own `<tags>`, `<author>` stay its own). Published, they're
+taken away `<tags rm>`, an author added `<author add>`, taken away
+`<author rm>` (its own `<tags>`, `<author>` stay its own). Published, they're
 taken out of its text and kept apart, shown above it; one its poster
 decides is applied at once, one changing nothing isn't kept. Written in
 an edit, a line says in their place that changes are proposed in an
@@ -186,8 +186,8 @@ translated and the rest left as it is.
 ### Edits proposed
 
 `src/edits.rs`. A post is edited by its writers only: who posted it and
-the site's user its `<author>` names (the authors' table, `user`); so
-an author added to a post edits it too. Anyone else proposes: Propose
+the site's users its `<author>`s name (the authors' table, `user`); so
+an author added to a post edits it too (its authors: see Authors). Anyone else proposes: Propose
 an edit under the post opens its text with `<edit><id> <rev></edit>`
 first; sent, it's an answer (`<reply>` to the post alone) and a
 proposal (`what: edit`) holding the whole new text and the text it was
@@ -196,7 +196,8 @@ their answer. A writer or the right `edits` accepts it (a writer's own
 at once): the post's text becomes it, the proposer the version's
 writer (the history says `proposal`); only if the post is still the
 version it was made of (else "the post has changed since": propose it
-again). An edit keeps what the post answers and adds no files.
+again). An edit keeps what the post answers and its authors (proposed
+apart, `<author add>`, `<author rm>`) and adds no files.
 Translations (above) are the other proposal kept for good; tags' and
 authors' go with their answer.
 
@@ -328,9 +329,21 @@ posts (`/t/<as written>`: any spelling finds the tag).
 
 ## Authors
 
-Who made a thing, not who posted it: one `<author>` in a post, any text,
-kept as written (`<author>Мой кот Василий</author>`; the post's
-`credit`, its key `credit_key`: trimmed, spaces one, lowercase).
+Who made a thing, not who posted it: `<author>`s in a post, a name
+each (up to 10), any text, kept as written (`<author>Мой кот
+Василий</author>`; the post's `credits`, their keys `credit_keys`:
+trimmed, spaces one, lowercase; a name twice is once).
+
+The site's users the names are (the table below) write the post with
+its poster (Edits proposed), but its authors are the poster's to
+change: theirs taken as they are, and the right `authors`'. An author
+takes away only themselves: in their edit, the others they took away
+are put back and the names they added taken out (the page says so;
+`PUT` answers `authors_restored`, `authors_dropped`). Proposed in an
+answer (`<author add>`, `<author rm>`), they're decided by the poster
+or the right, an author's own name taken away by them too. Each author
+come or gone is a row of the post's history of its own, beside its
+version (`authors_added`, `authors_removed`).
 
 Who that is lives apart, in the authors' table (`author`): a person,
 the names posts give them (an alias is one person's) and their

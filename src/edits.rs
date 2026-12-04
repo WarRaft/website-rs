@@ -11,8 +11,9 @@
 //! right `edits` accepts it (theirs at once): the post's text becomes it,
 //! the proposer its version's writer; only if the post is still the
 //! version it was made from (else it's proposed again on the new text).
-//! What it can't change: what the post answers, its files (the author's;
-//! taken away, yes).
+//! What it can't change: what the post answers, its authors (proposed
+//! apart: `<author add>`, `<author rm>`), its files (the author's; taken
+//! away, yes).
 
 use crate::http::Reply;
 use mongodb::bson::{Bson, Document, doc, oid::ObjectId};
@@ -58,6 +59,14 @@ async fn check(post: &Document, text: &str) -> Result<(), Reply> {
     let had: Vec<String> = ids(post, "files").into_iter().chain(["preview", "minimap"].iter().filter_map(|k| post.get_str(k).ok().map(String::from))).collect();
     if let Some(f) = m.files.iter().chain(&m.preview).chain(&m.minimap).find(|f| !had.contains(f)) {
         return Err(Reply::error(400, &format!("{f}: an edit adds no file (its author adds them)")));
+    }
+    let key = crate::authors::key;
+    let mut now: Vec<String> = post.get_array("credit_keys").map(|a| a.iter().filter_map(Bson::as_str).map(String::from).collect()).unwrap_or_default();
+    let mut new: Vec<String> = m.authors.iter().map(|a| key(a)).collect();
+    now.sort();
+    new.sort();
+    if now != new {
+        return Err(Reply::error(400, "an edit keeps the authors: propose them in an answer (<author add>, <author rm>)"));
     }
     if let Some((name, _)) = crate::natives::of(&m).map_err(|e| Reply::error(400, &e))?
         && let Some(o) = crate::natives::owner(&name).await
