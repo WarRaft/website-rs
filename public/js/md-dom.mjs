@@ -61,6 +61,8 @@ export function render(src, userName) {
                 break
             case 'cell':
                 el = document.createElement(n.head ? 'th' : 'td')
+                if (n.span > 1) el.colSpan = n.span
+                if (n.rows > 1) el.rowSpan = n.rows
                 break
             case 'codeblock': {
                 el = document.createElement('pre')

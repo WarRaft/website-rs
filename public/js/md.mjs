@@ -7,8 +7,8 @@
  *
  * Blocks (at a line's start): `# `, `## `, `### ` headings, `-# `
  * small text, `> ` a quoted line, `>>> ` the rest quoted, `- `, `* `,
- * `1. ` list items, ``` code ``` blocks (```lang), `<table>` tables (see
- * `tableAt`). Inline: `**bold**`,
+ * `1. ` list items, ``` code ``` blocks (```lang), HTML's `<table>`
+ * (`<tr>`, `<th>`, `<td>`; see `tableAt`). Inline: `**bold**`,
  * `*italic*` and `_italic_`, `__underline__`, `~~strike~~`,
  * `||spoiler||`, `` `code` ``, `[text](https://…)`, bare `https://…`
  * (`<https://…>` too), `\` escaping a mark, `#tag` (a link to the tag's
@@ -17,7 +17,7 @@
  * A node: `{type, from, to, parts}`, `parts` in the text's order, each a
  * node, `{mark: [from, to]}` (a mark: `**`, `# `, `](url)` …) or
  * `{text: [from, to]}`; covering the node's text exactly. Some have more:
- * a heading's `level`, a table cell's `head`, a link's and a url's `href`, a code block's
+ * a heading's `level`, a table cell's `head`, `span` and `rows`, a link's and a url's `href`, a code block's
  * `lang`, a list's `ordered`, an item's `depth`, a hashtag's `tag`, a
  * mention's `name` or `id`, a
  * post's element's (`meta`, see META) `name`.
@@ -204,51 +204,73 @@ function lineBlock(src, a, b) {
 }
 
 /**
- * A table: `<table>` and `</table>` each a line of its own, a row a line
- * between: its cells parted by `|` (those at its ends may be left out;
- * `\|` and a `|` in `` `code` `` are a cell's), each cell inline text. A
- * row of only `-`, `:`, `|` and spaces makes the rows above it the head
- * (GitHub's way); without one there's none.
+ * A table, HTML's: `<table>` and `</table>` each a line of its own, in it
+ * `<tr>` rows of `<th>` and `<td>` cells (`colspan="2"` spanning two
+ * columns, `rowspan="2"` two rows),
+ * as HTML writes them, a cell's content inline text (markdown, never
+ * HTML). A cell's closing tag may be left out (the next tag ends it).
  */
 function tableAt(src, a, to) {
     if (!src.startsWith('<table>', a)) return null
     const first = src.indexOf('\n', a)
     if (first < 0 || first >= to || src.slice(a + 7, first).trim()) return null
-    let close = src.indexOf('\n</table>', first - 1)
+    const close = src.indexOf('\n</table>', first - 1)
     if (close < 0 || close + 9 > to) return null
     const end = close + 9
     const parts = [{mark: [a, first + 1]}]
-    const rows = lines(src, first + 1, close).filter(([ra, rb]) => rb > ra || ra < close)
-    const rule = rows.findIndex(([ra, rb]) => rb > ra && /^[\s|:-]+$/.test(src.slice(ra, rb)) && src.slice(ra, rb).includes('-'))
-    rows.forEach(([ra, rb], i) => {
-        if (i === rule || rb === ra) {
-            parts.push({mark: [ra, Math.min(rb + 1, close + 1)]})
-            return
+    const tag = /<(\/?)(tr|th|td)((?:\s+(?:colspan|rowspan)="?\d{1,2}"?)*)\s*>/g
+    const attr = (s, n) => Number(new RegExp(`${n}="?(\\d+)`).exec(s)?.[1] ?? 1)
+    let row = null
+    let cell = null
+    let at = first + 1
+    // What's between tags: a cell's content, else a mark (spaces, line breaks).
+    const upTo = b => {
+        if (b <= at) return
+        if (cell) {
+            cell.parts.push(...inline(src, at, b))
+            cell.to = b
+        } else (row ?? {parts}).parts.push({mark: [at, b]})
+        at = b
+    }
+    const endCell = () => {
+        if (cell) row.parts.push(cell)
+        cell = null
+    }
+    const endRow = () => {
+        endCell()
+        if (row) parts.push(row)
+        row = null
+    }
+    tag.lastIndex = at
+    let m
+    while ((m = tag.exec(src)) && m.index < close + 1) {
+        // In code (`...`) a tag is a cell's text.
+        if (cell && (src.slice(at, m.index).split('`').length - 1) % 2) continue
+        upTo(m.index)
+        const [whole, closing, name, attrs] = m
+        if (name === 'tr') {
+            if (closing) endRow()
+            else {
+                endRow()
+                row = {type: 'row', from: m.index, to: m.index, parts: []}
+            }
+        } else if (!closing && row) {
+            endCell()
+            cell = {type: 'cell', head: name === 'th', span: attr(attrs, 'colspan'), rows: attr(attrs, 'rowspan'), from: m.index + whole.length, to: m.index + whole.length, parts: []}
+        } else if (closing && cell) {
+            row.parts.push(cell)
+            cell = null
+            row.parts.push({mark: [m.index, m.index + whole.length]})
+            at = m.index + whole.length
+            if (row) row.to = at
+            continue
         }
-        const row = {type: 'row', from: ra, to: rb, parts: []}
-        // The cells' bounds: at each `|` outside code and not escaped.
-        const bars = []
-        let code = false
-        for (let i2 = ra; i2 < rb; i2++) {
-            if (src[i2] === '\\') i2++
-            else if (src[i2] === '`') code = !code
-            else if (src[i2] === '|' && !code) bars.push(i2)
-        }
-        let at = ra
-        const lead = bars[0] !== undefined && !src.slice(ra, bars[0]).trim()
-        if (lead) {
-            row.parts.push({mark: [ra, bars[0] + 1]})
-            at = bars.shift() + 1
-        }
-        const trail = bars.length && !src.slice(bars.at(-1) + 1, rb).trim() ? bars.pop() : -1
-        for (const bar of [...bars, trail >= 0 ? trail : rb]) {
-            row.parts.push({type: 'cell', head: i < rule, from: at, to: bar, parts: inline(src, at, bar)})
-            if (bar < rb) row.parts.push({mark: [bar, bar === trail ? rb : bar + 1]})
-            at = bar + 1
-        }
-        parts.push(row)
-        parts.push({mark: [rb, rb + 1]})
-    })
+        ;(row ?? {parts}).parts.push({mark: [m.index, m.index + whole.length]})
+        at = m.index + whole.length
+        if (row) row.to = at
+    }
+    upTo(close + 1)
+    endRow()
     parts.push({mark: [close + 1, end]})
     return {type: 'table', from: a, to: end, parts}
 }
