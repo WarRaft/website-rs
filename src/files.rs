@@ -260,6 +260,7 @@ pub fn json(f: &Document) -> Value {
     json!({
         "id": id,
         "name": name,
+        "original": f.get_str("original").unwrap_or(name),
         "size": f.get_i64("size").unwrap_or(0),
         // What it takes of the owner's limit: nothing when the site had
         // its bytes already.
@@ -329,14 +330,16 @@ pub async fn upload(req: &Req, body: hyper::body::Incoming) -> Reply {
     let Some(len) = req.header("content-length").and_then(|l| l.parse::<i64>().ok()).filter(|&l| l > 0) else {
         return Reply::error(411, "Content-Length");
     };
-    // Its hash, if the sender says it (checked as it comes): bytes the
-    // site has take no room, so none asked before sending.
-    let said = req.header("x-sha256").map(str::to_ascii_lowercase);
-    if said.as_deref().is_some_and(|s| !is_sha(s)) {
-        return Reply::error(400, "X-SHA256: the file's SHA-256, 64 hex digits");
-    }
     let l = limits().await;
     let image_ext = matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp");
+    // How it's kept: as the file (its bytes), or as pixels (an image whose
+    // worth is what it shows: a post's picture, a map's preview).
+    let pixels = match req.header("x-as") {
+        None | Some("file") => false,
+        Some("pixels") if image_ext => true,
+        Some("pixels") => return Reply::error(415, "X-As: pixels: an image only (PNG, JPEG, GIF, WebP)"),
+        Some(_) => return Reply::error(400, "X-As: file or pixels"),
+    };
     let max = if image_ext { l.image } else { l.file }.min(REQUEST_MAX);
     if len > max {
         return Reply::error(413, &format!("too big: {} MB at most", max / MB));
@@ -347,8 +350,8 @@ pub async fn upload(req: &Req, body: hyper::body::Incoming) -> Reply {
         (Some(_), Some(m)) if crate::posts::map_files(&user, &m).await.is_some() => Some(m),
         _ => None,
     };
-    // The room: asked now (nothing sent for nothing), and again when its
-    // record is written.
+    // The room: when its record is written (what it takes known only
+    // then: the server's hash says whether the site has it).
     let room = async |cost: i64| -> Result<(), Reply> {
         let freed = match (&map, &version_parsed) {
             (Some(m), Some(v)) => freed(&user, m, v).await,
@@ -363,13 +366,6 @@ pub async fn upload(req: &Req, body: hyper::body::Incoming) -> Reply {
         }
         Ok(())
     };
-    let cost = match &said {
-        Some(s) if have(s).await => 0,
-        _ => len,
-    };
-    if let Err(r) = room(cost).await {
-        return r;
-    }
 
     // Written as it comes, hashed, its length checked.
     let tmp_dir = dir().join("tmp");
@@ -402,22 +398,46 @@ pub async fn upload(req: &Req, body: hyper::body::Incoming) -> Reply {
         Ok((hash.finalize().iter().map(|b| format!("{b:02x}")).collect(), head))
     }
     .await;
-    let (sha, head) = match result {
+    let (mut sha, head) = match result {
         Ok(x) => x,
         Err(e) => {
             let _ = tokio::fs::remove_file(&tmp).await;
             return Reply::error(400, e);
         }
     };
-    if said.as_ref().is_some_and(|s| *s != sha) {
-        let _ = tokio::fs::remove_file(&tmp).await;
-        return Reply::error(400, "X-SHA256: not the file's");
-    }
     // An image is what its bytes say (a .png that isn't one: a file).
-    let kind = image_type(&head).filter(|_| image_ext);
+    let mut kind = image_type(&head).filter(|_| image_ext);
     if image_ext && kind.is_none() {
         let _ = tokio::fs::remove_file(&tmp).await;
         return Reply::error(415, "not an image (PNG, JPEG, GIF, WebP)");
+    }
+    // As pixels: kept as lossless WebP (nothing else of the file: no
+    // EXIF), known by what it shows: the same picture in any format, one.
+    // The name as it came, kept whatever it's shown as.
+    let original = name.clone();
+    let (mut name, mut len) = (name, len);
+    if pixels {
+        let from = tmp.clone();
+        let made = tokio::task::spawn_blocking(move || as_pixels(&from)).await.map_err(|e| e.to_string()).and_then(|r| r);
+        match made {
+            Ok((sig, webp)) => {
+                if tokio::fs::write(&tmp, &webp).await.is_err() {
+                    let _ = tokio::fs::remove_file(&tmp).await;
+                    return Reply::error(500, "the disk");
+                }
+                if webp.len() as i64 > l.image {
+                    let _ = tokio::fs::remove_file(&tmp).await;
+                    return Reply::error(413, &format!("as pixels {} MB: an image is {} MB at most", webp.len() as i64 / MB, l.image / MB));
+                }
+                (sha, len, kind) = (sig, webp.len() as i64, Some("image/webp"));
+                let stem = name.rsplit_once('.').map(|(s, _)| s.to_string()).unwrap_or(name.clone());
+                name = format!("{stem}.webp");
+            }
+            Err(e) => {
+                let _ = tokio::fs::remove_file(&tmp).await;
+                return Reply::error(415, &format!("not read as an image: {e}"));
+            }
+        }
     }
     // Its record first (not finished: `uploading`; its map to settle),
     // the room checked again with it under the ledger's lock, then its
@@ -425,7 +445,7 @@ pub async fn upload(req: &Req, body: hyper::body::Incoming) -> Reply {
     // same bytes), then finished: a reboot between any two, and `repair`
     // undoes it.
     let mut f = doc! {
-        "owner": &user, "name": &name, "size": len, "sha256": &sha,
+        "owner": &user, "name": &name, "original": &original, "size": len, "sha256": &sha, "as": if pixels { "pixels" } else { "file" },
         "type": kind.unwrap_or("application/octet-stream"), "image": kind.is_some(), "exempt": false,
         "created": mongodb::bson::DateTime::now(), "uploading": true,
     };
@@ -472,7 +492,8 @@ pub async fn upload(req: &Req, body: hyper::body::Incoming) -> Reply {
     let Some(b) = blobs() else { return undo("no database").await };
     {
         let _lock = disk().lock().await;
-        if b.update_one(doc! { "_id": &sha }, doc! { "$addToSet": { "files": &id }, "$set": { "size": len } }).upsert(true).await.is_err() {
+        let new = doc! { "$addToSet": { "files": &id }, "$set": { "size": len }, "$setOnInsert": { "short": new_id() } };
+        if b.update_one(doc! { "_id": &sha }, new).upsert(true).await.is_err() {
             drop(_lock);
             return undo("the database").await;
         }
@@ -492,6 +513,27 @@ pub async fn upload(req: &Req, body: hyper::body::Incoming) -> Reply {
         f.remove("settle");
     }
     Reply::json(201, json(&f).to_string())
+}
+
+/// An image's pixels: its key (SHA-256 of `pixels1`, width, height, RGBA)
+/// and itself as lossless WebP. At most 8192 px a side, 512 MB decoded.
+fn as_pixels(from: &std::path::Path) -> Result<(String, Vec<u8>), String> {
+    let mut r = image::ImageReader::open(from).and_then(|r| r.with_guessed_format()).map_err(|e| e.to_string())?;
+    let mut lim = image::Limits::default();
+    lim.max_image_width = Some(8192);
+    lim.max_image_height = Some(8192);
+    lim.max_alloc = Some(512 * 1024 * 1024);
+    r.limits(lim);
+    let rgba = r.decode().map_err(|e| e.to_string())?.to_rgba8();
+    let mut hash = Sha256::new();
+    hash.update(b"pixels1");
+    hash.update(rgba.width().to_le_bytes());
+    hash.update(rgba.height().to_le_bytes());
+    hash.update(rgba.as_raw());
+    let key = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    let mut out = Vec::new();
+    image::codecs::webp::WebPEncoder::new_lossless(&mut out).encode(rgba.as_raw(), rgba.width(), rgba.height(), image::ExtendedColorType::Rgba8).map_err(|e| e.to_string())?;
+    Ok((key, out))
 }
 
 /// Whether the site has these bytes: a file of them not gone (one being
@@ -526,9 +568,7 @@ async fn drop_empty(b: &mongodb::Collection<Document>, sha: &str) {
 /// GET /api/files: the signed-in user's files (newest first), what they
 /// use and the limits (the server's use too, for whoever sets limits);
 /// with `map` (a map's post) and `version`: what that version's upload
-/// frees (`freed`: the versions it'd replace, counted no more); with
-/// `have` (SHA-256es, commas): which of them the site has (`have`: an
-/// upload of them takes no room).
+/// frees (`freed`: the versions it'd replace, counted no more).
 pub async fn mine(req: &Req) -> Reply {
     let Some(user) = crate::roles::user(req).await else { return Reply::error(401, "sign in") };
     let Some(c) = files() else { return Reply::error(503, "no database") };
@@ -547,16 +587,7 @@ pub async fn mine(req: &Req) -> Reply {
     if let (Some(map), Some(version)) = (req.query("map"), req.query("version").and_then(|v| semver::Version::parse(&v).ok())) {
         v["freed"] = json!(freed(&user.id, &map, &version).await);
     }
-    // `have=<sha256>,…`: which of these bytes the site has (taking no room).
-    if let Some(asked) = req.query("have") {
-        let mut have_list = Vec::new();
-        for s in asked.split(',').filter(|s| is_sha(s)).take(20) {
-            if have(s).await {
-                have_list.push(s.to_string());
-            }
-        }
-        v["have"] = json!(have_list);
-    }
+
     Reply::json(200, v.to_string())
 }
 
@@ -838,7 +869,34 @@ pub async fn indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
     for keys in [doc! { "owner": 1, "created": -1 }, doc! { "replaced_by": 1 }, doc! { "replaced": 1 }, doc! { "sha256": 1 }] {
         c.create_index(mongodb::IndexModel::builder().keys(keys).build()).await?;
     }
+    let unique = mongodb::options::IndexOptions::builder().unique(true).sparse(true).build();
+    db.collection::<Document>("blob").create_index(mongodb::IndexModel::builder().keys(doc! { "short": 1 }).options(unique).build()).await?;
     Ok(())
+}
+
+/// Once (the blobs before `short`, the files before `original`): given them.
+pub async fn once() {
+    let (Some(b), Some(c)) = (blobs(), files()) else { return };
+    let list: Vec<Document> = match b.find(doc! { "short": { "$exists": false } }).await {
+        Ok(cur) => cur.try_collect().await.unwrap_or_default(),
+        Err(_) => return,
+    };
+    for x in &list {
+        let _ = b.update_one(doc! { "_id": x.get_str("_id").unwrap_or("") }, doc! { "$set": { "short": new_id() } }).await;
+    }
+    let pipeline = vec![doc! { "$set": { "original": "$name" } }];
+    let r = c.update_many(doc! { "original": { "$exists": false } }, pipeline).await;
+    println!("[files] once: {} blobs' short ids, {} files' original names", list.len(), r.map(|r| r.modified_count).unwrap_or(0));
+}
+
+/// A blob's short id (the addresses of what's made of it, derived.rs).
+pub async fn short_of(sha: &str) -> Option<String> {
+    blobs()?.find_one(doc! { "_id": sha }).await.ok()??.get_str("short").ok().map(String::from)
+}
+
+/// The bytes a blob's short id names.
+pub async fn sha_of_short(short: &str) -> Option<String> {
+    blobs()?.find_one(doc! { "short": short }).await.ok()??.get_str("_id").ok().map(String::from)
 }
 
 #[cfg(test)]

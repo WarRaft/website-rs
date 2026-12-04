@@ -2,9 +2,11 @@
 //! picture of an image ...). Never an upload: a cache, made when first
 //! asked, gone whenever (made again the same), and never the address of
 //! anything else. Its address is what it's made of and how:
-//! `/d/<recipe><version>/<sha256>.<ext>`: other bytes, another address; the
-//! recipe changed (its version up), every address new. So each is kept
-//! for ever wherever it's kept (Cloudflare, browsers), never stale.
+//! `/d/<recipe><version>/<blob>.<ext>`, the blob's short id (11 of
+//! a-zA-Z0-9, given as its bytes first come; the hash stays on the disk):
+//! other bytes, another address; the recipe changed (its version up),
+//! every address new. So each is kept for ever wherever it's kept
+//! (Cloudflare, browsers), never stale.
 //!
 //! On disk beside the files: `FILES_DIR/derived/<recipe><version>/<2>/<sha>.<ext>`.
 //! The hourly repair drops a recipe's old versions' folders and what's of
@@ -31,9 +33,9 @@ impl Recipe {
         format!("{}{}", self.name, self.version)
     }
 
-    /// The address of what it makes of the bytes `sha`.
-    pub fn url(&self, sha: &str) -> String {
-        format!("/d/{}/{sha}.{}", self.folder(), self.ext)
+    /// The address of what it makes of the blob `short`.
+    pub fn url(&self, short: &str) -> String {
+        format!("/d/{}/{short}.{}", self.folder(), self.ext)
     }
 
     fn path(&self, sha: &str) -> PathBuf {
@@ -66,14 +68,16 @@ fn making() -> &'static tokio::sync::Mutex<()> {
     &M
 }
 
-/// GET /d/<recipe><version>/<sha>.<ext>: made if not yet, of the bytes of
+/// GET /d/<recipe><version>/<blob>.<ext>: made if not yet, of the bytes of
 /// a file there (an image's, for an image's recipe). Anything else: 404,
 /// not kept (a fix would be hidden behind it).
 pub async fn serve(path: &str) -> Reply {
     let none = || Reply::new(404, "text/plain", "").header("Cache-Control", "no-store".into());
     let Some((folder, file)) = path.split_once('/') else { return none() };
     let Some(r) = RECIPES.iter().find(|r| r.folder() == folder) else { return none() };
-    let Some(sha) = file.strip_suffix(r.ext).and_then(|s| s.strip_suffix('.')).filter(|s| crate::files::is_sha(s)) else { return none() };
+    let Some(short) = file.strip_suffix(r.ext).and_then(|s| s.strip_suffix('.')).filter(|s| crate::files::is_id(s)) else { return none() };
+    let Some(sha) = crate::files::sha_of_short(short).await else { return none() };
+    let sha = sha.as_str();
     let made = r.path(sha);
     if !made.is_file() {
         let mut want = doc! { "sha256": sha, "uploading": { "$ne": true }, "gone": { "$ne": true } };

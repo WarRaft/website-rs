@@ -147,14 +147,18 @@ async fn post(id: &str, lang: &str) -> Option<Embed> {
     let mut ids: Vec<String> = ["preview", "minimap"].iter().filter_map(|k| p.get_str(k).ok().map(String::from)).collect();
     ids.extend(p.get_array("files").into_iter().flatten().filter_map(Bson::as_str).map(String::from));
     let files = crate::files::by_ids(&ids).await;
-    let image = ids.iter().find_map(|id| {
+    let sha = ids.iter().find_map(|id| {
         let f = files.iter().find(|f| f.get_str("_id") == Ok(id.as_str()))?;
         if !f.get_bool("image").unwrap_or(false) || f.get_bool("gone").unwrap_or(false) {
             return None;
         }
-        // Made of its bytes for links (Telegram shows no WebP; derived.rs).
-        f.get_str("sha256").ok().map(|sha| crate::derived::LINK.url(sha))
+        f.get_str("sha256").ok().map(String::from)
     });
+    // Made of its bytes for links (Telegram shows no WebP; derived.rs).
+    let image = match sha {
+        Some(sha) => crate::files::short_of(&sha).await.map(|short| crate::derived::LINK.url(&short)),
+        None => None,
+    };
 
     let title = p.get_str("title").ok().filter(|t| !t.is_empty()).map(String::from).unwrap_or(poster);
     Some(Embed { title, description, large: image.is_some(), image, kind: "article" })

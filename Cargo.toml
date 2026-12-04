@@ -22,6 +22,6 @@ sha2 = "0.11.3"
 futures-util = "0.3.34"
 tokio-util = { version = "0.7.20", features = ["io"] }
 semver = "1"
-# The links' pictures: a WebP as JPEG (Telegram shows no WebP; embed.rs).
-image = { version = "0.25.10", default-features = false, features = ["webp", "jpeg"] }
+# Pictures kept as pixels (files.rs) and the links' JPEGs (derived.rs).
+image = { version = "0.25.10", default-features = false, features = ["webp", "jpeg", "png", "gif"] }
 tokio-tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }

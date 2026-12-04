@@ -79,7 +79,6 @@ const STRINGS = {
     'картинки': ['the image', '图片'],
     '{name}: {size}, а картинка — до {max}': ['{name}: {size}, and an image is up to {max}', '{name}：{size}，图片最大 {max}'],
     '{name}: {size}, а файл — до {max}': ['{name}: {size}, and a file is up to {max}', '{name}：{size}，文件最大 {max}'],
-    '{name}: {size}, а свободно {free} из {all}': ['{name}: {size}, and {free} of {all} is free', '{name}：{size}，剩余空间 {free}（共 {all}）'],
     'Не загружено: {e}': ['Not uploaded: {e}', '未上传：{e}'],
     'Ваш ответ': ['Your answer', '你的回复'],
     'Текст поста': ['The post’s text', '帖子内容'],

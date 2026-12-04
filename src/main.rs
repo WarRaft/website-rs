@@ -166,6 +166,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         said("authors' indexes", authors::indexes(&db).await);
         said("proposals' indexes", proposals::indexes(&db).await);
         let _ = DB.set(db.clone());
+        files::once().await;
         tokio::spawn(files::repair());
         tokio::spawn(bot::run(db));
     } else {

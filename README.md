@@ -260,7 +260,7 @@ WarRaft extension's "Publish to WarRaft", with a version; any file in a
 post from the site: picked, pasted or dropped into the text). The bytes
 on disk by their SHA-256 (`FILES_DIR/<first 2 hex>/<sha256>`, the
 server's `/var/www/html/warraft/files`): the same bytes once, `blob`
-counting the files that have them (`_id` the hash, `count`, `size`),
+listing the files that have them (`_id` the hash, `files`, `size`, `short`),
 gone from the disk with the last. A file in `file`: its id short,
 case-sensitive, YouTube's way (11 of `a-zA-Z0-9`, random), its name,
 owner, hash, size, version. Served at `/files/<id>/<name>`: an image as
@@ -281,14 +281,26 @@ only an upload of bytes the site hasn't got is counted (at its size);
 of bytes it has, at nothing. Decided once, as it's uploaded (the file's
 `charged`), never again: A uploads, B uploads the same (B counted at
 nothing), A deletes theirs: B still at nothing. The server's limit is
-the bytes on its disk (the blobs'). The page and the extension send the
-file's hash (`X-SHA256`, checked) and ask first which the site has
-(`GET /api/files?have=<sha256>,…`). An admin marks a file `exempt`:
+the bytes on its disk (the blobs'). The hash is the server's own (a
+client's never trusted): what an upload takes is known when it's in, so
+the page and the extension check a file's own limit first, and the
+user's room only for what can't be the site's already (a map's file).
+
+How it's kept, the uploader says (`X-As`): `file` (the default: its
+bytes as they are, known by their SHA-256: a map, a model, a BLP) or
+`pixels` (an image whose worth is what it shows: a post's picture, a
+map's preview and minimap). As pixels it's decoded (at most 8192 px a
+side) and kept as lossless WebP, nothing else of the file (no EXIF),
+known by the SHA-256 of `pixels1`, its width, height and RGBA: the same
+picture in any format is one blob, so a map's preview, the same in each
+version, takes its owner's room once. Every upload is a record of its
+own all the same (`file`), with the name as it came (`original`; the
+name shown may differ: `.webp` for pixels). An admin marks a file `exempt`:
 not counted in its owner's limit (still in the server's). A user sees
 their files and what they use at `/files`.
 
 - `POST /api/files`: the body the file; `X-Name`, `X-Version` (a
-  semantic version; percent-encoded), `Content-Length`. Taken by extension (Warcraft
+  semantic version; percent-encoded), `X-As` (`file`, `pixels`), `Content-Length`. Taken by extension (Warcraft
   III's, images, sounds, archives, text); an image checked by its bytes.
 - `GET /api/files`, `DELETE /api/files/<id>`, `PUT /api/files/<id>`
   (`{exempt}`), `GET`/`PUT /api/limits`.
@@ -296,7 +308,9 @@ their files and what they use at `/files`.
 Generated content (`src/derived.rs`) is never an upload and never at
 an upload's address: what the server makes of a file's bytes (a link's
 picture: a JPEG at most 1200 px wide, for Telegram, which shows no WebP)
-is at `/d/<recipe><version>/<sha256>.<ext>`, made when first asked, a
+is at `/d/<recipe><version>/<blob>.<ext>` (the blob's short id, given as
+its bytes first come: 11 of `a-zA-Z0-9`, as a file's; on the disk the
+hash), made when first asked, a
 cache (`FILES_DIR/derived/`, made again the same). Its address is what
 it's made of and how: other bytes or a changed recipe (its version up),
 another address, so each is kept for ever (`immutable`) and never stale.
