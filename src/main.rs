@@ -1,6 +1,7 @@
 mod auth;
 mod authors;
 mod bot;
+mod embed;
 mod files;
 mod http;
 mod mcp;
@@ -56,7 +57,22 @@ async fn handle(req: hyper::Request<hyper::body::Incoming>) -> Result<Response<h
     } else if req.method != Method::GET && req.method != Method::HEAD {
         Reply::new(405, "text/plain", "")
     } else {
-        match public::file(&req.path).or_else(public::index) {
+        // A page (no file of that name): index.html, its head the page's
+        // own (what a link to it shows).
+        let file = match public::file(&req.path) {
+            Some(f) => Some(f),
+            None => match public::index() {
+                Some(mut f) => {
+                    let e = embed::of(&req.path, &req).await;
+                    let origin = format!("https://{}", req.header("host").unwrap_or("warraft.org"));
+                    let url = format!("{origin}{}", req.path);
+                    f.bytes = embed::into_index(&String::from_utf8_lossy(&f.bytes), &embed::head(&e, &origin, &url, embed::discord(&req))).into_bytes();
+                    Some(f)
+                }
+                None => None,
+            },
+        };
+        match file {
             Some(f) if f.kind.starts_with("text/html") => Reply::new(200, f.kind, f.bytes)
                 .header("Cache-Control", "no-cache".into())
                 .header("Content-Security-Policy", CSP.into())
