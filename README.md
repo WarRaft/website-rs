@@ -483,7 +483,10 @@ twice, a second window's `Name2`; any window of the owner's starts it), its chat
 player whose launcher hasn't asked for 15 s is out of it. When the
 countdown ends the launchers start their games, which join with no menu
 (wc3-run's `WC3RUN_JOIN`); the bot starts the game as soon as all are in
-(or a minute went by, with those who are), with no countdown of its own.
+(or a minute went by, with those who are), with no countdown of its own. A lobby with nobody in it
+for 10 minutes ends (the site's: the bot's own idle end is off, its
+players come only after the countdown), and so does a game nobody came
+to in two minutes after it.
 
 - `GET /api/games`: the games, newest first (name, map, owner, state:
   lobby, countdown, loading, playing; the bot's players, slots; the

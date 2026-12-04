@@ -28,6 +28,8 @@ const COUNTDOWN: Duration = Duration::from_secs(5);
 const GONE: Duration = Duration::from_secs(15);
 /// How long the bot waits for the players' games after the countdown.
 const GATHER: Duration = Duration::from_secs(60);
+/// A lobby with nobody in it ends after so long (also before the first).
+const IDLE: Duration = Duration::from_secs(10 * 60);
 /// The chat's lines kept.
 const CHAT: usize = 50;
 
@@ -64,6 +66,8 @@ struct Hosted {
     chat: Vec<(u64, String, String)>,
     said: u64,
     lobby: Lobby,
+    /// Since when the lobby has had nobody in it.
+    empty_since: Option<Instant>,
 }
 
 impl Hosted {
@@ -71,6 +75,14 @@ impl Hosted {
     fn tick(&mut self) {
         if self.lobby == Lobby::Open {
             self.members.retain(|m| m.seen.elapsed() < GONE);
+            // The bot's players come after the lobby: its own idle end
+            // can't tell an empty lobby, this one does.
+            match (self.members.is_empty(), self.empty_since) {
+                (false, _) => self.empty_since = None,
+                (true, None) => self.empty_since = Some(Instant::now()),
+                (true, Some(t)) if t.elapsed() > IDLE => self.game.end(),
+                _ => {}
+            }
         }
         if let Lobby::Countdown(t) = self.lobby {
             if t.elapsed() >= COUNTDOWN {
@@ -141,7 +153,9 @@ fn gather(game: Game, n: usize) {
             if s.players.len() >= n || Instant::now() > until && !s.players.is_empty() {
                 game.start();
             }
+            // Nobody came: the game given up.
             if Instant::now() > until + GATHER {
+                game.end();
                 return;
             }
             tokio::time::sleep(Duration::from_millis(500)).await;
@@ -301,6 +315,9 @@ pub async fn create(req: &Req) -> Reply {
         let _rt = runtime().enter();
         let mut settings = Settings::new(&name);
         settings.countdown = Duration::ZERO;
+        // The lobby's idle end is the site's (none of its players are the
+        // bot's before the start).
+        settings.idle = Duration::from_secs(24 * 3600);
         Game::host(Arc::new(map), settings)
     };
     let id = new_id();
@@ -317,6 +334,7 @@ pub async fn create(req: &Req) -> Reply {
         chat: Vec::new(),
         said: 0,
         lobby: Lobby::Open,
+        empty_since: None,
     };
     h.enter(&user, &seat(req), &owner_name);
     g.push(h);
