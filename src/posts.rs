@@ -231,8 +231,30 @@ pub async fn one(req: &Req, id: &str) -> Reply {
     let series = crate::series::of(id, &to).await;
     // Its contents' posts (folded in its thread).
     let contents: Vec<String> = crate::series::items(&post).await.into_iter().flatten().map(|i| i.to_hex()).collect();
-    let post = to_json(vec![post], &lang).await[0].clone();
+    let shown = shown(&post, req).await;
+    let mut post = to_json(vec![post], &lang).await[0].clone();
+    post["lang"] = shown.0;
+    post["shown"] = shown.1;
+    post["translations"] = shown.2;
     Reply::json(200, json!({ "post": post, "answers": to_json(to, &lang).await, "thread": to_json(thread, &lang).await, "more": more, "series": series, "contents": contents }).to_string())
+}
+
+/// A post in its reader's languages (translations.rs): its language;
+/// its title and text as they read them, and each unit's language
+/// (null if it's the original all through); each language's share.
+async fn shown(post: &Document, req: &Req) -> (Value, Value, Value) {
+    let (Ok(base), Ok(id)) = (post.get_str("lang"), post.get_object_id("_id")) else { return (Value::Null, Value::Null, json!([])) };
+    let table = crate::translations::table(id).await;
+    let src = post.get_str("text").unwrap_or("");
+    let progress: Vec<Value> = crate::translations::progress(src, base, &table).into_iter().map(|(l, n)| json!({ "lang": l, "percent": n })).collect();
+    let mut chain = crate::translations::chain(req);
+    chain.push(base.to_string());
+    let (text, langs) = crate::translations::compose(src, base, &table, &chain);
+    if langs.iter().all(|l| l == base) {
+        return (json!(base), Value::Null, json!(progress));
+    }
+    let title = crate::meta::parse(&text).ok().and_then(|m| m.title);
+    (json!(base), json!({ "title": title, "text": text, "langs": langs }), json!(progress))
 }
 
 #[derive(Deserialize)]
@@ -263,6 +285,14 @@ pub async fn create(req: &Req) -> Reply {
         Ok(r) => r,
         Err(r) => return r,
     };
+    // An answer translating the post it answers.
+    let translation = match crate::meta::parse(&new.text) {
+        Ok(m) => match crate::translations::wanted(&new.text, &m).await {
+            Ok(t) => t,
+            Err(r) => return r,
+        },
+        Err(e) => return Reply::error(400, &e),
+    };
     post.insert("author", &user.id);
     match c.insert_one(post).await {
         Ok(r) => {
@@ -270,6 +300,9 @@ pub async fn create(req: &Req) -> Reply {
             if let Some(id) = id {
                 crate::history::wrote(id, None, &new.text, &user.id, crate::history::How::Post).await;
                 crate::proposals::make(id, &user, &answers, &wanted).await;
+                if let Some(t) = translation {
+                    crate::translations::make(id, &user, t).await;
+                }
                 crate::notify::post_made(id, &user.id, &body, &answers).await;
             }
             Reply::json(201, json!({ "id": id.map(|o| o.to_hex()), "code": crate::code::json(&crate::code::problems(&new.text)) }).to_string())
@@ -409,6 +442,11 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
             pictures.insert(key, id);
         }
     }
+    // Its language (translations.rs): a code, as written.
+    let written_in = match &m.lang {
+        Some(l) => Some(crate::translations::code(l).ok_or_else(|| Reply::error(400, "<lang>: a language's code (ru, en, pt-BR)"))?),
+        None => None,
+    };
     let title = m.title.filter(|t| !t.is_empty());
     // No text: a post of files (a map published) with a title.
     // An answer of proposals alone: those are its content.
@@ -477,6 +515,8 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
     if let Some(t) = title {
         post.insert("title", t);
     }
+    // An edit without it: none (`$unset` by store's whole set).
+    post.insert("lang", written_in.map_or(Bson::Null, Bson::String));
     post.extend(pictures);
     Ok((post, m.body, answers, wanted))
 }

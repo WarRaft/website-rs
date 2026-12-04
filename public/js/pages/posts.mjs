@@ -144,7 +144,7 @@ export function byTags(main, rest) {
  * (the language switched, the page reloaded or come back to) starts from
  * it, and a thread's reply forms with one are opened again.
  */
-const draftKey = o => `draft:${o.edit ? `edit:${o.edit.id}` : o.reply ? `reply:${o.reply}` : `new:${(o.answers ?? []).join(',')}|${(o.tags ?? []).join(',')}`}`
+const draftKey = o => `draft:${o.edit ? `edit:${o.edit.id}` : o.translate ? `translate:${o.reply}:${o.translate}` : o.reply ? `reply:${o.reply}` : `new:${(o.answers ?? []).join(',')}|${(o.tags ?? []).join(',')}`}`
 const hasDraft = reply => sessionStorage.getItem(draftKey({reply})) !== null
 
 /** How deep a thread nests on its page; deeper: "continue" to its own. */
@@ -203,9 +203,12 @@ function proposalsOf(p, user, onDecided) {
     if (!p.proposals?.length) return null
     const says = pr => pr.what === 'tags'
         ? [pr.op === 'add' ? '+ ' : '− ', h('a.tag', {href: `/t/${encodeURIComponent(pr.value)}`}, `#${pr.name}`)]
-        : [pr.op === 'add' ? tr('автор: ') : tr('убрать автора: '), h('b', {}, pr.name)]
+        : pr.what === 'translation'
+            ? [tr('перевод {from} → {into}, блоков: {n}', {from: pr.source, into: pr.value, n: pr.units})]
+            : [pr.op === 'add' ? tr('автор: ') : tr('убрать автора: '), h('b', {}, pr.name)]
+    const right = {tags: 'tags', translation: 'translations'}
     const row = pr => {
-        const decides = user && (user.id === pr.post_author || user.rights?.includes(pr.what === 'tags' ? 'tags' : 'authors'))
+        const decides = user && (user.id === pr.post_author || user.rights?.includes(right[pr.what] ?? 'authors'))
         const mine = user && (pr.for.includes(user.id) ? true : pr.against.includes(user.id) ? false : null)
         const vote = accept => async () => {
             try {
@@ -230,6 +233,54 @@ function proposalsOf(p, user, onDecided) {
     return h('div.proposals', {}, h('div.text-muted', {}, tr('Предлагает изменить пост:')), ...p.proposals.map(row))
 }
 
+/**
+ * The reader's languages, in order (translations: each part of a post
+ * in the first it's in): the ones set in Settings, else the browser's.
+ */
+export const readerLangs = () => localStorage.getItem('langs') || navigator.languages?.join(',') || navigator.language || ''
+
+/** An answer translating its post: its text folded (it's the post again). */
+const asTranslation = (t, el) => t.proposals?.some(pr => pr.what === 'translation')
+    ? h('details.translation-text', {}, h('summary.text-muted', {}, tr('Текст перевода')), el)
+    : el
+
+/**
+ * A post's languages (it says its own: `<lang>`): each one's share
+ * translated; a note when some of it is in a language the reader reads
+ * less (not translated yet); Translate: a form under the post, the text
+ * to translate in it (the server's: the post in the language picked).
+ */
+function languagesOf(p, user, box) {
+    if (!p.lang) return null
+    const list = p.translations ?? []
+    const first = readerLangs().split(',')[0]?.trim()
+    const mixed = p.shown && new Set(p.shown.langs).size > 1
+    const translate = async () => {
+        const at = box()
+        const open = at.querySelector(':scope > .translate-form')
+        if (open) return open.remove()
+        const from = h('select', {}, ...list.filter(l => l.percent > 0).map(l => h('option', {value: l.lang}, `${l.lang} (${l.percent}%)`)))
+        const into = h('input', {placeholder: 'en, uk, zh…', size: 8, value: first && !list.some(l => l.lang === first) ? first.split('-')[0] : ''})
+        const go = h('button.small', {type: 'submit'}, tr('Перевести'))
+        const form = h('form.translate-form', {onsubmit: async e => {
+            e.preventDefault()
+            const pair = `${from.value} → ${into.value.trim()}`
+            try {
+                const s = await api(`posts/${p.id}/source?from=${encodeURIComponent(from.value)}`)
+                form.replaceWith(composer({reply: p.id, translate: pair, start: `<translation>${pair}</translation>\n${s.text}`, compact: true, focus: true, onDone: () => location.reload()}))
+            } catch (err) {
+                form.append(h('span.text-muted', {}, ` ${err.message}`))
+            }
+        }}, tr('С '), from, tr(' на '), into, ' ', go,
+            h('p.text-muted', {}, tr('Переведите блоки, которые знаете, остальные оставьте как есть. Код, ссылки, формулы и @слова не меняются.')))
+        at.append(form)
+    }
+    return h('div.languages.text-muted', {},
+        ...list.map((l, i) => h('span', {}, i ? ' · ' : '', h('b', {}, l.lang), l.lang === p.lang ? '' : ` ${l.percent}%`)),
+        mixed ? h('span', {}, ' · ', tr('часть ещё не переведена')) : '',
+        user ? h('span', {}, ' · ', h('button.link-button', {type: 'button', onclick: translate}, tr('Перевести'))) : '')
+}
+
 /** "edited", its time in the tip: its history's page. */
 const edited = p => p.rev ? h('span', {}, ' · ', h('a.text-muted', {href: `/post/${p.id}/history`, 'data-tip': p.edited ? `${when(p.edited)} · ${tr('История правок')}` : tr('История правок')}, tr('изменено'))) : ''
 
@@ -245,14 +296,15 @@ const metaRow = (meta, acts) => h('div.meta-row', {}, meta, acts)
 export async function post(main, id) {
     let v
     try {
-        v = await api(`posts/${id}`)
+        v = await api(`posts/${id}?langs=${encodeURIComponent(readerLangs())}`)
     } catch (e) {
         document.title = `${tr('Не найдено')} · WarRaft`
         main.append(h('h1', {}, tr('Нет такого поста')), h('p', {}, h('a', {href: '/'}, tr('На главную'))))
         return
     }
     const p = v.post
-    document.title = `${p.title ?? tr('Пост')} · WarRaft`
+    const title = p.shown?.title ?? p.title
+    document.title = `${title ?? tr('Пост')} · WarRaft`
     const user = await me()
     // Shown again (a reply made, a post deleted), the place kept.
     const again = hash => {
@@ -298,12 +350,13 @@ export async function post(main, id) {
     const answered = v.answers.filter(a => a.id !== v.series?.of.id)
     if (answered.length) main.append(h('section.answers-to', {}, h('h3.text-muted', {}, tr('Ответ на')), h('div.cards', {}, ...answered.map(card))))
     const head = h('article.post.block', {},
-        p.title ? h('div.post-head', {}, h('h1', {}, p.title), versionBadge(p)) : null,
+        title ? h('div.post-head', {}, h('h1', {}, title), versionBadge(p)) : null,
         metaRow(h('div.meta.text-muted', {}, byline(p.author), ' · ', when(p.created), edited(p), p.credit ? h('span', {}, ' · ', ...credits(p)) : ''),
             actions(p, user, {onReply: () => replyUnder(head, p.id, 0), onEdit: () => editIn(head, p), onDeleted: () => history.back()})),
         proposalsOf(p, user, () => again()),
+        languagesOf(p, user, () => head),
         pictures(p),
-        p.text ? render(p.text, {post: p.id, by: p.author?.id}) : null,
+        p.text ? render(p.shown?.text ?? p.text, {post: p.id, by: p.author?.id}) : null,
         filesOf(p),
         p.tags.length ? h('div.tags', {}, ...p.tags.map(t => tagLink([t]))) : null,
         (p.text?.length ?? 0) > LONG ? replyFoot(user, () => replyUnder(head, p.id, 0)) : null)
@@ -329,7 +382,7 @@ export async function post(main, id) {
         const content = h('div.reply-content', {hidden: folded},
             proposalsOf(t, user, () => again(`p-${t.id}`)),
             pictures(t),
-            t.text ? render(t.text, {post: t.id, by: t.author?.id}) : null,
+            t.text ? asTranslation(t, render(t.text, {post: t.id, by: t.author?.id})) : null,
             filesOf(t),
             t.tags.length ? h('div.tags', {}, ...t.tags.map(tag => tagLink([tag]))) : null,
             (t.text?.length ?? 0) > LONG ? replyFoot(user, () => replyUnder(body, t.id, depth)) : null)
@@ -437,10 +490,10 @@ function composer(o) {
     // An edit: the post's version it's made from (its draft's, if one is kept).
     const baseKey = `${key}:rev`
     let base = o.edit ? Number(sessionStorage.getItem(baseKey) ?? o.edit.rev ?? 0) : null
-    const start = o.edit ? o.edit.text
+    const start = o.start ?? (o.edit ? o.edit.text
         : o.reply ? ''
         : o.answers?.length ? `<reply>${o.answers.join(' ')}</reply>\n\n`
-        : `<title></title>\n<tags>${(o.tags ?? []).join(' ')}</tags>\n\n`
+        : `<title></title>\n<tags>${(o.tags ?? []).join(' ')}</tags>\n\n`)
     /** `word` added to the element `name` (made at the start if there's none). */
     const addTo = (name, word) => {
         const v = text.value

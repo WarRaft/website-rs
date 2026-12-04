@@ -53,6 +53,7 @@ GitHub's markdown takes HTML, say the rest, so any post can be a file
 <files>6b11… 6b11…</files>
 <preview>6b11…</preview>
 <minimap>6b11…</minimap>
+<lang>ru</lang>
 ```
 
 Each at a line's start, outside code blocks and a `>>> ` quote, across
@@ -140,6 +141,46 @@ the vote of who decides (the post's author, the right `tags` or
 `authors`) applies it (the post's text changed as if its author wrote
 it) or rejects it, who and when shown on it and in the changes log
 (`GET /api/proposals/log`, at `/admin`).
+
+### Translations
+
+`src/translations.rs`, `src/units.rs`. The author writes in their own
+language and does nothing more for translations: the post says which
+(`<lang>ru</lang>`, a language's code: `ru`, `en`, `pt-BR`); without it
+the post isn't translated. A translation is an answer to it whose text
+starts with `<translation>ru → en</translation>` (`->` too): the post's
+text (Translate under the post puts it in a reply's form:
+`GET /api/posts/<id>/source?from=<lang>`, the post in that language,
+its elements but the title taken out) with what the translator knows
+translated and the rest left as it is.
+
+- Units: the text is cut as the page's parser reads it (`units.rs`):
+  the title, each heading, small text, list item, table cell, callout's
+  title, quoted line, paragraph (plain lines between empty ones). Code
+  blocks, formulas' blocks, includes, the other elements and the marks
+  aren't translated. A translation's units are the source's, in order
+  (else refused, the first that differs said); one as the source has it
+  isn't translated; inline code, links' addresses, formulas and
+  `@words` stay the same (else refused).
+- A chain: the source is the post in the language translated from (its
+  translations into it, else the original), so English made of Russian
+  and Chinese made of English work; each unit remembers the language and
+  the hash of the text it translates.
+- A proposal (`what: translation`): the post's author or the right
+  `translations` accepts it; theirs are accepted at once. Its answer's
+  text is folded in the thread (the post again).
+- Kept by the hash of the text translated: the author changes a unit,
+  its translations stop matching and drop out (those made of them too);
+  the text coming back, they match again. Of a unit translated twice
+  the last accepted is shown.
+- Shown: the reader's languages (Settings, `localStorage` `langs`; else
+  the browser's; `?langs=` to the API, else Accept-Language), each unit
+  in the first of them it's in, else the original: the whole post always.
+  `GET /api/posts/<id>` gives the post's `lang`, `translations` (each
+  language's share: per cent of the original's letters) and `shown`
+  (`title`, `text`, each unit's language: null when all is the
+  original). Under the post: its languages and shares, a note when some
+  of it is in another language, Translate.
 
 ### Series
 
@@ -282,7 +323,8 @@ body, no streams, no sessions.
 | Tool | What |
 | --- | --- |
 | `search_posts` | posts by words (title, text, author), tags, author; 50 a page |
-| `get_post` | a post: text, tags, author, files (versions, downloads), its thread |
+| `get_post` | a post: text, tags, author, files (versions, downloads), its thread; its language and translations, `langs` to read it in them |
+| `translation_source` | the text a post's translation from a language is made of |
 | `post_history` | a post's versions: who, when, how, lines added and removed |
 | `get_revision` | a version's source and its unified diff against the one before |
 | `list_tags` | the tags and their counts |

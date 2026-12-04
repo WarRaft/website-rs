@@ -29,10 +29,12 @@ pub enum Right {
     Rights,
     /// The authors' table; proposals of authors decided.
     Authors,
+    /// Translations of anyone's posts accepted or rejected.
+    Translations,
 }
 
 /// Every right and its name (the pages', the database's).
-pub const RIGHTS: &[(Right, &str)] = &[(Right::DeletePosts, "delete_posts"), (Right::Tags, "tags"), (Right::Authors, "authors"), (Right::Files, "files"), (Right::Limits, "limits"), (Right::Rights, "rights")];
+pub const RIGHTS: &[(Right, &str)] = &[(Right::DeletePosts, "delete_posts"), (Right::Tags, "tags"), (Right::Authors, "authors"), (Right::Files, "files"), (Right::Limits, "limits"), (Right::Rights, "rights"), (Right::Translations, "translations")];
 
 pub struct User {
     pub id: String,

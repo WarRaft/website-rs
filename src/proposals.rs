@@ -14,10 +14,15 @@
 //! `Authors`) decides it: accepted (the post's text changed by it, as if
 //! its author wrote it) or rejected, who and when kept (the log).
 //!
+//! A translation (translations.rs) is one too: accepted, it changes no
+//! text, its units are shown to the post's readers.
+//!
 //! `proposal`: `post` (the post changed), `from` (the answer), `by`,
-//! `what` (`tags`, `author`), `op` (`add`, `rm`), `value` (a tag's id, an
-//! author's name), `state` (`open`, `accepted`, `rejected`), `votes`
-//! (`{user: true|false}`), `decided_by`, `decided`.
+//! `what` (`tags`, `author`, `translation`), `op` (`add`, `rm`), `value`
+//! (a tag's id, an author's name, the language translated into), `state`
+//! (`open`, `accepted`, `rejected`), `votes` (`{user: true|false}`),
+//! `decided_by`, `decided`; a translation's `source` (the language from)
+//! and `units` (`[{lang, src, text}]`).
 
 use crate::http::{Reply, Req};
 use crate::meta::Meta;
@@ -79,7 +84,24 @@ pub async fn wanted(m: &Meta, lang: &str) -> Result<Vec<Wanted>, Reply> {
 
 /// Whether `user` decides a proposal of `what` to `post`.
 fn decides(user: &User, post: &Document, what: &str) -> bool {
-    post.get_str("author") == Ok(user.id.as_str()) || user.can(if what == "tags" { Right::Tags } else { Right::Authors })
+    let right = match what {
+        "tags" => Right::Tags,
+        "translation" => Right::Translations,
+        _ => Right::Authors,
+    };
+    post.get_str("author") == Ok(user.id.as_str()) || user.can(right)
+}
+
+/// A proposal just made by `user`, decided (accepted) if it's theirs to.
+pub async fn decide_if_theirs(id: ObjectId, user: &User) {
+    let (Some(c), Some(p)) = (proposals(), posts()) else { return };
+    let Ok(Some(pr)) = c.find_one(doc! { "_id": id }).await else { return };
+    let Ok(target) = pr.get_object_id("post") else { return };
+    if let Ok(Some(post)) = p.find_one(doc! { "_id": target }).await
+        && decides(user, &post, pr.get_str("what").unwrap_or(""))
+    {
+        let _ = decide(id, user, true).await;
+    }
 }
 
 /// Whether it would change the post.
@@ -140,6 +162,19 @@ async fn decide(id: ObjectId, user: &User, accept: bool) -> Result<(), Reply> {
     let Ok(Some(pr)) = c.find_one(doc! { "_id": id }).await else { return Err(Reply::error(404, "no such proposal")) };
     let Ok(target) = pr.get_object_id("post") else { return Err(Reply::error(404, "no such proposal")) };
     let Ok(Some(post)) = p.find_one(doc! { "_id": target }).await else { return Err(Reply::error(404, "the post isn't there")) };
+    if pr.get_str("state") != Ok("open") {
+        return Err(Reply::error(409, "decided already"));
+    }
+    // A translation: its units shown once accepted; no text changed.
+    if pr.get_str("what") == Ok("translation") {
+        if !decides(user, &post, "translation") {
+            return Err(Reply::error(403, "the post's author decides, or the right to"));
+        }
+        let state = if accept { "accepted" } else { "rejected" };
+        let _ = c.update_one(doc! { "_id": id, "state": "open" }, doc! { "$set": { "state": state, "decided_by": &user.id, "decided": mongodb::bson::DateTime::now() } }).await;
+        println!("[proposal] {} {state} {id}: translation into {}", user.id, pr.get_str("value").unwrap_or(""));
+        return Ok(());
+    }
     let w = Wanted {
         what: if pr.get_str("what") == Ok("tags") { "tags" } else { "author" },
         op: if pr.get_str("op") == Ok("add") { "add" } else { "rm" },
@@ -147,9 +182,6 @@ async fn decide(id: ObjectId, user: &User, accept: bool) -> Result<(), Reply> {
     };
     if !decides(user, &post, w.what) {
         return Err(Reply::error(403, "the post's author decides, or the right to"));
-    }
-    if pr.get_str("state") != Ok("open") {
-        return Err(Reply::error(409, "decided already"));
     }
     if accept && changes(&post, &w) {
         crate::posts::rewrite(target, &user.id, |text| {
@@ -307,6 +339,9 @@ pub fn json(d: &Document, tag_names: &HashMap<String, String>, authors: &HashMap
         "value": value,
         "name": if what == "tags" { crate::tags::json(value, tag_names)["name"].clone() } else { json!(value) },
         "state": d.get_str("state").unwrap_or("open"),
+        // A translation's: from what, how many units.
+        "source": d.get_str("source").ok(),
+        "units": d.get_array("units").map(|u| u.len()).ok(),
     })
 }
 

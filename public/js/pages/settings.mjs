@@ -12,6 +12,11 @@ export function settings(main) {
                 <lang-switch></lang-switch>
             </fieldset>
             <fieldset>
+                <legend>${t('Языки, на которых я читаю')}</legend>
+                <label><input name="langs" placeholder="${navigator.languages?.join(', ') ?? ''}"> ${t('по порядку, через запятую')}</label>
+                <p class="text-muted">${t('Переведённые части постов показываются на первом из них, на котором есть перевод. Пусто — языки браузера.')}</p>
+            </fieldset>
+            <fieldset>
                 <legend>${t('Тема')}</legend>
                 <theme-switch></theme-switch>
             </fieldset>
@@ -35,13 +40,24 @@ export function settings(main) {
         form.elements['accent-light'].value = Theme.base('accent-light')
         form.elements['accent-dark'].value = Theme.base('accent-dark')
     }
+    form.elements.langs.value = (localStorage.getItem('langs') ?? '').split(',').join(', ')
     form.addEventListener('input', e => {
+        if (e.target.name === 'langs') {
+            const v = e.target.value.split(/[\s,]+/).filter(Boolean).join(',')
+            if (v) localStorage.setItem('langs', v)
+            else localStorage.removeItem('langs')
+        }
         if (e.target.name === 'base-light') Theme.setBase('light', e.target.value)
         if (e.target.name === 'base-dark') Theme.setBase('dark', e.target.value)
         if (e.target.name?.startsWith('accent-')) Theme.setBase(e.target.name, e.target.value)
     })
     form.addEventListener('reset', e => {
         e.preventDefault()
+        // Colors only: the languages stay.
+        const langs = form.elements.langs.value
+        queueMicrotask(() => {
+            form.elements.langs.value = langs
+        })
         Theme.reset()
     })
     // Shown again on a change made elsewhere (the defaults),

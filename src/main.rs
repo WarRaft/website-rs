@@ -21,6 +21,8 @@ mod public;
 mod roles;
 mod series;
 mod tags;
+mod translations;
+mod units;
 
 use http::{Reply, Req};
 use hyper::{Method, Response, server::conn::http1, service::service_fn};
@@ -154,6 +156,7 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::GET, "deleted-posts") => history::deleted(req).await,
         (m, p) if p.starts_with("posts/") => match (m, p["posts/".len()..].split_once('/')) {
             (&Method::GET, Some((id, "history"))) => history::list(req, id).await,
+            (&Method::GET, Some((id, "source"))) => translations::source(req, id).await,
             (&Method::GET, Some((id, rev))) if rev.starts_with("rev/") => history::one(req, id, &rev["rev/".len()..]).await,
             (&Method::POST, Some((id, "restore"))) if json => history::restore(req, id).await,
             (_, Some(_)) => Reply::error(404, "not found"),

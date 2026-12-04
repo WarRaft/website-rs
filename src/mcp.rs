@@ -176,8 +176,21 @@ fn read_tools() -> Value {
         {
             "name": "get_post",
             "title": "Read a WarRaft post",
-            "description": "A post by id: its text, tags, author, files (download links, versions; a replaced version's newest), and its thread (the answers, a map's versions among them).",
-            "inputSchema": { "type": "object", "properties": { "id": { "type": "string", "description": "The post's id (24 hex characters, from search_posts or a /post/<id> link)" } }, "required": ["id"] },
+            "description": "A post by id: its text, tags, author, files (download links, versions; a replaced version's newest), and its thread (the answers, a map's versions among them). A post saying its language (<lang>ru</lang>) may be translated: `lang` its language, `translations` each language's share; with `langs` its text is each part in the first of those languages it's translated into (`text_langs`: each part's).",
+            "inputSchema": { "type": "object", "properties": {
+                "id": { "type": "string", "description": "The post's id (24 hex characters, from search_posts or a /post/<id> link)" },
+                "langs": { "type": "string", "description": "Languages to read it in, in order, comma-separated (en,ru); none: the original" }
+            }, "required": ["id"] },
+            "annotations": read,
+        },
+        {
+            "name": "translation_source",
+            "title": "The text to translate a WarRaft post from",
+            "description": "What a translation of a post (one saying its language, <lang>) is made of: the post in the language `from` (its translations into it, else the original), its elements but the title taken out. Translated, it's posted as an answer (create_post with reply_to the post) whose text starts with <translation>from → into</translation>: each part translated or left as it is (not translated), the parts the same and in order, code, links, formulas and @words unchanged; the post's author (or the right) accepts it.",
+            "inputSchema": { "type": "object", "properties": {
+                "id": { "type": "string", "description": "The post's id" },
+                "from": { "type": "string", "description": "The language translated from (the post's own, or one it's translated into); none: the post's own" }
+            }, "required": ["id"] },
             "annotations": read,
         },
         {
@@ -484,9 +497,18 @@ async fn call(name: &str, args: &Value, site: &str, who: As<'_>) -> Result<Value
         }
         "get_post" => {
             let id = post_id("id")?;
-            let v = ask(&format!("posts/{id}"), &[], who).await?;
+            let langs = s("langs");
+            let q: Vec<(&str, String)> = if langs.is_empty() { Vec::new() } else { vec![("langs", langs)] };
+            let v = ask(&format!("posts/{id}"), &q, who).await?;
             let thread: Vec<Value> = v["thread"].as_array().map(|t| t.iter().take(200).map(|p| post(p, site, true)).collect()).unwrap_or_default();
             let mut main = post(&v["post"], site, true);
+            main["lang"] = v["post"]["lang"].clone();
+            main["translations"] = v["post"]["translations"].clone();
+            if !v["post"]["shown"].is_null() && !q.is_empty() {
+                main["title"] = v["post"]["shown"]["title"].clone();
+                main["text"] = v["post"]["shown"]["text"].clone();
+                main["text_langs"] = v["post"]["shown"]["langs"].clone();
+            }
             // As the user: its whole text and version, to edit it.
             if me {
                 main["source"] = v["post"]["text"].clone();
@@ -500,6 +522,12 @@ async fn call(name: &str, args: &Value, site: &str, who: As<'_>) -> Result<Value
                 "thread": thread,
                 "thread_more": v["more"],
             }))
+        }
+        "translation_source" => {
+            let id = post_id("id")?;
+            let from = s("from");
+            let q: Vec<(&str, String)> = if from.is_empty() { Vec::new() } else { vec![("from", from)] };
+            ask(&format!("posts/{id}/source"), &q, who).await
         }
         "post_history" => {
             let id = post_id("id")?;
