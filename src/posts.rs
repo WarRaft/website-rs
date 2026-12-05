@@ -82,17 +82,22 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
             (true, Ok(a), Ok(id)) => crate::files::latest(a, &id.to_hex()).await,
             _ => None,
         };
-        let used_in = match (p.get_str("native"), p.get_object_id("_id")) {
-            (Ok(n), Ok(id)) => Some(crate::natives::used_in(n, id).await),
+        // A native's (natives.rs's table): its declaration; the posts whose code has it.
+        let native = match (p.get_str("kind"), p.get_object_id("_id")) {
+            (Ok("native"), Ok(id)) => crate::natives::of_post(id).await,
             _ => None,
         };
-        out.push((all, preview, minimap, latest, crate::authors::writers(p).await, used_in));
+        let used_in = match (&native, p.get_object_id("_id")) {
+            (Some((n, _)), Ok(id)) => Some(crate::natives::used_in(n, id).await),
+            _ => None,
+        };
+        out.push((all, preview, minimap, latest, crate::authors::writers(p).await, used_in, native.map(|(_, d)| d)));
     }
     let mut out = out.into_iter();
     Value::Array(
         list.iter()
             .map(|p| {
-                let (files, preview, minimap, latest, writers, used_in) = out.next().unwrap_or_default();
+                let (files, preview, minimap, latest, writers, used_in, native) = out.next().unwrap_or_default();
                 let author = p.get_str("author").unwrap_or("");
                 json!({
                     "id": p.get_object_id("_id").map(|o| o.to_hex()).unwrap_or_default(),
@@ -106,7 +111,7 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
                     // Who edits it (who posted it, its <author>'s user).
                     "writers": writers,
                     // The native it describes, its declaration; the posts whose code has it.
-                    "native": p.get_str("native_decl").ok(),
+                    "native": native,
                     "used_in": used_in,
                     "text": p.get_str("text").unwrap_or(""),
                     "tags": p.get_array("tags").map(|a| a.iter().filter_map(Bson::as_str).map(|t| crate::tags::json(t, &tag_names)).collect::<Vec<_>>()).unwrap_or_default(),
@@ -324,6 +329,17 @@ pub async fn create(req: &Req) -> Reply {
         Err(e) => return Reply::error(400, &e),
     };
     post.insert("author", &user.id);
+    // Its native's name claimed first (one post a name: two at once, one wins).
+    let id = ObjectId::new();
+    post.insert("_id", id);
+    let native = crate::meta::parse(&new.text).ok().and_then(|m| m.native);
+    if let Some(line) = &native {
+        match crate::natives::claim(id, line).await {
+            Ok(true) => {}
+            Ok(false) => return Reply::error(409, "another post describes it: an edit is proposed there"),
+            Err(e) => return Reply::error(400, &e),
+        }
+    }
     match c.insert_one(post).await {
         Ok(r) => {
             let id = r.inserted_id.as_object_id();
@@ -338,7 +354,10 @@ pub async fn create(req: &Req) -> Reply {
             }
             Reply::json(201, json!({ "id": id.map(|o| o.to_hex()), "code": crate::code::json(&crate::code::problems(&new.text)) }).to_string())
         }
-        Err(_) => Reply::error(500, "the database"),
+        Err(_) => {
+            crate::natives::sync(id).await;
+            Reply::error(500, "the database")
+        }
     }
 }
 
@@ -386,11 +405,7 @@ pub async fn edit(req: &Req, id: &str) -> Reply {
         let Some(pr) = pr else { return Reply::error(400, "took: an edit proposed to this post") };
         took.push((pr.get_object_id("_id").unwrap_or(id), pr.get_str("by").unwrap_or("").to_string(), t.changes.clone()));
     }
-    let stored = store(&c, &was, set, &user.id, how).await;
-    if matches!(stored, Ok(true)) {
-        crate::maps::refresh(id).await;
-    }
-    match stored {
+    match store(&c, &was, set, &user.id, how).await {
         Ok(true) if !took.is_empty() => {
             for (pid, _, changes) in &took {
                 crate::proposals::taken(*pid, base + 1, changes, &user.id).await;
@@ -466,7 +481,8 @@ async fn store(c: &mongodb::Collection<Document>, was: &Document, set: Document,
     let rev = rev_of(was);
     let same = if rev == 0 { doc! { "$or": [{ "rev": { "$exists": false } }, { "rev": 0 }] } } else { doc! { "rev": rev } };
     let mut unset = doc! {};
-    for k in ["title", "credits", "credit_keys", "preview", "minimap"] {
+    // (`native`, `native_decl`: of before natives' table.)
+    for k in ["title", "credits", "credit_keys", "preview", "minimap", "native", "native_decl"] {
         if !set.contains_key(k) {
             unset.insert(k, "");
         }
@@ -480,6 +496,9 @@ async fn store(c: &mongodb::Collection<Document>, was: &Document, set: Document,
     match c.update_one(filter, update).await {
         Ok(r) if r.matched_count == 1 => {
             crate::history::wrote(id, Some(was), &text, by, how).await;
+            // Its kind's table as its text says now.
+            crate::natives::sync(id).await;
+            crate::maps::refresh(id).await;
             Ok(true)
         }
         Ok(_) => Ok(false),
@@ -620,10 +639,7 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
     // Its kind (indexed; each kind's table: maps.rs, natives.rs).
     let kind = if m.map { Bson::String("map".into()) } else if native.is_some() { Bson::String("native".into()) } else { Bson::Null };
     post.insert("kind", kind);
-    let (name, decl) = native.map_or((Bson::Null, Bson::Null), |(n, d)| (Bson::String(n), Bson::String(d)));
-    post.insert("native", name);
     post.insert("idents", idents);
-    post.insert("native_decl", decl);
     post.extend(pictures);
     Ok((post, m.body, answers, wanted))
 }
@@ -697,6 +713,7 @@ pub async fn delete(req: &Req, id: &str) -> Reply {
         Ok(r) if r.deleted_count == 1 => {
             crate::proposals::forget(id).await;
             crate::notify::post_gone(id).await;
+            crate::natives::sync(id).await;
             let answers: Vec<ObjectId> = p.get_array("answers").map(|a| a.iter().filter_map(Bson::as_object_id).collect()).unwrap_or_default();
             crate::maps::touched(id, &answers).await;
             Reply::json(200, "null".into())

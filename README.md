@@ -228,8 +228,8 @@ only if it was a map's already, its first file's bytes gone, replaced
 by its versions). The post
 gets the tag `map` and its kind.
 
-Kinds of posts: `kind` (indexed): `map`, `native` (below); models and
-textures next. Each kind a table of its own beside the posts, of what
+Kinds of posts: `kind` (indexed): `map`, `native` (Natives, below: its
+table `natives`); models and textures next. Each kind a table of its own beside the posts, of what
 its files (or its declaration) say, for finding: `maps`, a row a map
 post (its id), made anew from its newest version (an answer of its
 author's with a newer file; a post of no version, not from the editor:
@@ -249,10 +249,15 @@ file) gets `<map></map>` in its text, a version of the site's own
 type, global) says so with its declaration whole, one line of JASS:
 `<native>native CreateUnit takes … returns unit</native>`. The server
 reads it: its name, its arguments; a `@param` naming no argument is
-refused. The site shows it as the post's code header. One post a name
-(a unique index): the first is its post, and a later post with the
-same name becomes an edit proposed to that one (above), so a name
-can't be taken and left behind.
+refused. The site shows it as the post's code header. The post's kind is
+`native`; what the declaration says is the table `natives` (a row a
+name, the name its `_id`: the post, the declaration, what it is, its
+arguments), made from the post's text whenever it's written (a name it
+no longer says let go; the text stays as written). One post a name: the
+first is its post (a new post claims its name before it's kept: two at
+once, one wins), and a later post with the same name becomes an edit
+proposed to that one (above), so a name can't be taken and left behind.
+At start the posts' `native`, `native_decl` of before were moved there.
 
 - `GET /api/natives/<name>`: `{name, declaration, post, title}`, 404 if none.
 - `GET /api/natives?q=<part>&from=<n>`: names containing it (any case), those

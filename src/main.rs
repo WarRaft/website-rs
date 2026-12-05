@@ -237,6 +237,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let _ = DB.set(db.clone());
         // After DB: it reads posts and files, writes the history.
         said("maps (kinds of posts, the maps' table)", maps::start(&db).await);
+        said("natives' table", natives::start(&db).await);
         tokio::spawn(files::repair());
         tokio::spawn(bot::run(db));
     } else {
