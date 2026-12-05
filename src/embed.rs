@@ -37,6 +37,8 @@ fn tr(lang: &str, ru: &'static str) -> &'static str {
     let [en, zh] = match ru {
         "Игры, карты, модели и текстуры Warcraft III." => ["Warcraft III games, maps, models and textures.", "魔兽争霸 III 的游戏、地图、模型和贴图。"],
         "Карты" => ["Maps", "地图"],
+        "Игры" => ["Games", "游戏"],
+        "Во что поиграть: карты Warcraft III и игры, что хостятся сейчас." => ["What to play: Warcraft III maps and the games hosted now.", "玩什么：魔兽争霸 III 地图和正在开的游戏。"],
         "Модели" => ["Models", "模型"],
         "Текстуры" => ["Textures", "贴图"],
         "Теги" => ["Tags", "标签"],
@@ -81,7 +83,7 @@ fn site(lang: &str) -> Embed {
 /// What `path` shows (the database asked for posts, tags, users).
 /// The site's pages (public/js/main.mjs's `routes`; those with a part,
 /// its `prefixed`, are [`of`]'s: a test keeps both the same).
-pub const PAGES: [&str; 13] = ["/", "/maps", "/models", "/textures", "/tags", "/authors", "/natives", "/new", "/settings", "/admin", "/files", "/link", "/oauth/authorize"];
+pub const PAGES: [&str; 14] = ["/", "/games", "/maps", "/models", "/textures", "/tags", "/authors", "/natives", "/new", "/settings", "/admin", "/files", "/link", "/oauth/authorize"];
 
 /// What `path` shows, and whether it's a page at all (else the SPA says
 /// "not found", and the answer is 404: no address of nothing kept by
@@ -92,6 +94,7 @@ pub async fn of(path: &str, req: &Req) -> (Embed, bool) {
     let path = if path.is_empty() { "/" } else { path };
     let page = |title: &str, description: &str| Embed { title: format!("{title} · {SITE}"), description: description.into(), kind: "website", ..Default::default() };
     let found = match path {
+        "/games" => Some(page(tr(lang, "Игры"), tr(lang, "Во что поиграть: карты Warcraft III и игры, что хостятся сейчас."))),
         "/maps" => Some(page(tr(lang, "Карты"), tr(lang, "Карты Warcraft III: скачать, обсудить, выложить свою."))),
         "/models" => Some(page(tr(lang, "Модели"), tr(lang, "Модели Warcraft III."))),
         "/textures" => Some(page(tr(lang, "Текстуры"), tr(lang, "Текстуры Warcraft III."))),
