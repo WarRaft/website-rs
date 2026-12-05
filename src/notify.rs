@@ -211,8 +211,15 @@ pub async fn socket(mut request: hyper::Request<hyper::body::Incoming>, req: &Re
             }
         }
         let mut ping = tokio::time::interval(std::time::Duration::from_secs(30));
+        // What it watches (`{type: "watch", games: bool, game: id|null}`):
+        // the games' list, a game; each sent as it changes.
+        let mut watch = Watch::default();
+        let mut tick = tokio::time::interval(std::time::Duration::from_millis(300));
         loop {
+            let changed = crate::games::changed().notified();
             tokio::select! {
+                _ = tick.tick() => if !watch.send(&mut ws, user.as_deref(), &seat).await { break },
+                _ = changed => if !watch.send(&mut ws, user.as_deref(), &seat).await { break },
                 msg = rx.recv() => match msg {
                     Some(m) => if ws.send(Message::text(m)).await.is_err() { break },
                     None => break,
@@ -222,7 +229,14 @@ pub async fn socket(mut request: hyper::Request<hyper::body::Incoming>, req: &Re
                     // The chat's (chat.rs).
                     Some(Ok(Message::Text(t))) => {
                         if let Ok(msg) = serde_json::from_str::<Value>(&t) {
-                            crate::chat::message(conn, &tx, user.as_deref(), &seat, &msg).await;
+                            if msg["type"] == "watch" {
+                                watch.games = msg["games"].as_bool().unwrap_or(false);
+                                watch.game = msg["game"].as_str().map(String::from);
+                                watch.sent = Default::default();
+                                if !watch.send(&mut ws, user.as_deref(), &seat).await { break }
+                            } else {
+                                crate::chat::message(conn, &tx, user.as_deref(), &seat, &msg).await;
+                            }
                         }
                     }
                     _ => {}
@@ -237,4 +251,46 @@ pub async fn socket(mut request: hyper::Request<hyper::body::Incoming>, req: &Re
         .header("Connection", "Upgrade".into())
         .header("Sec-WebSocket-Accept", accept)
         .into_response()
+}
+
+/// What a live connection watches of the games, and what it was sent last.
+#[derive(Default)]
+struct Watch {
+    games: bool,
+    game: Option<String>,
+    sent: (String, String),
+}
+
+impl Watch {
+    /// What changed since it was sent last: `{type: "games", games}`,
+    /// `{type: "game", id, game}` (`game` none: it's gone). False: the
+    /// connection's lost.
+    async fn send<S>(&mut self, ws: &mut S, user: Option<&str>, seat: &str) -> bool
+    where
+        S: futures_util::Sink<tokio_tungstenite::tungstenite::Message> + Unpin,
+    {
+        use tokio_tungstenite::tungstenite::Message;
+        if self.games {
+            let now = crate::games::list_value().to_string();
+            if now != self.sent.0 {
+                let msg = format!("{{\"type\":\"games\",\"games\":{now}}}");
+                self.sent.0 = now;
+                if ws.send(Message::text(msg)).await.is_err() {
+                    return false;
+                }
+            }
+        }
+        if let Some(id) = &self.game {
+            let now = crate::games::one_value(id, user, seat).unwrap_or(Value::Null).to_string();
+            if now != self.sent.1 {
+                let msg = json!({ "type": "game", "id": id }).to_string();
+                let msg = format!("{},\"game\":{now}}}", &msg[..msg.len() - 1]);
+                self.sent.1 = now;
+                if ws.send(Message::text(msg)).await.is_err() {
+                    return false;
+                }
+            }
+        }
+        true
+    }
 }

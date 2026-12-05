@@ -547,6 +547,15 @@ said. Without it: `GET /api/chat?room=&after=<id>`, `POST /api/chat?room=`
 (`{text}`). A line: 500 characters at most, one a second a user; a game's
 room: its lobby's players only (the connection's `?seat=`).
 
+The games are on the same connection: `{type: "watch", games: bool,
+game: id|null}` (what's watched replaced) and the server sends `{type:
+"games", games}` (`/api/games`'s) and `{type: "game", id, game}`
+(`/api/games/<id>`'s, `game` null when it's gone) each time they change:
+at once after someone's act (`games::changed()` wakes the connections),
+within 300 ms for what time changes (the countdown, a player gone). A
+game watched by a player of its lobby keeps them in it as asking for it
+does. The HTTP endpoints stay (the pages, `curl`).
+
 ## Files
 
 `src/files.rs`: uploaded by users (maps, models ... from VS Code, the

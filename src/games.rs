@@ -298,10 +298,21 @@ fn race_of(name: &str) -> Option<u8> {
 
 /// GET /api/games: the games, newest first.
 pub fn list() -> Reply {
+    Reply::json(200, list_value().to_string())
+}
+
+/// The games, newest first (`/api/games`'s, the live connection's `games`).
+pub fn list_value() -> Value {
     let mut g = games().lock().expect("the games");
     prune(&mut g);
-    let list: Vec<Value> = g.iter().rev().map(json_of).collect();
-    Reply::json(200, Value::Array(list).to_string())
+    Value::Array(g.iter().rev().map(json_of).collect())
+}
+
+/// Woken when a game changed by someone's act (the live connections send
+/// what they watch again; what time changes they see within 300 ms).
+pub fn changed() -> &'static tokio::sync::Notify {
+    static CHANGED: tokio::sync::Notify = tokio::sync::Notify::const_new();
+    &CHANGED
 }
 
 /// GET /api/games/<id>: a game with its lobby's chat, and its LAN
@@ -309,12 +320,20 @@ pub fn list() -> Reply {
 /// base64. Asked by a player of its lobby, it keeps them in it, and says
 /// their name in the game (`you`).
 pub async fn one(req: &Req, id: &str) -> Reply {
-    use base64::Engine;
     let user = crate::auth::user_id(req).await;
-    let seat = seat(req);
+    match one_value(id, user.as_deref(), &seat(req)) {
+        Some(j) => Reply::json(200, j.to_string()),
+        None => Reply::error(404, "no such game"),
+    }
+}
+
+/// A game as `user`'s window `seat` sees it (`/api/games/<id>`'s, the live
+/// connection's `game`): watched by a player of its lobby, it keeps them in it.
+pub fn one_value(id: &str, user: Option<&str>, seat: &str) -> Option<Value> {
+    use base64::Engine;
     let mut g = games().lock().expect("the games");
     prune(&mut g);
-    let Some(h) = g.iter_mut().find(|h| h.id == id) else { return Reply::error(404, "no such game") };
+    let h = g.iter_mut().find(|h| h.id == id)?;
     let mut you = Value::Null;
     if let Some(m) = user.and_then(|u| h.members.iter_mut().find(|m| m.user == u && m.seat == seat)) {
         m.seen = Instant::now();
@@ -324,7 +343,7 @@ pub async fn one(req: &Req, id: &str) -> Reply {
     j["you"] = you;
     j["chat"] = h.chat.iter().map(|(n, who, text)| json!({ "n": n, "name": who, "text": text })).collect::<Vec<_>>().into();
     j["gameinfo"] = base64::engine::general_purpose::STANDARD.encode(h.game.gameinfo(0)).into();
-    Reply::json(200, j.to_string())
+    Some(j)
 }
 
 /// POST /api/games (JSON `{file, name}`): a map of the site hosted for
@@ -399,6 +418,7 @@ pub async fn create(req: &Req) -> Reply {
     };
     h.enter(&user, &seat(req), &owner_name);
     g.push(h);
+    changed().notify_waiters();
     Reply::json(201, json_of(g.last().unwrap()).to_string())
 }
 
@@ -406,6 +426,12 @@ pub async fn create(req: &Req) -> Reply {
 /// players' names in the game for the lobby's name of theirs), `leave`,
 /// `say` (JSON `{text}`), `start` (the owner: the countdown).
 pub async fn act(req: &Req, id: &str, what: &str) -> Reply {
+    let r = act_on(req, id, what).await;
+    changed().notify_waiters();
+    r
+}
+
+async fn act_on(req: &Req, id: &str, what: &str) -> Reply {
     let Some(user) = crate::auth::user_id(req).await else { return Reply::error(401, "sign in") };
     let site_name = if what == "join" { user_name(&user).await } else { String::new() };
     let seat = seat(req);
