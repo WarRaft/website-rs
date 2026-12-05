@@ -162,9 +162,8 @@ async fn post(id: &str, lang: &str) -> Option<Embed> {
     let credit = p.get_array("credits").map(|a| a.iter().filter_map(Bson::as_str).collect::<Vec<_>>().join(", ")).ok().filter(|c| !c.is_empty()).unwrap_or_else(|| poster.clone());
     let shown_credit = credit.clone();
     let head = [Some(credit).filter(|c| !c.is_empty()), (!tags.is_empty()).then(|| tags.join(" ")), version].into_iter().flatten().collect::<Vec<_>>().join(" · ");
-    let md = crate::meta::parse(p.get_str("text").unwrap_or("")).map(|m| m.body).unwrap_or_default();
-    let text = plain(&md);
-    let description = cut(&[head, text].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n"), DESCRIPTION_MAX);
+    let words = plain(&crate::meta::parse(p.get_str("text").unwrap_or("")).map(|m| m.body).unwrap_or_default());
+    let description = cut(&[head, words].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n"), DESCRIPTION_MAX);
 
     // The picture: the post's own, by these in turn.
     let mut ids: Vec<String> = ["preview", "minimap"].iter().filter_map(|k| p.get_str(k).ok().map(String::from)).collect();
@@ -190,7 +189,12 @@ async fn post(id: &str, lang: &str) -> Option<Embed> {
         _ => None,
     };
     let tag_pairs: Vec<(String, String)> = tag_ids.iter().map(|t| (t.clone(), names.get(t).cloned().unwrap_or_else(|| t.clone()))).collect();
-    let body = crate::seo::post_html(&title, &shown_credit, &tag_pairs, native.as_deref(), &md);
+    // Its wiki links' posts (the author's first), then the text as the page draws it.
+    let text = p.get_str("text").unwrap_or("");
+    let titles = md::wikis(text);
+    let found = if titles.is_empty() { Default::default() } else { crate::series::by_titles(&titles, author).await.unwrap_or_default() };
+    let opts = md::html::Opts { lang, post: id, wiki: found.into_iter().map(|(t, i)| (t, i.to_hex())).collect() };
+    let body = crate::seo::post_html(&title, &shown_credit, &tag_pairs, native.as_deref(), &md::html::html(text, &opts));
     Some(Embed { title, description, large: image.is_some(), image, kind: "article", body })
 }
 

@@ -14,7 +14,7 @@ use serde_json::json;
 
 /// A heading's words as an anchor: lower case, joined by `-` (md.mjs's `slug`).
 pub fn slug(s: &str) -> String {
-    s.to_lowercase().split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|w| !w.is_empty()).collect::<Vec<_>>().join("-")
+    md::slug(s)
 }
 
 /// A line's heading: its level (1-3) and words.

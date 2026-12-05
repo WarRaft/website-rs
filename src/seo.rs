@@ -3,14 +3,12 @@
 //! `lastmod`), `/robots.txt` (everything allowed, the sitemap named), and
 //! a post's text as HTML in the page itself (embed.rs puts it in `<main
 //! id="page">`, which the SPA replaces as it starts), so it's read
-//! without running the page's JavaScript. The text's Markdown as HTML
-//! here: raw HTML in it shown as text, links and pictures only to
-//! http(s), mailto and the site's own paths.
+//! without running the page's JavaScript. The text's HTML is md-rs's (the
+//! site's Markdown, as the page draws it).
 
 use crate::http::{Reply, Req};
 use futures_util::TryStreamExt;
 use mongodb::bson::{Bson, Document, doc};
-use pulldown_cmark::{CowStr, Event, Options, Parser, Tag};
 
 /// The site's address as asked (nginx's host).
 pub fn origin(req: &Req) -> String {
@@ -61,56 +59,13 @@ pub async fn sitemap(req: &Req) -> Reply {
     Reply::new(200, "application/xml; charset=utf-8", out).header("Cache-Control", "max-age=3600".into())
 }
 
-/// A link's or a picture's address kept: http(s), mailto, the site's own
-/// (a path, `#…`, `?…`), a relative one without a scheme; else none.
-fn safe(url: &str) -> bool {
-    let u = url.trim().to_ascii_lowercase();
-    match u.find(':') {
-        None => true,
-        Some(c) => ["http", "https", "mailto"].contains(&&u[..c]) || u[..c].contains(['/', '?', '#']),
-    }
-}
-
-/// A callout's first line (`> [!PARAM] x`, `> [!NOTE]`) as its title in
-/// bold, its kind dropped (the site's page draws it as a box).
-fn callouts(md: &str) -> String {
-    md.lines()
-        .map(|l| {
-            let start = l.len() - l.trim_start().len();
-            let Some(r) = l[start..].strip_prefix('>').map(str::trim_start).and_then(|r| r.strip_prefix("[!")) else { return l.to_string() };
-            match r.split_once(']') {
-                Some((kind, rest)) if !kind.is_empty() && kind.chars().all(|c| c.is_ascii_alphabetic()) => {
-                    let rest = rest.trim();
-                    format!("{}> {}", &l[..start], if rest.is_empty() { String::new() } else { format!("**{rest}**") })
-                }
-                _ => l.to_string(),
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-/// Markdown as HTML (CommonMark, tables, strikethrough, task lists): its
-/// raw HTML as text, unsafe addresses `#`.
-pub fn markdown(md: &str) -> String {
-    let md = callouts(md);
-    let parser = Parser::new_ext(&md, Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS).map(|e| match e {
-        Event::Html(s) | Event::InlineHtml(s) => Event::Text(s),
-        Event::Start(Tag::Link { link_type, dest_url, title, id }) => Event::Start(Tag::Link { link_type, dest_url: if safe(&dest_url) { dest_url } else { CowStr::from("#") }, title, id }),
-        Event::Start(Tag::Image { link_type, dest_url, title, id }) => Event::Start(Tag::Image { link_type, dest_url: if safe(&dest_url) { dest_url } else { CowStr::from("#") }, title, id }),
-        e => e,
-    });
-    let mut html = String::new();
-    pulldown_cmark::html::push_html(&mut html, parser);
-    html
-}
-
 fn text(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
 /// A post as its page's HTML before the SPA: its title, who made it, its
-/// tags (links), the declaration a native's post makes, its text.
+/// tags (links), the declaration a native's post makes, its text (`body`:
+/// its HTML, md-rs's).
 pub fn post_html(title: &str, credit: &str, tags: &[(String, String)], native: Option<&str>, body: &str) -> String {
     let mut h = format!("<article class=\"post\">\n<h1>{}</h1>\n", text(title));
     if !credit.is_empty() {
@@ -123,7 +78,7 @@ pub fn post_html(title: &str, credit: &str, tags: &[(String, String)], native: O
     if let Some(n) = native {
         h += &format!("<pre><code class=\"language-jass\">{}</code></pre>\n", text(n));
     }
-    h += &markdown(body);
+    h += body;
     h += "</article>";
     h
 }

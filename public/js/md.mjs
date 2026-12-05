@@ -3,7 +3,9 @@
  * every part knows where it is in the text, so one parse serves both the
  * post shown (the marks gone) and the editor (the text as typed, its
  * marks dimmed, what they mark styled). No DOM here: the site's pages
- * and the VS Code extension may both use it.
+ * and the VS Code extension may both use it. The rules' source is md-rs
+ * (the server's parser, ../md-rs): a rule changed there is changed here,
+ * and its check-js.sh says whether both give the same trees.
  *
  * Blocks (at a line's start): `# `, `## `, `### ` headings, `-# `
  * small text, `> ` a quoted line, `>>> ` the rest quoted, `- `, `* `,

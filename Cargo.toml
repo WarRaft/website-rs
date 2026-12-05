@@ -7,6 +7,8 @@ edition = "2024"
 discord = { package = "discord-rs", path = "../discord-rs" }
 # A post's JASS code blocks checked (code.rs).
 jass-rs = { path = "../jass-rs" }
+# The site's Markdown: its parser and its HTML (seo.rs, include.rs).
+md = { package = "md-rs", path = "../md-rs" }
 # The host bot (games.rs).
 wc3-host = { path = "../wc3-host" }
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs"] }
@@ -32,4 +34,3 @@ semver = "1"
 image = { version = "0.25.10", default-features = false, features = ["webp", "jpeg", "png", "gif"] }
 tokio-tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
 similar = "3.2.1"
-pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }

@@ -713,9 +713,10 @@ before ours). The sitemap: the sections, every post with a title (its
 `lastmod` its last edit, else when it was made; the newest 45,000) and
 every tag's page. A post's page has its text as HTML in `<main
 id="page">` (its title, who made it, its tags as links, a native's
-declaration, its Markdown as HTML: raw HTML in it shown as text, links
-and pictures only to http(s), mailto and the site's paths, a callout's
-title in bold), read without JavaScript; the SPA replaces it as it starts.
+declaration, its text as the page draws it), read without JavaScript;
+the SPA replaces it as it starts. That HTML is [md-rs](../md-rs)'s: the
+site's Markdown, the rules' source (public/js/md.mjs follows it; md-rs's
+check-js.sh compares the two on a set of texts).
 
 ## Assistants (OAuth)
 
