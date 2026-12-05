@@ -2341,3 +2341,10 @@ a.native-row pre { margin: 4px 0; }
     margin-left: auto;
     white-space: nowrap;
 }
+
+/* A list's narrowing tags: how many posts each would find. */
+.tag-count {
+    margin-left: 4px;
+    font-size: 0.8em;
+    color: var(--muted);
+}

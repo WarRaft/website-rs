@@ -96,7 +96,11 @@ was made is its id's time.
   each new one as it's made, to every open tab: the bell in the menu
   shows them without a reload (pinged every 30 s; nginx passes the
   Upgrade for that one path).
-- `GET /api/tags`: the tags and how many posts have each.
+- `GET /api/tags`: the tags and how many posts have each. `?with=a,b`
+  (canonical ids): the tags the posts with all of those have beside
+  them, and how many such posts each: a tag's page (`/t/a+b`) offers them
+  under its title (`+#tag n`), each narrowing it by one more tag, only
+  what finds something.
 - `POST /api/posts` (JSON `{text}`, signed in), `DELETE /api/posts/<id>`
   (the author's own).
 - `PUT /api/posts/<id>` (JSON `{text, rev}`, the author's own): the

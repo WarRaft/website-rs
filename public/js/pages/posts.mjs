@@ -114,12 +114,12 @@ export async function postList(box, {tags = [], author, credit} = {}) {
 }
 
 /**
- * A list page: a title (the top's "new post" with those tags), links narrowing it
- * by one more tag, the posts.
+ * A list page: a title (the top's "new post" with those tags), the tags
+ * its posts have beside them (each narrows it: added to the search; how
+ * many posts it'd find), the posts.
  * @param {string[]} ids the tags (canonical ids)
- * @param {string[]} narrow tags to offer beside them
  */
-export async function tagged(main, title, ids, about, narrow = ['asset', 'article', 'question']) {
+export async function tagged(main, title, ids, about) {
     const tags = await tagsOf(ids)
     title ??= '#' + tags.map(t => t.name).join(' #')
     document.title = `${title} · WarRaft`
@@ -128,8 +128,8 @@ export async function tagged(main, title, ids, about, narrow = ['asset', 'articl
     // back to /new on the next page).
     document.querySelector('.new-post').href = `/new?tags=${tags.map(t => encodeURIComponent(t.name)).join(',')}`
     if (about) main.append(h('p.text-muted', {}, about))
-    const more = await tagsOf(narrow.filter(n => !tags.some(t => t.id === n)))
-    if (tags.length && more.length) main.append(h('div.tags.narrow', {}, ...more.map(t => tagLink([...tags, t]))))
+    const more = tags.length ? await api(`tags?with=${tags.map(t => encodeURIComponent(t.id)).join(',')}`).catch(() => []) : []
+    if (more.length) main.append(h('div.tags.narrow', {}, ...more.map(t => h('a.tag', {href: `/t/${[...tags, t].map(x => encodeURIComponent(x.id)).join('+')}`, 'data-tip': tr('#{a} и #{b}: {n}', {a: tags.map(x => x.name).join(' #'), b: t.name, n: t.count})}, '+#' + t.name, h('span.tag-count', {}, String(t.count))))))
     await postList(main, {tags: tags.map(t => t.id)})
 }
 

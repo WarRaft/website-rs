@@ -145,16 +145,30 @@ pub fn json(id: &str, names: &HashMap<String, String>) -> Value {
 
 /// GET /api/tags: the tags in use, how many posts have each (the most
 /// first), and the site's own (tags.json's, the admins') with none yet.
+/// `?with=a,b` (canonical ids): the tags the posts with all those have
+/// beside them, how many such posts each (a list's page narrowed by one
+/// more: only what finds something).
 pub async fn list(req: &Req) -> crate::http::Reply {
     use crate::http::Reply;
     let (Some(db), Some(c)) = (crate::db(), tags()) else { return Reply::json(200, "[]".into()) };
-    let pipeline = [doc! { "$unwind": "$tags" }, doc! { "$group": { "_id": "$tags", "n": { "$sum": 1 } } }, doc! { "$sort": { "n": -1, "_id": 1 } }, doc! { "$limit": 500 }];
+    let with: Vec<String> = req.query("with").unwrap_or_default().split(',').map(str::trim).filter(|t| !t.is_empty()).take(10).map(String::from).collect();
+    let mut pipeline = Vec::new();
+    if !with.is_empty() {
+        pipeline.push(doc! { "$match": { "tags": { "$all": &with } } });
+    }
+    pipeline.extend([doc! { "$unwind": "$tags" }]);
+    if !with.is_empty() {
+        pipeline.push(doc! { "$match": { "tags": { "$nin": &with } } });
+    }
+    pipeline.extend([doc! { "$group": { "_id": "$tags", "n": { "$sum": 1 } } }, doc! { "$sort": { "n": -1, "_id": 1 } }, doc! { "$limit": 500 }]);
     let used: Vec<Document> = match db.collection::<Document>("post").aggregate(pipeline).await {
         Ok(cur) => cur.try_collect().await.unwrap_or_default(),
         Err(_) => return Reply::error(500, "the database"),
     };
     let mut counts: Vec<(String, i64)> = used.iter().filter_map(|t| Some((t.get_str("_id").ok()?.to_string(), t.get_i32("n").ok()? as i64))).collect();
+    // The site's own with none yet: not when narrowing (they'd find nothing).
     let canonical: Vec<Document> = match c.find(doc! { "lang": { "$exists": false } }).await {
+        Ok(_) if !with.is_empty() => Vec::new(),
         Ok(cur) => cur.try_collect().await.unwrap_or_default(),
         Err(_) => Vec::new(),
     };
