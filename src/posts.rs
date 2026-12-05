@@ -194,6 +194,12 @@ pub async fn list(req: &Req) -> Reply {
     if let Some(before) = req.query("before").as_deref().and_then(oid) {
         filter.insert("_id", doc! { "$lt": before });
     }
+    // The New list (`hidden=1`): the caller's hidden sets of tags left out (hidden.rs).
+    if req.query("hidden").as_deref() == Some("1")
+        && let Some(nor) = crate::hidden::filter(req).await
+    {
+        filter.insert("$nor", nor);
+    }
     match find(filter, true).await {
         Ok(list) => Reply::json(200, to_json(list, &crate::tags::lang(req)).await.to_string()),
         Err(e) => {

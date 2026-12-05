@@ -9,7 +9,7 @@ import {account} from './account.mjs'
 import {games, gamesLeft} from './pages/games.mjs'
 import {settings} from './pages/settings.mjs'
 import {notFound} from './pages/stub.mjs'
-import {tagged, byTags, post, newPost, allTags, postList} from './pages/posts.mjs'
+import {tagged, byTags, post, newPost, allTags, newList} from './pages/posts.mjs'
 import {h} from './dom.mjs'
 import {admin} from './pages/admin.mjs'
 import {files, link, authorize} from './pages/files.mjs'
@@ -24,7 +24,7 @@ const routes = {
     '/': async main => {
         document.title = 'WarRaft'
         main.append(h('h1', {}, t('Новое')))
-        await postList(main)
+        await newList(main)
     },
     '/games': games,
     '/maps': main => tagged(main, t('Карты'), ['map']),

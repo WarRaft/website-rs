@@ -96,6 +96,12 @@ was made is its id's time.
   each new one as it's made, to every open tab: the bell in the menu
   shows them without a reload (pinged every 30 s; nginx passes the
   Upgrade for that one path).
+- `GET /api/me/hidden`, `PUT /api/me/hidden` (`{sets: [["UjAPI",
+  "changelog"], ["map"]]}`): the sets of tags the user doesn't want in
+  New, kept on their profile (canonical ids; a tag no post has refused).
+  `GET /api/posts?hidden=1` leaves out the posts with all of a set's
+  tags; only the New page asks it, tag and author pages show everything.
+  The page shows the sets above the list, each taken away with its ×.
 - `GET /api/tags`: the tags and how many posts have each. `?with=a,b`
   (canonical ids): the tags the posts with all of those have beside
   them, and how many such posts each: a tag's page (`/t/a+b`) offers them

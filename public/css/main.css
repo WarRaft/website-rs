@@ -2352,3 +2352,56 @@ a.native-row pre { margin: 4px 0; }
     font-size: 0.8em;
     color: var(--muted);
 }
+
+/* The New list's hidden sets of tags (posts.mjs newList): the button, the
+   sets shown (each taken away), the picker. */
+.hidden-bar {
+    margin-bottom: 12px;
+}
+
+.hidden-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+}
+
+.hide-tags {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.hide-tags svg {
+    width: 16px;
+    height: 16px;
+}
+
+.hidden-set {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 1px 2px 1px 8px;
+    border: 1px solid var(--muted);
+    border-radius: 999px;
+}
+
+.hidden-chips {
+    display: contents;
+}
+
+.hidden-input {
+    flex: 1;
+    min-width: 140px;
+}
+
+.hidden-pick {
+    display: grid;
+    gap: 8px;
+}
+
+.hidden-offer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+}

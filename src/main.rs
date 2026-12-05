@@ -3,6 +3,7 @@ mod authors;
 mod bot;
 mod bots;
 mod chat;
+mod hidden;
 mod maps;
 mod code;
 mod derived;
@@ -132,6 +133,8 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         }
         (&Method::GET, p) if p.starts_with("games/") => games::one(req, &p["games/".len()..]).await,
         (&Method::GET, "me") => auth::me(req).await,
+        (&Method::GET, "me/hidden") => hidden::get(req).await,
+        (&Method::PUT, "me/hidden") if json => hidden::put(req).await,
         (&Method::GET, "auth/login") => auth::login(req),
         (&Method::GET, "auth/discord") => auth::callback(req).await,
         (&Method::POST, "auth/logout") => auth::logout(req).await,

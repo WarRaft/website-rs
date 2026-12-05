@@ -84,10 +84,11 @@ export function card(p) {
 /** Posts with all `tags` (none: all; by `author` if given), newest first, more on asking. */
 /**
  * Posts as cards, 50 at a time: `tags` all of them, `author` posted by
- * that user, `credit` made by that author (`<author>`: any of their names).
- * @param {{tags?: string[], author?: string, credit?: string}} o
+ * that user, `credit` made by that author (`<author>`: any of their names),
+ * `hidden` without the user's hidden sets of tags (the New list's).
+ * @param {{tags?: string[], author?: string, credit?: string, hidden?: boolean}} o
  */
-export async function postList(box, {tags = [], author, credit} = {}) {
+export async function postList(box, {tags = [], author, credit, hidden} = {}) {
     const list = h('div.cards')
     box.append(list)
     let last = null
@@ -97,6 +98,7 @@ export async function postList(box, {tags = [], author, credit} = {}) {
         if (tags.length) q.set('tags', tags.join(','))
         if (author) q.set('author', author)
         if (credit) q.set('credit', credit)
+        if (hidden) q.set('hidden', '1')
         if (last) q.set('before', last)
         let items
         try {
@@ -134,6 +136,94 @@ export async function tagged(main, title, ids, about) {
         main.append(h('div.tags.narrow', {}, ...more.map(t => h('a.tag', {href: `/t/${[...tags, t].map(x => encodeURIComponent(x.id)).join('+')}`, 'data-tip': tr('#{a} и #{b}: {n}', {a: tags.map(x => x.name).join(' #'), b: t.name, n: t.count})}, '#' + t.name, h('span.tag-count', {}, String(t.count))))))
     }
     await postList(main, {tags: tags.map(t => t.id)})
+}
+
+/**
+ * The New list: the posts, but those with all the tags of a set the user
+ * hid (kept on their profile, src/hidden.rs). The sets are shown above
+ * it, each taken away there; "Hide tags" makes one: tags picked (as
+ * they're typed, the known ones offered), OK.
+ */
+export async function newList(main) {
+    const bar = h('div.hidden-bar')
+    const list = h('div')
+    main.append(bar, list)
+    const user = await me()
+    let sets = user ? await api('me/hidden').catch(() => []) : []
+    const reload = async () => {
+        list.replaceChildren()
+        await postList(list, {hidden: true})
+    }
+    const save = async next => {
+        try {
+            sets = await api('me/hidden', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({sets: next.map(s => s.map(t => t.id))})})
+        } catch (e) {
+            return e.message
+        }
+        draw()
+        await reload()
+        return null
+    }
+    const draw = () => {
+        const button = user
+            ? h('button.hide-tags', {type: 'button', onclick: () => pick()}, icon('hide'), ' ', tr('Скрыть теги'))
+            : h('a.hide-tags', {href: `/api/auth/login?back=${encodeURIComponent(location.pathname)}`, 'data-tip': tr('Войдите, чтобы скрывать теги')}, icon('hide'), ' ', tr('Скрыть теги'))
+        bar.replaceChildren(h('div.hidden-row', {}, button,
+            sets.length ? h('span.text-muted', {}, tr('Не показываются посты со всеми тегами набора:')) : null,
+            ...sets.map((s, i) => h('span.hidden-set', {}, '#' + s.map(t => t.name).join(' #'),
+                h('button.icon-button.small', {type: 'button', 'data-tip': tr('Показывать снова'), 'aria-label': tr('Показывать снова'), onclick: () => save(sets.filter((_, j) => j !== i))}, icon('close'))))))
+    }
+    /** A set picked: its tags as chips, the known ones offered as typed. */
+    const pick = () => {
+        const chosen = []
+        const chips = h('span.hidden-chips')
+        const input = h('input.hidden-input', {type: 'text', placeholder: tr('Тег…'), 'aria-label': tr('Тег…')})
+        const offer = h('div.hidden-offer')
+        const error = h('p.text-muted.hidden-error')
+        const drawChips = () => chips.replaceChildren(...chosen.map((t, i) => h('span.hidden-set', {}, '#' + t.name,
+            h('button.icon-button.small', {type: 'button', 'aria-label': tr('Убрать'), onclick: () => { chosen.splice(i, 1); drawChips(); input.focus() }}, icon('close')))))
+        const add = t => {
+            if (!chosen.some(c => c.id === t.id)) chosen.push(t)
+            input.value = ''
+            offer.replaceChildren()
+            drawChips()
+            input.focus()
+        }
+        let asked = 0
+        input.addEventListener('input', async () => {
+            const q = input.value.trim().replace(/^#/, '')
+            const n = ++asked
+            const found = q ? await api(`tags/search?q=${encodeURIComponent(q)}`).catch(() => []) : []
+            if (n !== asked) return
+            offer.replaceChildren(...found.slice(0, 10).map(t => h('button.tag', {type: 'button', onclick: () => add(t)}, '#' + t.name, t.count ? h('span.tag-count', {}, String(t.count)) : null)))
+        })
+        input.addEventListener('keydown', e => {
+            if (e.key === 'Enter') {
+                e.preventDefault()
+                const first = offer.querySelector('button')
+                if (first) first.click()
+                else if (!input.value.trim() && chosen.length) ok()
+            } else if (e.key === 'Backspace' && !input.value && chosen.length) {
+                chosen.pop()
+                drawChips()
+            } else if (e.key === 'Escape') {
+                draw()
+            }
+        })
+        const ok = async () => {
+            if (!chosen.length) return input.focus()
+            error.textContent = (await save([...sets, chosen])) ?? ''
+        }
+        bar.replaceChildren(h('div.hidden-pick.block', {},
+            h('p.text-muted', {}, tr('Посты, у которых есть все теги набора, не будут показываться в «Новом». Наборов может быть несколько.')),
+            h('div.hidden-row', {}, chips, input),
+            offer,
+            h('div.hidden-row', {}, h('button', {type: 'button', onclick: ok}, tr('OK')), h('button', {type: 'button', onclick: draw}, tr('Отмена'))),
+            error))
+        input.focus()
+    }
+    draw()
+    await postList(list, {hidden: true})
 }
 
 /** /t/a+b: posts with all those tags. */
