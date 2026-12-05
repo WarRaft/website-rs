@@ -1,9 +1,11 @@
 // /u/<Discord name or id>: a user's page: who, since when, their Discord
-// profile (outside), their posts.
+// profile (outside), their rights (to them and to whoever gives rights:
+// rights.mjs), their posts.
 import {h, api} from '../dom.mjs'
 import {icon} from '../icons.mjs'
 import {postList} from './posts.mjs'
 import {t, locale} from '../i18n.mjs'
+import {rightsSection} from '../rights.mjs'
 
 export async function user(main, key) {
     let u
@@ -21,6 +23,8 @@ export async function user(main, key) {
             h('h1', {}, u.name, u.bot ? h('span.bot-badge', {}, t('бот')) : null),
             h('p.text-muted', {}, u.username ? `@${u.username}` : '', u.joined ? ` · ${t('на сайте с {date}', {date: new Date(u.joined).toLocaleDateString(locale(), {dateStyle: 'long'})})}` : ''),
             u.discord ? h('a.button', {href: u.discord, target: '_blank', rel: 'noopener noreferrer'}, icon('external'), h('span.label', {}, t('Профиль в Discord'))) : null)))
+    const rights = await rightsSection(u)
+    if (rights) main.append(rights)
     main.append(h('h2', {}, t('Посты')))
     await postList(main, {author: u.id})
 }

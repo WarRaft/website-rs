@@ -213,8 +213,8 @@ pub async fn list(req: &Req) -> Reply {
     if !tags.is_empty() {
         filter.insert("tags", doc! { "$all": tags });
     }
-    // A user's posts (their page).
-    if let Some(author) = req.query("author").filter(|a| !a.is_empty() && a.bytes().all(|b| b.is_ascii_digit())) {
+    // A user's posts (their page): a Discord id, or a bot's `b…`.
+    if let Some(author) = req.query("author").filter(|a| (!a.is_empty() && a.bytes().all(|b| b.is_ascii_digit())) || a.strip_prefix('b').is_some_and(crate::files::is_id)) {
         filter.insert("author", author);
     }
     // Words in the title, the text, the author or a file's name (any case;

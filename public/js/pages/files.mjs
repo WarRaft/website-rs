@@ -4,7 +4,7 @@ import {icon} from '../icons.mjs'
 import {confirmUnder} from '../confirm.mjs'
 import {h, api, me} from '../dom.mjs'
 import {t, locale} from '../i18n.mjs'
-import {RIGHT_NAMES} from './admin.mjs'
+import {RIGHT_NAMES} from '../rights.mjs'
 
 const MB = 1024 * 1024
 

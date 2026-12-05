@@ -1919,20 +1919,92 @@ a.credit {
     opacity: .6;
 }
 
-/* A user's rights: their name, then a box for each right (wrapping). */
-.rights-row {
-    flex-wrap: wrap;
+/* A user's rights on their page (rights.mjs): a toggle each, its name
+   and what it lets do beside it; locked ones dimmed. */
+.rights {
+    padding: var(--gap);
+    margin-bottom: var(--gap);
 }
 
-.rights-boxes {
-    flex-basis: 100%;
+.rights h2 {
+    margin-top: 0;
+}
+
+.toggle {
     display: flex;
-    flex-wrap: wrap;
-    gap: 6px 18px;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 8px 0;
+    cursor: pointer;
 }
 
-.rights-boxes label {
-    white-space: nowrap;
+.toggle-text {
+    display: grid;
+    gap: 2px;
+}
+
+.toggle input {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+}
+
+.toggle .switch {
+    flex: none;
+    position: relative;
+    width: 36px;
+    height: 20px;
+    margin-top: 1px;
+    border-radius: 999px;
+    background: color-mix(in oklch, var(--muted) 45%, transparent);
+    transition: background .15s;
+}
+
+.toggle .switch::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--blockBackground);
+    transition: transform .15s;
+}
+
+.toggle input:checked + .switch {
+    background: var(--link);
+}
+
+.toggle input:checked + .switch::after {
+    transform: translateX(16px);
+}
+
+.toggle input:focus-visible + .switch {
+    outline: 2px solid var(--link);
+    outline-offset: 2px;
+}
+
+.toggle:has(input:disabled) {
+    cursor: default;
+}
+
+.toggle input:disabled + .switch {
+    opacity: .5;
+}
+
+/* /users: a user a row, their tags under the name. */
+.users-chain:not(:empty) {
+    margin-top: 8px;
+}
+
+.user-row {
+    align-items: flex-start;
+}
+
+.user-row .tags {
+    margin-top: 4px;
 }
 
 /* An edit's conflict: the post as it is now, and the choice. */

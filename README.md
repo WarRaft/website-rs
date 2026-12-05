@@ -147,6 +147,17 @@ the database by hand): no right by itself, but sure to give any rights
 to anyone at any time, its own too. Every right given or taken is
 logged (`rights_log`, shown at `/admin`).
 
+Rights are set on the user's page (`/u/<name>`, `public/js/rights.mjs`):
+a toggle each, with what it lets do in full, switched at once (`PUT
+/api/users/<id>/rights`). Shown to the user (locked: a superadmin's own
+switchable) and to whoever gives rights (switchable where they set this
+user's: `settable` in `GET /api/users/<key>`). `/users` (the menu) is
+everyone, the newest first (`GET /api/users?q=&has=a,b&skip=`, anyone):
+found by name as it's typed and narrowed by tags one after another, as
+`/t/` narrows posts: each right, `superadmin`, `bot`; the chain kept in
+the address, each tag taken away by its ×, those the found have besides
+offered with how many each leaves.
+
 Proposals (`src/proposals.rs`): an answer proposes, to the post it
 answers directly (not further up the thread), tags added `<tags add>`,
 taken away `<tags rm>`, an author added `<author add>`, taken away

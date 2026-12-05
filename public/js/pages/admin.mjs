@@ -1,10 +1,12 @@
-// /admin: what the signed-in user's rights allow — users' rights (a
-// superadmin's always, `rights`) and their log, tags' names, spellings and
+// /admin: what the signed-in user's rights allow — the bots and the
+// rights' log (a superadmin's always, `rights`; the rights themselves are
+// set on each user's page, rights.mjs), tags' names, spellings and
 // merging (`tags`), the upload limits (`limits`).
 import {icon} from '../icons.mjs'
 import {h, api, me} from '../dom.mjs'
 import {t as tr, locale} from '../i18n.mjs'
 import {meter} from './files.mjs'
+import {RIGHT_NAMES} from '../rights.mjs'
 
 export async function admin(main) {
     document.title = `${tr('Управление')} · WarRaft`
@@ -17,56 +19,11 @@ export async function admin(main) {
     }
     if (rights.includes('limits')) await limits(main)
     if (user.superadmin || rights.includes('rights')) {
-        await users(main)
         await bots(main)
         await rightsLog(main)
     }
     if (rights.includes('tags') || rights.includes('authors')) await changesLog(main)
     if (rights.includes('tags')) await tags(main)
-}
-
-/** What each right lets do, as the page says it. */
-export const RIGHT_NAMES = {
-    delete_posts: 'Удалять чужие посты',
-    tags: 'Теги и предложения тегов',
-    authors: 'Авторы и предложения авторов',
-    translations: 'Переводы чужих постов',
-    edits: 'Правки чужих постов',
-    files: 'Чужие файлы',
-    limits: 'Лимиты загрузки',
-    rights: 'Выдавать права',
-}
-
-/** Users and their rights: a box each (those the user may set). */
-async function users(main) {
-    const box = h('section', {}, h('h2', {}, tr('Пользователи')),
-        h('p.text-muted', {}, tr('Права — по действиям, каждое отдельно. Суперадмин выдаёт их любому и в любой момент, себе тоже; с правом «Выдавать права» — тем, у кого этого права нет. Каждая выдача и снятие записываются в журнал.')))
-    main.append(box)
-    const {users, rights} = await api('users')
-    for (const u of users) {
-        const row = h('div.row.block.rights-row', {},
-            h('img.avatar', {src: u.avatar, alt: '', width: 28, height: 28}),
-            h('span.grow', {}, u.name, ' ', h('span.text-muted', {}, u.id)),
-            u.superadmin ? h('span.text-muted', {}, tr('суперадмин')) : null)
-        const boxes = h('div.rights-boxes')
-        row.append(boxes)
-        for (const right of rights) {
-            const check = h('input', {type: 'checkbox', checked: u.rights.includes(right), disabled: !u.settable})
-            check.addEventListener('change', async () => {
-                const want = rights.filter(r => r === right ? check.checked : u.rights.includes(r))
-                try {
-                    u.rights = await api(`users/${u.id}/rights`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(want)})
-                    // One's own rights changed, or who gives them: the page shown again.
-                    if (u.id === (await me())?.id || right === 'rights') location.reload()
-                } catch (e) {
-                    check.checked = !check.checked
-                    row.append(h('span.text-muted', {}, e.message))
-                }
-            })
-            boxes.append(h('label', {}, check, ' ', tr(RIGHT_NAMES[right] ?? right)))
-        }
-        box.append(row)
-    }
 }
 
 /** The site's bots: users without Discord signing in by a token (an

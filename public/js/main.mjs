@@ -16,6 +16,7 @@ import {files, link, authorize} from './pages/files.mjs'
 import {postHistory} from './pages/history.mjs'
 import {user} from './pages/user.mjs'
 import {authorsPage, author} from './pages/authors.mjs'
+import {usersPage} from './pages/users.mjs'
 import {nativesPage} from './pages/natives.mjs'
 import {chat, chatMap, chatSeen, chatStart} from './chat.mjs'
 
@@ -32,6 +33,7 @@ const routes = {
     '/textures': main => tagged(main, t('Текстуры'), ['texture']),
     '/tags': allTags,
     '/authors': authorsPage,
+    '/users': usersPage,
     '/natives': nativesPage,
     '/new': newPost,
     '/settings': settings,
