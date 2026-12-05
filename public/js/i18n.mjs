@@ -305,6 +305,8 @@ const STRINGS = {
     'Также: {names}': ['Also: {names}', '又名：{names}'],
     'Работы': ['Works', '作品'],
     'Расширение WarRaft для VS Code: карты, публикация': ['The WarRaft extension for VS Code: maps, publishing', 'VS Code 的 WarRaft 扩展：地图、发布'],
+    'Лаунчер': ['Launcher', '启动器'],
+    'Лаунчер WarRaft: игры сайта, лобби, чат — macOS, Windows, Linux': ["WarRaft's launcher: the site's games, lobby, chat — macOS, Windows, Linux", 'WarRaft 启动器：网站的游戏、大厅、聊天 — macOS、Windows、Linux'],
     'заменена версией {v}': ['replaced by version {v}', '已被版本 {v} 取代'],
     'Войдите через Discord': ['Sign in with Discord', '通过 Discord 登录'],
     ', чтобы видеть свои файлы.': [' to see your files.', '以查看你的文件。'],
