@@ -60,6 +60,8 @@ struct Hosted {
     owner_name: String,
     file: String,
     file_name: String,
+    /// The map's post (the one its file is a version of).
+    post: Option<String>,
     created: Instant,
     members: Vec<Member>,
     /// (number, who, text).
@@ -233,6 +235,7 @@ fn json_of(h: &Hosted) -> Value {
         "name": h.game.settings.name,
         "map": h.game.map.path.rsplit('\\').next().unwrap_or(""),
         "file": h.file,
+        "post": h.post,
         "owner": h.owner,
         "owner_name": h.owner_name,
         "state": s.state.name(),
@@ -375,6 +378,7 @@ pub async fn create(req: &Req) -> Reply {
     let Ok(sha) = f.get_str("sha256") else { return Reply::error(500, "the file's bytes") };
     let path = crate::files::path_of(sha);
     let owner_name = user_name(&user).await;
+    let map_post = crate::posts::map_of_file(file).await;
     let scripts = match scripts() {
         Ok(s) => s,
         Err(e) => {
@@ -408,6 +412,7 @@ pub async fn create(req: &Req) -> Reply {
         owner_name: owner_name.clone(),
         file: file.to_string(),
         file_name,
+        post: map_post,
         created: Instant::now(),
         members: Vec::new(),
         chat: Vec::new(),
@@ -594,54 +599,114 @@ pub async fn play(mut request: hyper::Request<hyper::body::Incoming>, req: &Req)
         .into_response()
 }
 
-/// GET /api/maps?q=<words>&before=<post id>: the maps a game is hosted
-/// from: the posts tagged #map (as `/api/posts` finds them, 50 a page),
-/// each its newest map file (.w3x, .w3m), with what the map's w3i says
-/// (`map`: its name, author, description, the players it takes, its
-/// layout and forces; none if it can't be read).
+/// GET /api/maps: the one list where people look for what to play (the
+/// site's Games page, the launcher's list): the posts tagged #map, each its
+/// newest map file (.w3x, .w3m), what the map's w3i says (`map`: its name,
+/// author, description, the players it takes, its layout and forces; none
+/// if it can't be read) and the games hosted from it now (`games`, each as
+/// `/api/games` gives it). Asked: `q` (words, as `/api/posts` finds them),
+/// `players=<from>-<to>` (the players the map takes), `layout=melee|custom`,
+/// `hosted=1` (only those with a game now); the hosted first, then the
+/// newest; `offset` and `limit` (60, at most 200) a page of them. JSON
+/// `{maps, total}`.
 pub async fn maps(req: &Req) -> Reply {
     let mut query = vec![("tags", "map".to_string())];
-    for k in ["q", "before"] {
-        if let Some(v) = req.query(k) {
-            query.push((k, v));
-        }
+    if let Some(q) = req.query("q") {
+        query.push(("q", q));
     }
     let lang = crate::tags::lang(req);
-    let (status, body) = crate::posts::list(&Req::internal("posts", &query, &lang)).await.read().await;
-    if status >= 400 {
-        return Reply::json(status, String::from_utf8_lossy(&body).into_owned());
-    }
-    let posts: Vec<Value> = serde_json::from_slice(&body).unwrap_or_default();
     let is_map = |n: &str| {
         let n = n.to_ascii_lowercase();
         n.ends_with(".w3x") || n.ends_with(".w3m")
     };
+    let players = req.query("players").and_then(|p| {
+        let (a, b) = p.split_once('-').unwrap_or((&p, &p));
+        Some((a.trim().parse::<u64>().ok()?, b.trim().parse::<u64>().ok()?))
+    });
+    let layout = req.query("layout").filter(|l| l == "melee" || l == "custom");
+    let hosted = req.query("hosted").is_some_and(|h| h == "1");
+    let games = list_value();
+    let games = games.as_array().cloned().unwrap_or_default();
     let mut out = Vec::new();
-    for p in &posts {
-        let file = if p["latest"].is_object() { &p["latest"] } else { p["files"].as_array().and_then(|f| f.iter().find(|f| f["name"].as_str().is_some_and(is_map))).unwrap_or(&Value::Null) };
-        let (Some(id), Some(name)) = (file["id"].as_str(), file["name"].as_str()) else { continue };
-        if !is_map(name) {
-            continue;
+    // Every map post (a page of `/api/posts` at a time): what's asked is
+    // what the maps' files say, not the posts.
+    let mut before: Option<String> = None;
+    for _ in 0..40 {
+        let mut q = query.clone();
+        if let Some(b) = &before {
+            q.push(("before", b.clone()));
         }
-        out.push(json!({
-            "post": p["id"],
-            "title": p["title"],
-            "author": p["author"]["name"],
-            "preview": p["preview"]["url"],
-            "file": id,
-            "file_name": name,
-            "size": file["size"],
-            "version": file["version"],
-            "map": map_info(id).await,
-        }));
+        let (status, body) = crate::posts::list(&Req::internal("posts", &q, &lang)).await.read().await;
+        if status >= 400 {
+            return Reply::json(status, String::from_utf8_lossy(&body).into_owned());
+        }
+        let posts: Vec<Value> = serde_json::from_slice(&body).unwrap_or_default();
+        before = posts.last().and_then(|p| p["id"].as_str()).map(String::from);
+        for p in &posts {
+            let file = if p["latest"].is_object() { &p["latest"] } else { p["files"].as_array().and_then(|f| f.iter().find(|f| f["name"].as_str().is_some_and(is_map))).unwrap_or(&Value::Null) };
+            let (Some(id), Some(name)) = (file["id"].as_str(), file["name"].as_str()) else { continue };
+            if !is_map(name) {
+                continue;
+            }
+            let info = map_info(id).await;
+            if let Some((a, b)) = players {
+                let n = info["players"].as_u64().unwrap_or(0);
+                if n < a || n > b {
+                    continue;
+                }
+            }
+            if let Some(l) = &layout {
+                if (info["layout"] == "melee") != (l == "melee") {
+                    continue;
+                }
+            }
+            let here: Vec<Value> = games.iter().filter(|g| g["post"] == p["id"]).cloned().collect();
+            if hosted && here.is_empty() {
+                continue;
+            }
+            out.push(json!({
+                "post": p["id"],
+                "title": p["title"],
+                "author": p["author"]["name"],
+                "preview": p["preview"]["url"],
+                "minimap": p["minimap"]["url"],
+                "file": id,
+                "file_name": name,
+                "size": file["size"],
+                "version": file["version"],
+                "map": info,
+                "games": here,
+            }));
+        }
+        if posts.len() < crate::posts::PAGE as usize || before.is_none() {
+            break;
+        }
     }
-    Reply::json(200, Value::Array(out).to_string())
+    // The hosted first (stable: the newest first among each).
+    out.sort_by_key(|m| std::cmp::Reverse(m["games"].as_array().map_or(0, Vec::len)));
+    let total = out.len();
+    let offset = req.query("offset").and_then(|o| o.parse::<usize>().ok()).unwrap_or(0);
+    let limit = req.query("limit").and_then(|o| o.parse::<usize>().ok()).unwrap_or(60).min(200);
+    let page: Vec<Value> = out.into_iter().skip(offset).take(limit).collect();
+    Reply::json(200, json!({ "maps": page, "total": total }).to_string())
 }
 
 /// What a map file's w3i says (kept by its bytes' hash: read once).
 async fn map_info(file: &str) -> Value {
     static CACHE: OnceLock<Mutex<std::collections::HashMap<String, Value>>> = OnceLock::new();
+    static BY_FILE: OnceLock<Mutex<std::collections::HashMap<String, Value>>> = OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
+    // A file's bytes never change: its info kept by its id too (no asking the database).
+    let by_file = BY_FILE.get_or_init(Default::default);
+    if let Some(v) = by_file.lock().expect("the maps' info").get(file) {
+        return v.clone();
+    }
+    let v = map_info_read(file, cache).await;
+    by_file.lock().expect("the maps' info").insert(file.to_string(), v.clone());
+    v
+}
+
+async fn map_info_read(file: &str, cache: &Mutex<std::collections::HashMap<String, Value>>) -> Value {
     let Some(db) = crate::db() else { return Value::Null };
     let Ok(Some(f)) = db.collection::<Document>("file").find_one(doc! { "_id": file }).await else { return Value::Null };
     let Ok(sha) = f.get_str("sha256").map(String::from) else { return Value::Null };

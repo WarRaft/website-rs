@@ -6,7 +6,7 @@ import './theme-switch.mjs'
 import './lang-switch.mjs'
 import {icon} from './icons.mjs'
 import {account} from './account.mjs'
-import {games} from './pages/games.mjs'
+import {games, gamesLeft} from './pages/games.mjs'
 import {settings} from './pages/settings.mjs'
 import {notFound} from './pages/stub.mjs'
 import {tagged, byTags, post, newPost, allTags, postList} from './pages/posts.mjs'
@@ -22,10 +22,11 @@ import {chat, chatMap, chatSeen, chatStart} from './chat.mjs'
 /** @type {Record<string, (main: HTMLElement) => void>} */
 const routes = {
     '/': async main => {
-        await games(main)
-        main.append(h('h2', {}, t('Новое')))
+        document.title = 'WarRaft'
+        main.append(h('h1', {}, t('Новое')))
         await postList(main)
     },
+    '/games': games,
     '/maps': main => tagged(main, t('Карты'), ['map']),
     '/models': main => tagged(main, t('Модели'), ['model']),
     '/textures': main => tagged(main, t('Текстуры'), ['texture']),
@@ -56,6 +57,9 @@ function show() {
         a.toggleAttribute('aria-current', a.getAttribute('href') === path)
     }
     main.replaceChildren()
+    // The games' page's: its watching stopped, its width given back.
+    gamesLeft()
+    main.className = ''
     // A page followed: the drawers closed; a map's room only on its post.
     drawer(null)
     chatMap(null)

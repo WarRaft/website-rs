@@ -21,7 +21,7 @@ const TEXT_MAX: usize = 100_000;
 const AUTHORS_MAX: usize = 10;
 const TAGS_MAX: usize = 10;
 const ANSWERS_MAX: usize = 10;
-const PAGE: i64 = 50;
+pub const PAGE: i64 = 50;
 
 fn posts() -> Option<mongodb::Collection<Document>> {
     Some(crate::db()?.collection("post"))

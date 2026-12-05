@@ -526,10 +526,19 @@ each player joining is put in the slot of their name.
   orc undead nightelf random): one's own slot's, or the owner's for a
   computer's; `/kind` (`{slot, kind: open|closed|computer, ai}`, the
   owner's). Each answers the slots, or 409 with why not.
-- `GET /api/maps?q=&before=`: the maps a game is hosted from: the posts
-  tagged #map (as `/api/posts` finds them), each its newest map file and
-  what its w3i says (`map`: name, author, description, players, layout,
-  forces), read once a file's bytes (wc3-host's `map::info`).
+- `GET /api/maps`: the one list where people look for what to play: the
+  site's Games page (`/games`: the maps as tiles over the page's width,
+  a search, filters, a "hosted only" switch, each tile's games live from
+  the connection's `games`) and the launcher's list. The posts tagged #map
+  (as `/api/posts` finds them), each its newest map file, what its w3i
+  says (`map`: name, author, description, players, layout, forces; read
+  once a file's bytes, wc3-host's `map::info`) and its games now
+  (`games`, a game's `post` being its map's). Asked: `q`, `players=<from>-<to>`,
+  `layout=melee|custom`, `hosted=1`; the hosted first, then the newest;
+  `offset`, `limit` (60, at most 200). `{maps, total}`. The maps a page
+  asks for are filtered by what their files say, so every map post is
+  read each time (their info kept in memory): fine for hundreds; past
+  that the info goes in the database.
 - `GET /api/play?game=<id>`: a player's connection, a WebSocket whose
   binary messages are the game's TCP bytes both ways (the launcher
   carries the game's). Signed in by a token (`Authorization: Bearer`),

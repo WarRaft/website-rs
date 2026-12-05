@@ -2094,3 +2094,250 @@ a.native-row pre { margin: 4px 0; }
 .side :is(theme-switch, lang-switch) button {
     width: 24px;
 }
+
+/* Games: the maps as tiles over all the page's width (a video site's
+   grid), the search, the filters and the hosted switch above. */
+#page.wide {
+    max-width: none;
+}
+
+.games-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: var(--gap);
+}
+
+.games-bar .search {
+    flex: 1 1 320px;
+    min-width: 0;
+    font: inherit;
+    color: inherit;
+    padding: 7px 12px;
+    border: 1px solid var(--muted);
+    border-radius: 999px;
+    background-color: var(--blockBackground);
+}
+
+.filters-button {
+    border-radius: 999px;
+}
+
+.filters-button.on {
+    color: var(--link);
+    border-color: var(--link);
+}
+
+.filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    padding: 10px 14px;
+    margin-bottom: var(--gap);
+}
+
+.filters[hidden] {
+    display: none;
+}
+
+.filters label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.filters select {
+    font: inherit;
+    color: inherit;
+    padding: 4px 8px;
+    border: 1px solid var(--muted);
+    border-radius: var(--radius);
+    background-color: var(--background);
+}
+
+/* A switch (a checkbox): its track, its knob. */
+.switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    user-select: none;
+}
+
+.switch input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.switch-track {
+    position: relative;
+    flex: none;
+    width: 36px;
+    height: 20px;
+    border-radius: 10px;
+    background-color: color-mix(in oklch, var(--muted) 60%, transparent);
+    transition: background-color 0.15s;
+}
+
+.switch-track::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: white;
+    transition: left 0.15s;
+}
+
+.switch input:checked + .switch-track {
+    background-color: var(--link);
+}
+
+.switch input:checked + .switch-track::after {
+    left: 18px;
+}
+
+.switch input:focus-visible + .switch-track {
+    outline: 2px solid var(--link);
+    outline-offset: 2px;
+}
+
+.tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 20px 16px;
+}
+
+.tile {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    color: inherit;
+}
+
+.tile:hover {
+    text-decoration: none;
+}
+
+.tile-pic {
+    position: relative;
+    aspect-ratio: 1;
+    border-radius: 10px;
+    overflow: hidden;
+    background-color: var(--blockBackground);
+}
+
+.tile-pic img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    transition: transform 0.2s ease;
+}
+
+.tile:hover .tile-pic img {
+    transform: scale(1.04);
+}
+
+.tile-blank {
+    display: grid;
+    place-items: center;
+    height: 100%;
+    color: var(--muted);
+    font-size: 48px;
+}
+
+.tile.hosted .tile-pic {
+    outline: 2px solid oklch(0.65 0.18 145);
+    outline-offset: -2px;
+}
+
+.tile-hosted,
+.tile-players {
+    position: absolute;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-size: 0.8em;
+    font-weight: 600;
+    color: white;
+    background: oklch(0 0 0 / 0.65);
+}
+
+.tile-hosted {
+    top: 8px;
+    left: 8px;
+}
+
+.tile-hosted[hidden] {
+    display: none;
+}
+
+.tile-players {
+    right: 8px;
+    bottom: 8px;
+}
+
+.dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: oklch(0.7 0.19 145);
+}
+
+.tile-title {
+    margin-top: 4px;
+    font-weight: 600;
+    line-height: 1.3;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.tile-meta {
+    font-size: 0.85em;
+}
+
+.tile-game {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.85em;
+}
+
+.tile-game-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tiles + .more {
+    display: block;
+    margin: var(--gap) auto;
+}
+
+.tiles + .more[hidden] {
+    display: none;
+}
+
+@media (max-width: 600px) {
+    .tiles {
+        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+        gap: 14px 10px;
+    }
+}
+
+.tile-game > .text-muted {
+    flex: none;
+    margin-left: auto;
+    white-space: nowrap;
+}
