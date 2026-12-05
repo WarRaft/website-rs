@@ -207,14 +207,16 @@ async fn keep(c: &Collection<Document>, id: ObjectId, p: &Document) {
     let _ = c.update_one(doc! { "post": id, "rev": rev }, doc! { "$setOnInsert": new }).upsert(true).await;
 }
 
-/// How a version came: `post`, `edit`, `proposal` (accepted), or
-/// `revert` to the version given.
+/// How a version came: `post`, `edit`, `proposal` (accepted), `revert`
+/// to the version given, or `site`: the site's own (an element the site
+/// came to need put in, as `<map></map>` in a map's post of before it).
 #[derive(Clone, Copy)]
 pub enum How {
     Post,
     Edit,
     Proposal,
     Revert(i64),
+    Site,
 }
 
 /// A version written by `by`: the post `was` (none: just made) recorded
@@ -234,6 +236,7 @@ pub async fn wrote(id: ObjectId, was: Option<&Document>, text: &str, by: &str, h
         How::Edit => "edit",
         How::Proposal => "proposal",
         How::Revert(_) => "revert",
+        How::Site => "site",
     };
     let mut d = doc! { "post": id, "rev": rev, "text": text, "by": by, "at": DateTime::now(), "how": name, "added": added, "removed": removed };
     // Its authors come and gone (each a row of the history of its own).
@@ -425,6 +428,8 @@ pub async fn restore(req: &Req, id: &str) -> Reply {
     }
     let _ = r.update_many(doc! { "post": id }, doc! { "$unset": { "gone": "" } }).await;
     let _ = g.delete_one(doc! { "_id": id }).await;
+    let answers: Vec<ObjectId> = p.get_array("answers").map(|a| a.iter().filter_map(mongodb::bson::Bson::as_object_id).collect()).unwrap_or_default();
+    crate::maps::touched(id, &answers).await;
     println!("[post] {} restored {id}", user.id);
     Reply::json(200, json!({ "id": id.to_hex() }).to_string())
 }

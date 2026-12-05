@@ -160,6 +160,11 @@ pub async fn settle(user: &str, map: &str) {
         }
     }
     let _ = c.update_many(doc! { "settle": map, "uploading": { "$ne": true } }, doc! { "$unset": { "settle": "" } }).await;
+    drop(_lock);
+    // Its newest version may be another now.
+    if let Ok(id) = mongodb::bson::oid::ObjectId::parse_str(map) {
+        crate::maps::refresh(id).await;
+    }
 }
 
 /// Held while a blob's record and its bytes on disk change together.

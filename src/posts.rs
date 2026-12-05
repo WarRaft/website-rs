@@ -334,6 +334,7 @@ pub async fn create(req: &Req) -> Reply {
                     crate::translations::make(id, &user, t).await;
                 }
                 crate::notify::post_made(id, &user.id, &body, &answers).await;
+                crate::maps::touched(id, &answers).await;
             }
             Reply::json(201, json!({ "id": id.map(|o| o.to_hex()), "code": crate::code::json(&crate::code::problems(&new.text)) }).to_string())
         }
@@ -385,7 +386,11 @@ pub async fn edit(req: &Req, id: &str) -> Reply {
         let Some(pr) = pr else { return Reply::error(400, "took: an edit proposed to this post") };
         took.push((pr.get_object_id("_id").unwrap_or(id), pr.get_str("by").unwrap_or("").to_string(), t.changes.clone()));
     }
-    match store(&c, &was, set, &user.id, how).await {
+    let stored = store(&c, &was, set, &user.id, how).await;
+    if matches!(stored, Ok(true)) {
+        crate::maps::refresh(id).await;
+    }
+    match stored {
         Ok(true) if !took.is_empty() => {
             for (pid, _, changes) in &took {
                 crate::proposals::taken(*pid, base + 1, changes, &user.id).await;
@@ -533,6 +538,10 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
     {
         return Err(Reply::error(409, &format!("{name} is described by the post {}: an edit is proposed there", o.get_object_id("_id").map(|i| i.to_hex()).unwrap_or_default())));
     }
+    // A map's (maps.rs): its one map file; the tag `map` its.
+    if m.map {
+        crate::maps::one_file(&files).await.map_err(|e| Reply::error(400, &e))?;
+    }
     let title = m.title.filter(|t| !t.is_empty());
     // No text: a post of files (a map published) with a title.
     // An answer of proposals alone: those are its content.
@@ -551,6 +560,9 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
     let mut tags = Vec::new();
     for t in &m.tags {
         tags.extend(crate::tags::find_or_make(t, lang).await);
+    }
+    if m.map {
+        tags.push("map".to_string());
     }
     tags.sort();
     tags.dedup();
@@ -604,6 +616,9 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
     }
     // An edit without it: none (`$unset` by store's whole set).
     post.insert("lang", written_in.map_or(Bson::Null, Bson::String));
+    // Its kind (indexed; each kind's table: maps.rs, natives.rs).
+    let kind = if m.map { Bson::String("map".into()) } else if native.is_some() { Bson::String("native".into()) } else { Bson::Null };
+    post.insert("kind", kind);
     let (name, decl) = native.map_or((Bson::Null, Bson::Null), |(n, d)| (Bson::String(n), Bson::String(d)));
     post.insert("native", name);
     post.insert("idents", idents);
@@ -681,6 +696,8 @@ pub async fn delete(req: &Req, id: &str) -> Reply {
         Ok(r) if r.deleted_count == 1 => {
             crate::proposals::forget(id).await;
             crate::notify::post_gone(id).await;
+            let answers: Vec<ObjectId> = p.get_array("answers").map(|a| a.iter().filter_map(Bson::as_object_id).collect()).unwrap_or_default();
+            crate::maps::touched(id, &answers).await;
             Reply::json(200, "null".into())
         }
         Ok(_) => Reply::error(404, "no such post"),

@@ -16,6 +16,7 @@ function how(r) {
         case 'proposal': return tr('принято предложение')
         case 'revert': return tr('возврат к версии {n}', {n: r.of})
         case 'start': return tr('с этой версии ведётся история')
+        case 'site': return tr('сайт: добавлен <map></map>')
         default: return tr('правка')
     }
 }
@@ -131,7 +132,8 @@ export async function postHistory(main, id) {
                 h('span.version', {}, `v${r.rev}`), ' ',
                 h('span.text-muted', {}, `${when(r.at)} · ${how(r)}`, r.took?.length ? ` · ${tr('из предложений: {names}', {names: r.took.map(u => u.name).join(', ')})}` : ''),
                 r.rev === p.rev ? h('span.text-muted', {}, ` · ${tr('текущая')}`) : null),
-            byline(r.by),
+            // The site's own (no one's): its name.
+            r.how === 'site' ? h('span.meta', {}, h('img.avatar', {src: '/0/icon.svg', alt: '', width: 20, height: 20}), ' WarRaft') : byline(r.by),
             counts(r))
         rows.set(r.rev, row)
         list.append(row)

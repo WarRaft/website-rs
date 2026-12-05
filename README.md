@@ -61,6 +61,7 @@ GitHub's markdown takes HTML, say the rest, so any post can be a file
 <minimap>6b11…</minimap>
 <lang>ru</lang>
 <native>native CreateUnit takes player id, integer unitid, real x, real y, real face returns unit</native>
+<map></map>
 ```
 
 Each at a line's start, outside code blocks and a `>>> ` quote, across
@@ -215,6 +216,30 @@ An edit keeps what the post answers and its authors (proposed
 apart, `<author add>`, `<author rm>`) and adds no files.
 Translations (above) are the other proposal kept for good; tags' and
 authors' go with their answer.
+
+### Maps
+
+`src/maps.rs`. A post is a map's when it says so: `<map></map>`, a pair
+as every element is, nothing in it (what the map is its file says; the
+text stays the author's, a new version never rewrites it). VS Code's
+publishing writes it (posts are made from the editor: a map post with
+other than one map file, .w3x or .w3m, is refused as forged). The post
+gets the tag `map` and its kind.
+
+Kinds of posts: `kind` (indexed): `map`, `native` (below); models and
+textures next. Each kind a table of its own beside the posts, of what
+its files (or its declaration) say, for finding: `maps`, a row a map
+post (its id), made anew from its newest version (an answer of its
+author's with a newer file; a post of no version, not from the editor:
+its own file) when the post, a version or its files change (made,
+edited, deleted, restored; a version uploaded, settled, deleted): its
+w3i's name, author, description, players, layout, forces (read once a
+file's bytes, wc3-host's `map::info`), the file, the post's title,
+pictures (the editor's preview and minimap), who posted it. At start
+every row is made again; a map post of before (the tag `map`, one map
+file) gets `<map></map>` in its text, a version of the site's own
+(`site` in its history, WarRaft's), and natives' posts their kind.
+`GET /api/maps` (Games) finds and filters there.
 
 ### Natives
 
@@ -529,16 +554,13 @@ each player joining is put in the slot of their name.
 - `GET /api/maps`: the one list where people look for what to play: the
   site's Games page (`/games`: the maps as tiles over the page's width,
   a search, filters, a "hosted only" switch, each tile's games live from
-  the connection's `games`) and the launcher's list. The posts tagged #map
-  (as `/api/posts` finds them), each its newest map file, what its w3i
-  says (`map`: name, author, description, players, layout, forces; read
-  once a file's bytes, wc3-host's `map::info`) and its games now
-  (`games`, a game's `post` being its map's). Asked: `q`, `players=<from>-<to>`,
-  `layout=melee|custom`, `hosted=1`; the hosted first, then the newest;
-  `offset`, `limit` (60, at most 200). `{maps, total}`. The maps a page
-  asks for are filtered by what their files say, so every map post is
-  read each time (their info kept in memory): fine for hundreds; past
-  that the info goes in the database.
+  the connection's `games`) and the launcher's list. The map posts, each
+  its newest map file, what its w3i says (`map`: name, author,
+  description, players, layout, forces) and its games now (`games`, a
+  game's `post` being its map's). From the table `maps` (Maps, above): `q` (words in the title, the map's name, its author, who
+  posted it), `players=<from>-<to>`, `layout=melee|custom`, `hosted=1`;
+  the hosted first, then the newest version first; `offset`, `limit` (60,
+  at most 200). `{maps, total}`.
 - `GET /api/play?game=<id>`: a player's connection, a WebSocket whose
   binary messages are the game's TCP bytes both ways (the launcher
   carries the game's). Signed in by a token (`Authorization: Bearer`),

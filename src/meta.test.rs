@@ -53,3 +53,15 @@ fn texts_changed_by_meaning() {
     let m = parse("<author>Мой  кот</author>\n<author>мой кот</author>\n<author>B</author>\nx").unwrap();
     assert_eq!(m.authors, ["Мой кот", "B"]);
 }
+
+#[test]
+fn map_is_an_empty_pair() {
+    let m = parse("<title>Last Guards</title>\n<map></map>\n<files>a</files>").unwrap();
+    assert!(m.map);
+    assert_eq!(m.files, ["a"]);
+    assert!(parse("<map>x</map>").is_err());
+    assert!(parse("<map></map>\n<map></map>").is_err());
+    assert!(!parse("<map>").unwrap().map);
+    assert_eq!(map_added("<title>A</title>\ntext"), "<title>A</title>\n<map></map>\ntext");
+    assert_eq!(map_added("<title>A</title>"), "<title>A</title>\n<map></map>\n");
+}

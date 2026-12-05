@@ -3,6 +3,7 @@ mod authors;
 mod bot;
 mod bots;
 mod chat;
+mod maps;
 mod code;
 mod derived;
 mod edits;
@@ -121,7 +122,7 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
     let json = req.header("content-type") == Some("application/json");
     match (&req.method, path) {
         (&Method::GET, "games") => games::list(),
-        (&Method::GET, "maps") => games::maps(req).await,
+        (&Method::GET, "maps") => maps::list(req).await,
         (&Method::GET, "chat") => chat::lines(req).await,
         (&Method::POST, "chat") if json => chat::say(req).await,
         (&Method::POST, "games") if json => games::create(req).await,
@@ -234,6 +235,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         said("OAuth's indexes", oauth::indexes(&db).await);
         said("chat's index", chat::indexes(&db).await);
         let _ = DB.set(db.clone());
+        // After DB: it reads posts and files, writes the history.
+        said("maps (kinds of posts, the maps' table)", maps::start(&db).await);
         tokio::spawn(files::repair());
         tokio::spawn(bot::run(db));
     } else {

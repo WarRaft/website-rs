@@ -2,7 +2,8 @@
 //! `<files>`, `<preview>`, `<minimap>`, `<author>`, `<lang>` (the
 //! language it's written in), `<translation>` (an answer translating the
 //! post it answers: `ru → en`; translations.rs), `<native>` (the
-//! declaration it describes; natives.rs), `<edit>` (a post's new text
+//! declaration it describes; natives.rs), `<map></map>` (the post is a
+//! map's: what the map is, its file says; maps.rs), `<edit>` (a post's new text
 //! proposed: `<id> <rev>`; edits.rs) (HTML-like, as GitHub's
 //! markdown takes HTML: a post is one text, a file's too, a map's
 //! README.md); and in an answer, proposals to the post it answers:
@@ -40,12 +41,14 @@ pub struct Meta {
     pub native: Option<String>,
     /// `<edit>`: its text is proposed as a post's (`<id> <rev>`).
     pub edit: Option<String>,
+    /// `<map></map>`: the post is a map's (its file's, one).
+    pub map: bool,
     /// The text without them (whether there's any is what counts).
     pub body: String,
 }
 
 /// The elements: each as it opens (`<tags add>`) and the name it closes with (`</tags>`).
-const NAMES: [(&str, &str); 15] = [
+const NAMES: [(&str, &str); 16] = [
     ("title", "title"),
     ("tags", "tags"),
     ("tags add", "tags"),
@@ -60,6 +63,7 @@ const NAMES: [(&str, &str); 15] = [
     ("lang", "lang"),
     ("translation", "translation"),
     ("native", "native"),
+    ("map", "map"),
     ("edit", "edit"),
 ];
 
@@ -182,6 +186,10 @@ pub fn parse(src: &str) -> Result<Meta, String> {
             "translation" => one(&mut m.translation)?,
             "native" => one(&mut m.native)?,
             "edit" => one(&mut m.edit)?,
+            // Nothing in it: what the map is its file says (kept apart, maps.rs).
+            "map" if !value.is_empty() => return Err("<map></map>: nothing in it (what the map is, its file says)".into()),
+            "map" if m.map => return Err("one <map>".into()),
+            "map" => m.map = true,
             _ => list(&mut m.files),
         }
         Ok(())
@@ -229,6 +237,13 @@ pub fn tags_removed(src: &str, gone: impl Fn(&str) -> bool) -> String {
         out = if kept.is_empty() { without(&out, e) } else { format!("{}{}{}", &out[..e.open], kept.join(" "), &out[e.close..]) };
     }
     out
+}
+
+/// `src` with `<map></map>` added (after its title's line).
+pub fn map_added(src: &str) -> String {
+    let at = insert_at(src);
+    let gap = if at == src.len() && !src.is_empty() && !src.ends_with('\n') { "\n" } else { "" };
+    format!("{}{gap}<map></map>\n{}", &src[..at], &src[at..])
 }
 
 /// `src` with `<author>name</author>` added: after its last `<author>`'s

@@ -193,6 +193,7 @@ const STRINGS = {
     'создан': ['posted', '发布'],
     'правка': ['edit', '编辑'],
     'принято предложение': ['a proposal accepted', '采纳了建议'],
+    'сайт: добавлен <map></map>': ['the site: <map></map> put in', '网站：加入了 <map></map>'],
     'возврат к версии {n}': ['back to version {n}', '恢复到版本 {n}'],
     'с этой версии ведётся история': ['the history starts here', '历史从此版本开始'],
     'текущая': ['current', '当前'],

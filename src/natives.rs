@@ -245,7 +245,7 @@ pub async fn list(req: &Req) -> Reply {
     Reply::json(200, json!(out).to_string())
 }
 
-fn regex_escape(s: &str) -> String {
+pub fn regex_escape(s: &str) -> String {
     s.chars().flat_map(|c| if c.is_ascii_alphanumeric() || c == '_' { vec![c] } else { vec!['\\', c] }).collect()
 }
 
