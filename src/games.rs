@@ -17,7 +17,7 @@ use mongodb::bson::{Document, doc};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use wc3_host::{Game, Map, Scripts, Settings, State};
+use wc3_host::{Change, Game, Kind, Lobby as Slots, Map, Scripts, Settings, State};
 
 /// The games at most, and a user's.
 const MAX_GAMES: usize = 32;
@@ -66,6 +66,9 @@ struct Hosted {
     chat: Vec<(u64, String, String)>,
     said: u64,
     lobby: Lobby,
+    /// The map's slots: who's in which, what each chose (the game's
+    /// lobby's rules, wc3-host's `Lobby`); the bot's when the game starts.
+    slots: Slots,
     /// Since when the lobby has had nobody in it.
     empty_since: Option<Instant>,
 }
@@ -74,6 +77,9 @@ impl Hosted {
     /// The lobby as time goes: who's gone, the countdown's end.
     fn tick(&mut self) {
         if self.lobby == Lobby::Open {
+            for m in self.members.iter().filter(|m| m.seen.elapsed() >= GONE) {
+                self.slots.leave(&m.name);
+            }
             self.members.retain(|m| m.seen.elapsed() < GONE);
             // The bot's players come after the lobby: its own idle end
             // can't tell an empty lobby, this one does.
@@ -87,6 +93,7 @@ impl Hosted {
         if let Lobby::Countdown(t) = self.lobby {
             if t.elapsed() >= COUNTDOWN {
                 self.lobby = Lobby::Go;
+                self.game.arrange(&self.slots);
                 gather(self.game.clone(), self.members.len());
             }
         }
@@ -106,7 +113,7 @@ impl Hosted {
             m.seen = Instant::now();
             return Some(m.name.clone());
         }
-        if self.lobby != Lobby::Open || self.members.len() >= self.game.status().slots {
+        if self.lobby != Lobby::Open || self.slots.room() == 0 {
             return None;
         }
         let base = game_name(site_name);
@@ -117,6 +124,7 @@ impl Hosted {
             name = format!("{}{tail}", cut(&base, 15 - tail.len()));
             n += 1;
         }
+        self.slots.enter(&name)?;
         self.members.push(Member { user: user.to_string(), seat: seat.to_string(), name: name.clone(), seen: Instant::now() });
         let line = format!("{name} joined");
         self.say("", &line);
@@ -227,13 +235,62 @@ fn json_of(h: &Hosted) -> Value {
         "owner_name": h.owner_name,
         "state": s.state.name(),
         "players": s.players,
-        "slots": s.slots,
-        "taken": s.taken,
+        // Before the game: the site's lobby's (its players and computers, its slots not closed).
+        "slots": if s.state == State::Lobby { h.slots.slots.slots.iter().filter(|x| x.status != wc3_host::packet::SLOT_CLOSED).count() } else { s.slots as usize },
+        "taken": if s.state == State::Lobby { (0..h.slots.names.len()).filter(|&i| h.slots.names[i].is_some() || h.slots.slots.slots[i].computer == 1).count() } else { s.taken as usize },
         "age": h.created.elapsed().as_secs(),
         "file_name": h.file_name,
         "members": h.members.iter().map(|m| json!({ "name": m.name, "owner": m.user == h.owner })).collect::<Vec<_>>(),
+        "layout": match h.slots.slots.layout { 0 => "melee", 3 => "fixed", _ => "forces" },
+        // The forces' names (custom forces; melee: "Team 1" ... the launcher's).
+        "teams": if h.slots.melee() { Vec::new() } else { h.slots.forces.clone() },
+        "lobby_slots": slots_json(h),
         "lobby": match h.lobby { Lobby::Open => "open", Lobby::Countdown(_) => "countdown", Lobby::Go => "go" },
         "left": match h.lobby { Lobby::Countdown(t) => COUNTDOWN.saturating_sub(t.elapsed()).as_secs_f32().ceil() as u64, _ => 0 },
+    })
+}
+
+/// The lobby's slots: each `kind` (player, open, closed, computer), its
+/// player's name (and whether they own the game) or computer's level
+/// (`ai`: 0 easy, 1 normal, 2 insane), team, colour (0 red .. 11 brown),
+/// race (human, orc, undead, nightelf, random; `race_chosen`: the map lets
+/// it be chosen), handicap.
+fn slots_json(h: &Hosted) -> Value {
+    let l = &h.slots;
+    l.slots
+        .slots
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let name = l.names[i].as_deref();
+            let kind = match (name, s.status, s.computer) {
+                (Some(_), ..) => "player",
+                (None, _, 1) => "computer",
+                (None, 1, _) => "closed",
+                _ => "open",
+            };
+            let race = match s.race & 0x3F {
+                0x01 => "human",
+                0x02 => "orc",
+                0x04 => "nightelf",
+                0x08 => "undead",
+                _ => "random",
+            };
+            let owner = name.is_some_and(|n| h.members.iter().any(|m| m.name == n && m.user == h.owner));
+            json!({ "kind": kind, "name": name, "owner": owner, "ai": s.ai, "team": s.team, "color": s.color, "race": race, "race_chosen": l.race_chosen(i), "handicap": s.handicap })
+        })
+        .collect::<Vec<_>>()
+        .into()
+}
+
+fn race_of(name: &str) -> Option<u8> {
+    Some(match name {
+        "human" => 0x01,
+        "orc" => 0x02,
+        "nightelf" => 0x04,
+        "undead" => 0x08,
+        "random" => 0x20,
+        _ => return None,
     })
 }
 
@@ -311,6 +368,7 @@ pub async fn create(req: &Req) -> Reply {
         Err(_) => return Reply::error(500, "the map"),
     };
     let name = if name.is_empty() { format!("{} ({})", wc3_host::map::plain(&map.name).split_whitespace().collect::<Vec<_>>().join(" ").chars().take(16).collect::<String>(), owner_name) } else { name };
+    let (map_slots, map_forces) = (map.slots.clone(), map.forces.clone());
     let game = {
         let _rt = runtime().enter();
         let mut settings = Settings::new(&name);
@@ -334,6 +392,7 @@ pub async fn create(req: &Req) -> Reply {
         chat: Vec::new(),
         said: 0,
         lobby: Lobby::Open,
+        slots: Slots::new(&map_slots, &map_forces),
         empty_since: None,
     };
     h.enter(&user, &seat(req), &owner_name);
@@ -360,6 +419,7 @@ pub async fn act(req: &Req, id: &str, what: &str) -> Reply {
         _ if member.is_none() => Reply::error(403, "not in this game"),
         "leave" => {
             let m = h.members.remove(member.unwrap());
+            h.slots.leave(&m.name);
             if h.lobby == Lobby::Open {
                 let line = format!("{} left", m.name);
                 h.say("", &line);
@@ -375,6 +435,57 @@ pub async fn act(req: &Req, id: &str, what: &str) -> Reply {
             let name = h.members[member.unwrap()].name.clone();
             h.say(&name, text);
             Reply::json(200, "null".into())
+        }
+        // The slots (JSON `{slot, ...}`), while the lobby's open: `slot`
+        // a free one taken; `set` a slot's `team`, `color`, `race` or
+        // `handicap` (one's own; a computer's, the owner); `kind` (the
+        // owner) a slot without a player made `open`, `closed` or a
+        // `computer` (`ai`).
+        "slot" | "set" | "kind" => {
+            if h.lobby != Lobby::Open {
+                return Reply::error(409, "started");
+            }
+            let Ok(body) = serde_json::from_slice::<Value>(&req.body) else { return Reply::error(400, "JSON") };
+            let Some(slot) = body["slot"].as_u64().map(|s| s as usize) else { return Reply::error(400, "slot") };
+            let name = h.members[member.unwrap()].name.clone();
+            let owner = h.owner == user;
+            let r = match what {
+                "slot" => h.slots.take(&name, slot),
+                "set" => {
+                    let mine = h.slots.slot_of(&name) == Some(slot);
+                    let computer = h.slots.slots.slots.get(slot).is_some_and(|s| s.computer == 1);
+                    if !(mine || owner && computer) {
+                        return Reply::error(403, "not your slot");
+                    }
+                    let n = |k: &str| body[k].as_u64().map(|v| v.min(255) as u8);
+                    let change = if let Some(t) = n("team") {
+                        Change::Team(t)
+                    } else if let Some(c) = n("color") {
+                        Change::Color(c)
+                    } else if let Some(r) = body["race"].as_str().and_then(race_of) {
+                        Change::Race(r)
+                    } else if let Some(v) = n("handicap") {
+                        Change::Handicap(v)
+                    } else {
+                        return Reply::error(400, "team, color, race or handicap");
+                    };
+                    h.slots.change(slot, change)
+                }
+                _ if !owner => return Reply::error(403, "not your game"),
+                _ => {
+                    let kind = match body["kind"].as_str() {
+                        Some("open") => Kind::Open,
+                        Some("closed") => Kind::Closed,
+                        Some("computer") => Kind::Computer(body["ai"].as_u64().unwrap_or(1).min(255) as u8),
+                        _ => return Reply::error(400, "kind: open, closed or computer"),
+                    };
+                    h.slots.set_kind(slot, kind)
+                }
+            };
+            match r {
+                Ok(()) => Reply::json(200, slots_json(h).to_string()),
+                Err(e) => Reply::error(409, e),
+            }
         }
         "start" if h.owner != user => Reply::error(403, "not your game"),
         "start" if h.lobby != Lobby::Open => Reply::error(409, "started"),
@@ -453,4 +564,74 @@ pub async fn play(mut request: hyper::Request<hyper::body::Incoming>, req: &Req)
         .header("Connection", "Upgrade".into())
         .header("Sec-WebSocket-Accept", accept)
         .into_response()
+}
+
+/// GET /api/maps?q=<words>&before=<post id>: the maps a game is hosted
+/// from: the posts tagged #map (as `/api/posts` finds them, 50 a page),
+/// each its newest map file (.w3x, .w3m), with what the map's w3i says
+/// (`map`: its name, author, description, the players it takes, its
+/// layout and forces; none if it can't be read).
+pub async fn maps(req: &Req) -> Reply {
+    let mut query = vec![("tags", "map".to_string())];
+    for k in ["q", "before"] {
+        if let Some(v) = req.query(k) {
+            query.push((k, v));
+        }
+    }
+    let lang = crate::tags::lang(req);
+    let (status, body) = crate::posts::list(&Req::internal("posts", &query, &lang)).await.read().await;
+    if status >= 400 {
+        return Reply::json(status, String::from_utf8_lossy(&body).into_owned());
+    }
+    let posts: Vec<Value> = serde_json::from_slice(&body).unwrap_or_default();
+    let is_map = |n: &str| {
+        let n = n.to_ascii_lowercase();
+        n.ends_with(".w3x") || n.ends_with(".w3m")
+    };
+    let mut out = Vec::new();
+    for p in &posts {
+        let file = if p["latest"].is_object() { &p["latest"] } else { p["files"].as_array().and_then(|f| f.iter().find(|f| f["name"].as_str().is_some_and(is_map))).unwrap_or(&Value::Null) };
+        let (Some(id), Some(name)) = (file["id"].as_str(), file["name"].as_str()) else { continue };
+        if !is_map(name) {
+            continue;
+        }
+        out.push(json!({
+            "post": p["id"],
+            "title": p["title"],
+            "author": p["author"]["name"],
+            "preview": p["preview"]["url"],
+            "file": id,
+            "file_name": name,
+            "size": file["size"],
+            "version": file["version"],
+            "map": map_info(id).await,
+        }));
+    }
+    Reply::json(200, Value::Array(out).to_string())
+}
+
+/// What a map file's w3i says (kept by its bytes' hash: read once).
+async fn map_info(file: &str) -> Value {
+    static CACHE: OnceLock<Mutex<std::collections::HashMap<String, Value>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    let Some(db) = crate::db() else { return Value::Null };
+    let Ok(Some(f)) = db.collection::<Document>("file").find_one(doc! { "_id": file }).await else { return Value::Null };
+    let Ok(sha) = f.get_str("sha256").map(String::from) else { return Value::Null };
+    if let Some(v) = cache.lock().expect("the maps' info").get(&sha) {
+        return v.clone();
+    }
+    let path = crate::files::path_of(&sha);
+    let v = match tokio::task::spawn_blocking(move || wc3_host::map::info(&path)).await {
+        Ok(Ok(i)) => json!({
+            "name": i.name,
+            "author": i.author,
+            "description": i.description.chars().take(1000).collect::<String>(),
+            "players": i.players,
+            "layout": match i.slots.layout { 0 => "melee", 3 => "fixed", _ => "forces" },
+            "forces": i.forces,
+        }),
+        _ => Value::Null,
+    };
+    cache.lock().expect("the maps' info").insert(sha, v.clone());
+    v
 }

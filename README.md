@@ -488,9 +488,24 @@ for 10 minutes ends (the site's: the bot's own idle end is off, its
 players come only after the countdown), and so does a game nobody came
 to in two minutes after it.
 
+Its slots are the site's too, as the game's own lobby has them
+(wc3-host's `Lobby`): a player entering takes the first open slot; they
+change their team, colour, race and handicap as the map's layout allows
+(melee: all, a colour no other slot has; custom forces: the team by
+moving to an open slot of that force, the race if the map lets it be
+chosen; fixed player settings: the slot and the handicap only), or take
+another open slot; the owner makes a slot without a player open, closed
+or a computer (easy, normal, insane) and chooses for a computer. When
+the countdown ends the bot is given the slots (`Game::arrange`), and
+each player joining is put in the slot of their name.
+
 - `GET /api/games`: the games, newest first (name, map, owner, state:
   lobby, countdown, loading, playing; the bot's players, slots; the
-  lobby's `members`, `lobby`: open, countdown, go; `left`: seconds).
+  lobby's `members`, `lobby`: open, countdown, go; `left`: seconds;
+  `layout`: melee, forces, fixed; `teams`: the forces' names, none for
+  melee; `lobby_slots`: each `{kind: player|open|closed|computer, name,
+  owner, ai, team, color, race, race_chosen, handicap}`). Before the game
+  starts, `taken`/`slots` count the site's lobby.
 - `GET /api/games/<id>`: one, with the lobby's `chat` and its LAN
   announcement (`gameinfo`, the game's GAMEINFO in base64, its port 0:
   the launcher puts in its own). Asked by a player of its lobby, it keeps
@@ -499,6 +514,15 @@ to in two minutes after it.
   lobby; one game a user at a time, 32 at most.
 - `POST /api/games/<id>/join`, `/leave`, `/say` (`{text}`), `/start` (the
   owner's: the countdown).
+- `POST /api/games/<id>/slot` (`{slot}`): the player into a free slot;
+  `/set` (`{slot, team | color | race | handicap}`: race by name, human
+  orc undead nightelf random): one's own slot's, or the owner's for a
+  computer's; `/kind` (`{slot, kind: open|closed|computer, ai}`, the
+  owner's). Each answers the slots, or 409 with why not.
+- `GET /api/maps?q=&before=`: the maps a game is hosted from: the posts
+  tagged #map (as `/api/posts` finds them), each its newest map file and
+  what its w3i says (`map`: name, author, description, players, layout,
+  forces), read once a file's bytes (wc3-host's `map::info`).
 - `GET /api/play?game=<id>`: a player's connection, a WebSocket whose
   binary messages are the game's TCP bytes both ways (the launcher
   carries the game's). Signed in by a token (`Authorization: Bearer`),

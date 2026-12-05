@@ -120,6 +120,7 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
     let json = req.header("content-type") == Some("application/json");
     match (&req.method, path) {
         (&Method::GET, "games") => games::list(),
+        (&Method::GET, "maps") => games::maps(req).await,
         (&Method::POST, "games") if json => games::create(req).await,
         (&Method::POST, p) if p.starts_with("games/") && p.matches('/').count() == 2 => {
             let (id, what) = p["games/".len()..].split_once('/').unwrap_or_default();
