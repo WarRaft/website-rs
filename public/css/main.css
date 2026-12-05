@@ -2397,11 +2397,28 @@ a.native-row pre { margin: 4px 0; }
 
 .hidden-pick {
     display: grid;
-    gap: 8px;
+    gap: 10px;
+    padding: 12px var(--gap);
+}
+
+.hidden-pick p {
+    margin: 0;
+}
+
+.hidden-error:empty {
+    display: none;
+}
+
+.hidden-offer:empty {
+    display: none;
+}
+
+.hidden-offer .tag-count {
+    margin-left: 2px;
 }
 
 .hidden-offer {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px 10px;
+    gap: 4px 14px;
 }
