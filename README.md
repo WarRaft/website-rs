@@ -99,7 +99,7 @@ was made is its id's time.
 - `GET /api/tags`: the tags and how many posts have each. `?with=a,b`
   (canonical ids): the tags the posts with all of those have beside
   them, and how many such posts each: a tag's page (`/t/a+b`) offers them
-  under its title (`+#tag n`), each narrowing it by one more tag, only
+  under its title (`#tag n`, a line above saying they narrow it), each narrowing it by one more tag, only
   what finds something.
 - `POST /api/posts` (JSON `{text}`, signed in), `DELETE /api/posts/<id>`
   (the author's own).

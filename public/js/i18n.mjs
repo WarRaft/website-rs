@@ -25,6 +25,7 @@ const STRINGS = {
     'Warcraft III: игры, карты, модели, текстуры.': ['Warcraft III: games, maps, models, textures.', '魔兽争霸 III：游戏、地图、模型、贴图。'],
     // The menu and the chat.
     'Меню': ['Menu', '菜单'],
+    'Сузить поиск: добавьте тег.': ['Narrow the search: add a tag.', '缩小搜索：添加标签。'],
     '#{a} и #{b}: {n}': ['#{a} and #{b}: {n}', '#{a} 和 #{b}：{n}'],
     'Поиск карт…': ['Search maps…', '搜索地图…'],
     'Фильтры': ['Filters', '筛选'],

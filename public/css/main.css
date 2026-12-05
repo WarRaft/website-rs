@@ -2342,7 +2342,11 @@ a.native-row pre { margin: 4px 0; }
     white-space: nowrap;
 }
 
-/* A list's narrowing tags: how many posts each would find. */
+/* A list's narrowing tags: what they do said once above them; how many posts each would find. */
+.narrow-hint {
+    margin-bottom: 6px;
+}
+
 .tag-count {
     margin-left: 4px;
     font-size: 0.8em;
