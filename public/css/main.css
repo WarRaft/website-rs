@@ -31,8 +31,10 @@
 }
 
 :root {
-    scroll-padding-top: 5rem;
+    scroll-padding-top: 1rem;
     --gap: 16px;
+    --side: 232px;
+    --chat: 340px;
     --width: 960px;
     --radius: 6px;
     font-family: system-ui, sans-serif;
@@ -184,61 +186,6 @@ a:hover {
     color: var(--muted);
 }
 
-/* The top: the logo, the sections, the theme and the sign-in; on a
-   phone two rows (the logo and the rest, then the sections' icons).
-   Kept in sight (no scrolling up to go elsewhere); what's scrolled to
-   (a heading, an answer) stops below it. */
-.top {
-    position: sticky;
-    top: 0;
-    z-index: 15;
-    display: flex;
-    align-items: center;
-    gap: var(--gap);
-    padding: 8px var(--gap);
-    background-color: var(--blockBackground);
-}
-
-.logo {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-weight: 600;
-    color: var(--color);
-}
-
-.nav {
-    display: flex;
-    gap: 4px;
-}
-
-.nav a {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 10px;
-    border-radius: var(--radius);
-    color: var(--muted);
-}
-
-.nav a:hover {
-    text-decoration: none;
-    color: var(--color);
-    background-color: var(--background);
-}
-
-.nav a[aria-current] {
-    color: var(--color);
-    background-color: var(--background);
-}
-
-.top-right {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-left: auto;
-}
-
 /* Icons (icons.mjs): the text's colour and size. */
 .icon {
     width: 1.15em;
@@ -315,22 +262,6 @@ lang-switch button[aria-pressed="true"] {
     box-shadow: 0 1px 2px oklch(0 0 0 / 0.25);
 }
 
-/* The top's "new post" (every page): the link's colour; without its
-   name (laptops, phones) a square like the icons beside it. */
-.top-right .new-post {
-    height: 34px;
-    color: var(--link);
-    border-color: var(--link);
-}
-
-/* Where the top's names are off (below 1300 px): the icon alone. */
-@media (max-width: 1299px) {
-    .top-right .new-post {
-        width: 34px;
-        padding: 0;
-    }
-}
-
 /* The tooltip (icons.mjs). */
 .tip {
     position: fixed;
@@ -359,10 +290,386 @@ button:disabled {
     cursor: default;
 }
 
+/* The page's three columns: the menu and the user, the page, the chat;
+   the side ones kept in sight (the page's the window's scrolling). */
+body {
+    display: grid;
+    grid-template-columns: var(--side) minmax(0, 1fr) var(--chat);
+    min-height: 100vh;
+}
+
 #page {
+    width: 100%;
     max-width: var(--width);
-    margin: 0 auto;
+    justify-self: center;
     padding: var(--gap);
+    min-width: 0;
+}
+
+.side,
+.chat {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    background-color: var(--blockBackground);
+}
+
+.side {
+    gap: 12px;
+    padding: 12px;
+    overflow-y: auto;
+}
+
+.logo {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 6px;
+    font-weight: 600;
+    color: var(--color);
+}
+
+.nav {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.nav a,
+.nav button {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 7px 10px;
+    border: none;
+    border-radius: var(--radius);
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    text-align: left;
+    justify-content: flex-start;
+    white-space: nowrap;
+}
+
+.nav a:hover,
+.nav button:hover {
+    text-decoration: none;
+    color: var(--color);
+    background-color: var(--background);
+}
+
+.nav a[aria-current] {
+    color: var(--color);
+    background-color: var(--background);
+    font-weight: 600;
+}
+
+/* "New post" (every page): the link's colour. */
+.side .new-post {
+    justify-content: center;
+    color: var(--link);
+    border-color: var(--link);
+}
+
+/* The user and the switches at the menu's foot. */
+.side-foot {
+    margin-top: auto;
+    display: grid;
+    gap: 10px;
+}
+
+.side .account {
+    flex-wrap: wrap;
+}
+
+.side .account .me {
+    order: -1;
+    flex-basis: 100%;
+    gap: 8px;
+    padding: 4px 6px;
+    border-radius: var(--radius);
+}
+
+.side .account .me:hover {
+    text-decoration: none;
+    background-color: var(--background);
+}
+
+.side .account .name {
+    margin: 0;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.side .account > .button {
+    width: 100%;
+    justify-content: center;
+}
+
+.switches {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+/* The bell's list beside the menu, over the page. */
+.side .notifications {
+    position: fixed;
+    left: calc(var(--side) + 8px);
+    right: auto;
+    top: auto;
+    bottom: 8px;
+}
+
+/* The chat: its rooms' tabs, its lines, what's said. */
+.chat {
+    border-left: 1px solid color-mix(in oklch, var(--muted) 30%, transparent);
+}
+
+.side {
+    border-right: 1px solid color-mix(in oklch, var(--muted) 30%, transparent);
+}
+
+.chat-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 12px 4px;
+}
+
+.close-chat {
+    display: none;
+}
+
+.chat-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 4px 12px 8px;
+}
+
+.chat-tab {
+    max-width: 100%;
+    gap: 6px;
+    padding: 3px 10px;
+    border-color: transparent;
+    border-radius: 999px;
+    font-size: 0.9em;
+    color: var(--muted);
+    background: none;
+}
+
+.chat-tab-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.chat-tab.on {
+    color: var(--color);
+    background-color: var(--background);
+    border-color: color-mix(in oklch, var(--muted) 50%, transparent);
+}
+
+.chat-log {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 4px 12px;
+    overflow-wrap: anywhere;
+}
+
+.chat-line {
+    padding: 2px 0;
+}
+
+.chat-at {
+    margin-right: 6px;
+    font-size: 0.8em;
+    font-variant-numeric: tabular-nums;
+}
+
+.chat-name {
+    font-weight: 600;
+}
+
+.chat-error {
+    color: oklch(0.62 0.17 25);
+    font-size: 0.9em;
+}
+
+.chat-form {
+    display: flex;
+    gap: 6px;
+    margin: 0;
+    padding: 10px 12px;
+    border-top: 1px solid color-mix(in oklch, var(--muted) 30%, transparent);
+}
+
+.chat-input {
+    flex: 1;
+    min-width: 0;
+    font: inherit;
+    color: inherit;
+    padding: 6px 10px;
+    border: 1px solid var(--muted);
+    border-radius: var(--radius);
+    background-color: var(--background);
+}
+
+/* A count of new lines (the chat's buttons, a room's tab). */
+.chat .badge,
+.open-chat .badge {
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: oklch(0.6 0.2 25);
+    color: white;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 18px;
+    text-align: center;
+}
+
+.open-chat .badge[hidden] {
+    display: none;
+}
+
+.nav .open-chat .badge {
+    margin-left: auto;
+}
+
+.bar .open-chat {
+    position: relative;
+}
+
+.bar .open-chat .badge {
+    position: absolute;
+    top: -2px;
+    right: -2px;
+}
+
+/* The phone's bar, the chat's button in the menu, the shade: where
+   there are drawers only. */
+.bar,
+.nav .open-chat,
+.shade {
+    display: none;
+}
+
+/* Narrower: the chat a drawer from the right, opened from the menu. */
+@media (max-width: 1199px) {
+    body {
+        grid-template-columns: var(--side) minmax(0, 1fr);
+    }
+
+    .nav .open-chat {
+        display: flex;
+    }
+
+    .chat {
+        position: fixed;
+        z-index: 30;
+        top: 0;
+        bottom: 0;
+        --drawer: min(var(--chat), 100vw);
+        right: calc(-1 * var(--drawer) - 24px);
+        width: var(--drawer);
+        box-shadow: -8px 0 24px oklch(0 0 0 / 0.3);
+        transition: right 0.2s ease;
+    }
+
+    .chat-open .chat {
+        right: 0;
+    }
+
+    .close-chat {
+        display: inline-flex;
+    }
+
+    .shade {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: 25;
+        background: oklch(0 0 0 / 0.4);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.2s ease;
+    }
+
+    :is(.side-open, .chat-open) .shade {
+        opacity: 1;
+        pointer-events: auto;
+    }
+}
+
+/* Phones: the menu a drawer from the left too; a bar on top with both
+   drawers' buttons. */
+@media (max-width: 860px) {
+    :root {
+        scroll-padding-top: 4rem;
+    }
+
+    body {
+        display: block;
+    }
+
+    .bar {
+        position: sticky;
+        top: 0;
+        z-index: 15;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 6px 8px;
+        background-color: var(--blockBackground);
+        border-bottom: 1px solid color-mix(in oklch, var(--muted) 30%, transparent);
+    }
+
+    .side {
+        position: fixed;
+        z-index: 30;
+        top: 0;
+        bottom: 0;
+        left: calc(-1 * var(--side) - 24px);
+        width: var(--side);
+        box-shadow: 8px 0 24px oklch(0 0 0 / 0.3);
+        transition: left 0.2s ease;
+    }
+
+    .side-open .side {
+        left: 0;
+    }
+
+    .nav .open-chat {
+        display: none;
+    }
+
+    .side .notifications {
+        left: 8px;
+        right: 8px;
+        width: auto;
+    }
+
+    .chat {
+        --drawer: min(400px, 100vw);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .side,
+    .chat,
+    .shade {
+        transition: none;
+    }
 }
 
 .games {
@@ -1280,60 +1587,15 @@ dialog.code-full > pre {
 /* Phones and narrow windows. */
 
 @media (max-width: 860px) {
-    /* The top's right on one line: the switches and gaps narrower. */
-    .top-right {
-        gap: 2px;
-    }
-
-    theme-switch button,
-    lang-switch button {
-        width: 26px;
-    }
-
     .profile {
         flex-direction: column;
         align-items: flex-start;
-    }
-
-    .account .name,
-    .top .label {
-        display: none;
     }
 }
 
 @media (max-width: 600px) {
     :root {
         --gap: 12px;
-        /* The top's two rows. */
-        scroll-padding-top: 7rem;
-    }
-
-    /* The language and the theme on /settings (the palette's link): the
-       top's first row is the logo, "new post" and the account. */
-    .top-right lang-switch,
-    .top-right theme-switch {
-        display: none;
-    }
-
-    .top {
-        flex-wrap: wrap;
-        row-gap: 4px;
-        padding: 6px 8px;
-    }
-
-    .logo .label {
-        display: inline;
-    }
-
-    /* The sections a row of their own, across. */
-    .nav {
-        order: 3;
-        width: 100%;
-        justify-content: space-around;
-    }
-
-    .nav a {
-        padding: 8px 14px;
     }
 
     #page {
@@ -1470,22 +1732,6 @@ lang-switch button {
     font-weight: 600;
 }
 
-/* The narrowest phones (360 px, 320 the oldest): the top's icons
-   narrower too. */
-@media (max-width: 380px) {
-    .top-right .icon-button {
-        width: 30px;
-    }
-
-    .nav {
-        gap: 0;
-    }
-
-    .nav a {
-        padding: 6px 8px;
-    }
-}
-
 /* A reply ends with its text: no margin under its last paragraph. */
 .reply-body > :last-child,
 .reply-body > :last-child > :last-child {
@@ -1589,29 +1835,6 @@ button.danger:hover {
 .nav a.vscode:hover {
     color: var(--color);
     background-color: color-mix(in oklch, oklch(0.62 0.15 245) 22%, transparent);
-}
-
-/* The top's links and buttons on one line each. */
-.nav a,
-.top-right a,
-.top-right button {
-    white-space: nowrap;
-}
-
-/* Laptops: the top on one line, the sections' names off (their icons
-   and tooltips stay, as on a phone), VS Code's kept. */
-@media (min-width: 861px) and (max-width: 1299px) {
-    .nav a:not(.vscode) .label,
-    .top-right .label {
-        display: none;
-    }
-}
-
-/* Narrow laptops: the account's name off too (the avatar stays). */
-@media (min-width: 861px) and (max-width: 979px) {
-    .account .name {
-        display: none;
-    }
 }
 
 /* An author's page: their profiles a row of buttons. */
@@ -1866,3 +2089,8 @@ a.native-row pre { margin: 4px 0; }
 /* A parameter's callout: its name as code. */
 .md .callout-param .callout-title { font-family: ui-monospace, monospace; }
 .md .callout-param { margin: 0.2em 0; padding: 4px 12px; }
+
+/* The menu's switches narrower (its column's width). */
+.side :is(theme-switch, lang-switch) button {
+    width: 24px;
+}

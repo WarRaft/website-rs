@@ -1,6 +1,7 @@
 // Posts: lists by tags, a post with what it answers and its answers, a
 // new post, every tag.
 import {icon} from '../icons.mjs'
+import {chatMap} from '../chat.mjs'
 import {confirmUnder} from '../confirm.mjs'
 import {h, api, me, moreButton} from '../dom.mjs'
 import {size} from './files.mjs'
@@ -380,6 +381,8 @@ export async function post(main, id) {
     const p = v.post
     const title = p.shown?.title ?? p.title
     document.title = `${title ?? tr('Пост')} · WarRaft`
+    // A map's: its room in the chat.
+    if (p.tags.some(t => t.id === 'map')) chatMap(p.id, title ?? '')
     const user = await me()
     // Shown again (a reply made, a post deleted), the place kept.
     const again = hash => {

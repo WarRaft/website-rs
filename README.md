@@ -22,10 +22,16 @@ and the rest, and the games hosted for wc3-launcher's lobby.
 - **Minimal design**: the look is the user's (the theme: light, dark or
   the system's, each made of one background colour the user picks, and
   an accent, the links', its lightness the theme's; `public/css/main.css`,
-  OKLCH), so the pages are plain structure. The top stays in sight. The
-  theme's switch three buttons together (light, the system's, dark:
-  `theme-switch.mjs`); icons SVG (`icons.mjs`, the text's colour), their
-  names as tooltips; on a phone the top two rows, the sections icons.
+  OKLCH), so the pages are plain structure. Three columns, as the
+  launcher's window: on the left the menu (the sections, New post) and
+  at its foot the user (the bell, files, sign out) and the switches; the
+  page in the middle; the chat on the right (`chat.mjs`); the side ones
+  stay in sight, the page scrolls. Narrower than 1200 px the chat is a
+  drawer from the right (the menu's Chat), on a phone (860 px) the menu
+  one from the left too, both opened from a bar on top (the page shaded
+  under; a link followed, Esc or the shade close it). The theme's switch
+  three buttons together (light, the system's, dark: `theme-switch.mjs`);
+  icons SVG (`icons.mjs`, the text's colour), their names as tooltips.
 - **Everything is a post**: a map, a model, a texture, an article and a
   comment alike, one kind of thing (MongoDB, the database `warraft`).
 - **Posts form a graph**: any post may answer any number of others (a
@@ -84,8 +90,9 @@ was made is its id's time.
   `GET /api/notifications` the newest 30 and the unread count; `POST
   /api/notifications/<id>/read` one read (followed from the bell),
   `POST /api/notifications/read` all ("Прочитать все"). `GET /api/ws`, a WebSocket (signed
-  in, from this site's pages: Origin is Host), says the unread count and
-  each new one as it's made, to every open tab: the bell in the top
+  in, from this site's pages: Origin is Host; else no one's, the chat
+  read only), says the unread count and
+  each new one as it's made, to every open tab: the bell in the menu
   shows them without a reload (pinged every 30 s; nginx passes the
   Upgrade for that one path).
 - `GET /api/tags`: the tags and how many posts have each.
@@ -451,8 +458,8 @@ none, bytes of no blob, `tmp` a day old.
 The site speaks Russian, English and Chinese (`public/js/i18n.mjs`): a
 text is written in Russian where it's shown, `t('Карты')`, and is its
 own key; `STRINGS` gives it in English and Chinese (`{name}` a value put
-in). The top's switch (RU EN 中, `lang-switch.mjs`) changes it at once,
-nothing reloaded: the top, the account and the page drawn again. It's
+in). The menu's switch (RU EN 中, `lang-switch.mjs`) changes it at once,
+nothing reloaded: the menu, the account, the chat and the page drawn again. It's
 kept (`localStorage`), else the browser's, else English. What's being
 written isn't lost: a post's form keeps its draft in the tab
 (`sessionStorage`) as it's typed, till it's sent or the form closed, and
@@ -532,7 +539,10 @@ each player joining is put in the slot of their name.
 
 ## Chat
 
-`src/chat.rs`: chat rooms, the launcher's right column (the pages' later):
+`src/chat.rs`: chat rooms, the right column of the launcher and of the
+pages (`public/js/chat.mjs`: everyone's always, a map's while its post is
+shown; its new lines counted on its tab, and on the chat's buttons while
+the drawer's closed):
 `global` (the site's), `map:<post id>` (a map's: whoever plays it or
 wants to), `game:<id>` (a hosted game's players: its lobby's chat, which
 goes on through the game). The first two are kept in Mongo (`chat`), the

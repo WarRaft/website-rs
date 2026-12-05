@@ -78,6 +78,7 @@ function bell() {
         removeEventListener('click', outside)
     }
     const offLive = listen(msg => {
+        if (msg.type !== 'unread' && msg.type !== 'notification') return
         count(msg.unread ?? 0)
         // Open: the new one on top.
         if (msg.type === 'notification' && msg.item && !panel.hidden) {

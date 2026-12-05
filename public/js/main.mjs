@@ -17,6 +17,7 @@ import {postHistory} from './pages/history.mjs'
 import {user} from './pages/user.mjs'
 import {authorsPage, author} from './pages/authors.mjs'
 import {nativesPage} from './pages/natives.mjs'
+import {chat, chatMap, chatSeen, chatStart} from './chat.mjs'
 
 /** @type {Record<string, (main: HTMLElement) => void>} */
 const routes = {
@@ -55,6 +56,9 @@ function show() {
         a.toggleAttribute('aria-current', a.getAttribute('href') === path)
     }
     main.replaceChildren()
+    // A page followed: the drawers closed; a map's room only on its post.
+    drawer(null)
+    chatMap(null)
     // A list's page gives it its tags (posts.mjs tagged).
     document.querySelector('.new-post').href = '/new'
     // Kept long by folding (posts.mjs keepInPlace): a new page its own length.
@@ -116,15 +120,36 @@ addEventListener('scroll', () => {
         if (decodeURIComponent(location.hash.slice(1)) !== at) history.replaceState(history.state, '', location.pathname + location.search + (at ? `#${at}` : ''))
     })
 }, {passive: true})
-// The top's icons (named in its HTML).
+/**
+ * The drawers (narrower windows): the menu's (`side`), the chat's
+ * (`chat`), none; one at a time, the page shaded under it.
+ */
+function drawer(which) {
+    document.body.classList.toggle('side-open', which === 'side')
+    document.body.classList.toggle('chat-open', which === 'chat')
+    for (const b of document.querySelectorAll('.open-side')) b.setAttribute('aria-expanded', String(which === 'side'))
+    for (const b of document.querySelectorAll('.open-chat')) b.setAttribute('aria-expanded', String(which === 'chat'))
+    if (which === 'chat') chatSeen()
+}
+addEventListener('click', e => {
+    if (e.target.closest('.open-side')) drawer(document.body.classList.contains('side-open') ? null : 'side')
+    else if (e.target.closest('.open-chat')) drawer(document.body.classList.contains('chat-open') ? null : 'chat')
+    else if (e.target.closest('.shade, .close-chat')) drawer(null)
+})
+addEventListener('keydown', e => { if (e.key === 'Escape') drawer(null) })
+
+// The menu's icons (named in its HTML).
 for (const el of document.querySelectorAll('[data-icon]')) el.prepend(icon(el.dataset.icon))
 translateStatic()
+chat(document.querySelector('.chat'))
+chatStart()
 show()
 toHash()
 account(document.querySelector('.account'))
 // Another language: the top, the account and the page drawn in it.
 onLang(() => {
     translateStatic()
+    chat(document.querySelector('.chat'))
     show()
     account(document.querySelector('.account'))
 })

@@ -22,32 +22,43 @@
     <script type="module" src="/0/js/main.mjs"></script>
 </head>
 <body>
-<header class="top">
+<!-- Three columns (desktop): the menu and the user on the left, the page,
+     the chat on the right. Narrower: the chat a drawer from the right;
+     phones: the menu one from the left too, opened from the bar. -->
+<header class="bar">
+    <button class="icon-button open-side" type="button" data-icon="menu" data-t-tip="Меню" aria-label="Меню"></button>
+    <a class="logo" href="/"><img src="/0/icon.svg" alt="" width="26" height="26"><span class="label">WarRaft</span></a>
+    <button class="icon-button open-chat" type="button" data-icon="chat" data-t-tip="Чат" aria-label="Чат"><span class="badge" hidden></span></button>
+</header>
+<aside class="side">
     <a class="logo" href="/"><img src="/0/icon.svg" alt="" width="28" height="28"><span class="label">WarRaft</span></a>
-    <!-- Icons from icons.mjs (main.mjs); on a phone the icons only, their
-         names as tooltips. -->
+    <!-- Icons from icons.mjs (main.mjs). -->
     <nav class="nav">
-        <a href="/" data-icon="games" data-t-tip="Игры"><span class="label" data-t="Игры">Игры</span></a>
-        <a href="/maps" data-icon="map" data-t-tip="Карты"><span class="label" data-t="Карты">Карты</span></a>
-        <a href="/models" data-icon="model" data-t-tip="Модели"><span class="label" data-t="Модели">Модели</span></a>
-        <a href="/textures" data-icon="image" data-t-tip="Текстуры"><span class="label" data-t="Текстуры">Текстуры</span></a>
-        <a href="/tags" data-icon="tag" data-t-tip="Теги"><span class="label" data-t="Теги">Теги</span></a>
-        <a href="/authors" data-icon="user" data-t-tip="Авторы"><span class="label" data-t="Авторы">Авторы</span></a>
-        <a href="/natives" data-icon="code" data-t-tip="Нативы"><span class="label" data-t="Нативы">Нативы</span></a>
+        <a href="/" data-icon="games"><span class="label" data-t="Игры">Игры</span></a>
+        <a href="/maps" data-icon="map"><span class="label" data-t="Карты">Карты</span></a>
+        <a href="/models" data-icon="model"><span class="label" data-t="Модели">Модели</span></a>
+        <a href="/textures" data-icon="image"><span class="label" data-t="Текстуры">Текстуры</span></a>
+        <a href="/tags" data-icon="tag"><span class="label" data-t="Теги">Теги</span></a>
+        <a href="/authors" data-icon="user"><span class="label" data-t="Авторы">Авторы</span></a>
+        <a href="/natives" data-icon="code"><span class="label" data-t="Нативы">Нативы</span></a>
         <!-- The editor's extension: maps made and published from it. -->
         <a class="vscode" href="https://marketplace.visualstudio.com/items?itemName=WarRaft.wc3" target="_blank" rel="noopener" data-icon="code" data-t-tip="Расширение WarRaft для VS Code: карты, публикация"><span class="label">VS Code</span></a>
+        <!-- Where the chat is a drawer and the bar isn't there. -->
+        <button class="open-chat" type="button" data-icon="chat"><span class="label" data-t="Чат">Чат</span><span class="badge" hidden></span></button>
     </nav>
-    <div class="top-right">
-        <!-- On every page; a list's page gives it its tags (posts.mjs). -->
-        <a class="button new-post" href="/new" data-icon="plus" data-t-tip="Новый пост"><span class="label" data-t="Новый пост">Новый пост</span></a>
-        <!-- On a phone the switches are on /settings (the top would be
-             wider than the screen). -->
-        <lang-switch></lang-switch>
-        <theme-switch></theme-switch>
-        <a class="icon-button" href="/settings" data-icon="palette" data-t-tip="Настройки" aria-label="Настройки"></a>
+    <!-- On every page; a list's page gives it its tags (posts.mjs). -->
+    <a class="button new-post" href="/new" data-icon="plus"><span class="label" data-t="Новый пост">Новый пост</span></a>
+    <div class="side-foot">
         <span class="account"></span>
+        <div class="switches">
+            <lang-switch></lang-switch>
+            <theme-switch></theme-switch>
+            <a class="icon-button" href="/settings" data-icon="palette" data-t-tip="Настройки" aria-label="Настройки"></a>
+        </div>
     </div>
-</header>
+</aside>
 <main id="page"></main>
+<aside class="chat"></aside>
+<div class="shade"></div>
 </body>
 </html>
