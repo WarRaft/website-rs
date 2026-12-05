@@ -17,48 +17,21 @@ pub fn slug(s: &str) -> String {
     md::slug(s)
 }
 
-/// A line's heading: its level (1-3) and words.
-fn heading(line: &str) -> Option<(usize, &str)> {
-    let level = line.chars().take_while(|&c| c == '#').count();
-    let rest = line[level..].strip_prefix(' ')?;
-    ((1..=3).contains(&level) && !rest.trim().is_empty()).then_some((level, rest.trim()))
-}
-
-/// `body`'s section under the heading `anchor` (a slug) and the
-/// heading's words, or None; the whole body for no anchor. Code blocks'
-/// `#` lines aren't headings.
+/// `body`'s section under the heading `anchor` (its id, as the page
+/// gives it: md-rs's) and the heading's words, or None; the whole body
+/// for no anchor. Only the document's own headings (not quoted, not in
+/// code): from after its line to the next of its level or higher.
 pub fn section(body: &str, anchor: &str) -> Option<(String, String)> {
     if anchor.is_empty() {
         return Some((body.trim().to_string(), String::new()));
     }
-    let mut fenced = false;
-    let mut start: Option<(usize, &str)> = None;
-    let mut out = Vec::new();
-    // Ids as the page gives them: a heading's slug, one met again `-2`, `-3` …
-    let mut ids = std::collections::HashSet::new();
-    let mut id = |words: &str| {
-        let base = slug(words);
-        let mut id = base.clone();
-        let mut k = 2;
-        while !ids.insert(id.clone()) {
-            id = format!("{base}-{k}");
-            k += 1;
-        }
-        id
-    };
-    for line in body.lines() {
-        if line.trim_start().starts_with("```") {
-            fenced = !fenced;
-        }
-        let h = if fenced { None } else { heading(line) };
-        match (start, h) {
-            (None, Some((level, words))) if id(words) == anchor => start = Some((level, words)),
-            (Some((level, _)), Some((l, _))) if l <= level => break,
-            (Some(_), _) => out.push(line),
-            _ => {}
-        }
-    }
-    start.map(|(_, words)| (out.join("\n").trim().to_string(), words.to_string()))
+    let doc = md::Doc::new(body);
+    let hs: Vec<_> = doc.headings().into_iter().filter(|h| h.top).collect();
+    let i = hs.iter().position(|h| h.id == anchor)?;
+    let h = &hs[i];
+    let end = hs[i + 1..].iter().find(|n| n.level <= h.level).map_or(body.len(), |n| doc.byte(n.from));
+    let start = doc.byte(h.to).min(end);
+    Some((body[start..end].trim().to_string(), h.words.trim().to_string()))
 }
 
 /// GET /api/include?id=<post>&h=<heading's slug>: `{id, title, heading,

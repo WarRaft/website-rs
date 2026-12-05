@@ -67,8 +67,8 @@ GitHub's markdown takes HTML, say the rest, so any post can be a file
 Each at a line's start, outside code blocks and a `>>> ` quote, across
 lines if it likes; the lists split at whitespace (a tag is one word),
 given more than once together; one title, preview, minimap. The server
-reads them (`src/meta.rs`) by the rules of the page's parser
-(`public/js/md.mjs` `META`): a title (none for a comment), up to 10
+reads them (`src/meta.rs`) from md-rs's tree (the site's Markdown,
+as the page reads it; `META`): a title (none for a comment), up to 10
 tags, up to 10 posts it answers, the poster's files, a map's pictures
 (images of the poster's: the preview, a map may have none, and the
 minimap, WebP from VS Code; shown side by side above the text and as
@@ -173,7 +173,7 @@ text (Translate under the post puts it in a reply's form:
 its elements but the title taken out) with what the translator knows
 translated and the rest left as it is.
 
-- Units: the text is cut as the page's parser reads it (`units.rs`):
+- Units: the text is cut by md-rs's tree, as the page reads it (`units.rs`):
   the title, each heading, small text, list item, table cell, callout's
   title, quoted line, paragraph (plain lines between empty ones). Code
   blocks, formulas' blocks, includes, the other elements and the marks
@@ -363,8 +363,11 @@ session a random key in an HttpOnly cookie, only its SHA-256 in
 
 ## Markdown
 
-A post's text is markdown as Discord writes it, read by our own parser
-(`public/js/md.mjs`, no DOM: the extension may use it too): `#`, `##`,
+A post's text is markdown as Discord writes it, read by our own parser:
+its rules' source is [md-rs](../md-rs) (the server's: every reading of a
+text here is its tree; what the server says about a text is what the page
+shows), `public/js/md.mjs` (no DOM: the extension may use it too) follows
+it, and md-rs's check-js.sh compares the two: `#`, `##`,
 `###` headings, `-#` small text, `>` and `>>>` quotes, `-`, `*`, `1.`
 lists, callouts (a quote whose first line is `> [!NOTE]`, `[!TIP]`,
 `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]`, GitHub's and Obsidian's,

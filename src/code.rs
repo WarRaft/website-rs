@@ -1,5 +1,6 @@
-//! A post's code checked: its ```jass (and ```vjass) blocks read by the
-//! plugin's parser (jass-rs), in quotes too. Only what's written wrong
+//! A post's code checked: its ```jass (and ```vjass) blocks (md-rs's,
+//! as the page shows them) read by the plugin's parser (jass-rs), in
+//! quotes too. Only what's written wrong
 //! (the syntax): the game's natives aren't known here, so a name isn't
 //! checked. A block may be a piece of a function (a post's example): read
 //! whole, else as a function's body. Never refused for it: told (the
@@ -18,51 +19,27 @@ pub struct Problem {
     pub message: String,
 }
 
-/// A code block: its language's dialect, its first line's number (from
-/// 1), its lines' indent in the text (a quote's `> `) and its code.
+/// A code block (md-rs's, in quotes too): its language's dialect, its
+/// first line's number (from 1), its lines' indent in the text (a quote's
+/// `> `) and its code.
 fn blocks(text: &str) -> Vec<(Dialect, usize, usize, String)> {
-    let lines: Vec<&str> = text.lines().collect();
-    // A line's content (after a quote's `> `) and whether it's quoted.
-    let content = |l: &str| -> (bool, String) {
-        match l.strip_prefix("> ") {
-            Some(c) => (true, c.to_string()),
-            None if l == ">" => (true, String::new()),
-            None => (false, l.to_string()),
-        }
-    };
+    let doc = md::Doc::new(text);
     let mut out = Vec::new();
-    let mut i = 0;
-    while i < lines.len() {
-        let (quoted, c) = content(lines[i]);
-        let dialect = match c.strip_prefix("```").map(str::trim) {
-            Some("jass") => Some(Dialect::Jass),
-            Some("vjass") => Some(Dialect::VJass),
-            _ => None,
+    doc.root.each(&mut |n, depth| {
+        let md::Kind::Codeblock { lang } = &n.kind else { return };
+        let dialect = match lang.trim() {
+            "jass" => Dialect::Jass,
+            "vjass" => Dialect::VJass,
+            _ => return,
         };
-        let Some(dialect) = dialect else {
-            i += 1;
-            continue;
-        };
-        let mut code = Vec::new();
-        let mut j = i + 1;
-        let mut closed = false;
-        while j < lines.len() {
-            let (q, c) = content(lines[j]);
-            if q != quoted {
-                break;
-            }
-            if c.trim_start().starts_with("```") {
-                closed = true;
-                break;
-            }
-            code.push(c);
-            j += 1;
-        }
-        if closed {
-            out.push((dialect, i + 2, if quoted { 2 } else { 0 }, code.join("\n")));
-        }
-        i = j + 1;
-    }
+        let texts: Vec<(usize, usize)> = n.parts.iter().filter_map(|p| if let md::Part::Text(a, b) = p { Some((*a, *b)) } else { None }).collect();
+        let code: String = texts.iter().map(|(a, b)| doc.text(*a, *b)).collect();
+        let code = code.strip_suffix('\n').unwrap_or(&code).to_string();
+        // Its first line: the one after the line it opens on.
+        let open = n.parts.first().map_or(n.from, |p| if let md::Part::Mark(_, b) = p { *b } else { n.from });
+        let first = 1 + doc.chars()[..open.min(doc.chars().len())].iter().filter(|c| **c == '\n').count();
+        out.push((dialect, first, if depth > 1 { 2 } else { 0 }, code));
+    });
     out
 }
 

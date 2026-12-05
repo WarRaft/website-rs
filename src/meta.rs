@@ -9,9 +9,9 @@
 //! README.md); and in an answer, proposals to the post it answers:
 //! `<tags add>`, `<tags rm>`, `<author add>`, `<author rm>` (closed by
 //! `</tags>`, `</author>`; proposals.rs).
-//! Read by the rules of the page's parser (public/js/md.mjs `META`): at a
-//! line's start, outside code blocks and a `>>> ` quote; `<name>` to
-//! `</name>`, across lines; what's after it on its line is text.
+//! Read by md-rs (the site's Markdown, `META`): at a line's start of the
+//! document's own level (not in code, quotes, tables, formulas); `<name>`
+//! to `</name>`, across lines; what's after it on its line is text.
 
 /// A post's elements read.
 #[derive(Debug, Default, PartialEq)]
@@ -79,83 +79,49 @@ pub struct Span {
     pub line_end: usize,
 }
 
-/// The element at `at` (a line's start).
-fn element(src: &str, at: usize) -> Option<Span> {
-    let rest = &src[at..];
-    let (name, closer) = NAMES.iter().find(|(n, _)| rest.starts_with('<') && rest[1..].starts_with(*n) && rest[1 + n.len()..].starts_with('>'))?;
-    let open = at + name.len() + 2;
-    let close = open + src[open..].find(&format!("</{closer}>"))?;
-    let after = close + closer.len() + 3;
-    Some(Span { name, start: at, open, close, after, line_end: line_end(src, after) })
-}
-
 /// The line's end after `at` (its `\n`, or the text's end).
 fn line_end(src: &str, at: usize) -> usize {
     src[at..].find('\n').map_or(src.len(), |i| at + i)
 }
 
-/// A text's pieces in order: its elements, and the text between (what's
-/// after an element on its line is text).
-enum Piece<'a> {
-    Text(&'a str),
-    Element(Span),
-}
-
-fn walk<'a>(src: &'a str, mut f: impl FnMut(Piece<'a>) -> Result<(), String>) -> Result<(), String> {
-    let mut at = 0;
-    let upto = |e: usize| (e + 1).min(src.len());
-    while at < src.len() {
-        let end = line_end(src, at);
-        let line = &src[at..end];
-        // A code block: to its closing ```, then its line's rest.
-        if line.starts_with("```")
-            && let Some(c) = src[at + 3..].find("```")
-        {
-            let e = line_end(src, at + 3 + c + 3);
-            f(Piece::Text(&src[at..upto(e)]))?;
-            at = e + 1;
-            continue;
-        }
-        // The rest quoted: nothing in it is the post's.
-        if line.starts_with(">>> ") {
-            return f(Piece::Text(&src[at..]));
-        }
-        if let Some(e) = element(src, at) {
-            f(Piece::Element(e))?;
-            f(Piece::Text(&src[e.after..upto(e.line_end)]))?;
-            at = e.line_end + 1;
-            continue;
-        }
-        f(Piece::Text(&src[at..upto(end)]))?;
-        at = end + 1;
-    }
-    Ok(())
-}
-
-/// The elements of `src`, in order.
+/// The elements of `src`, in order (md-rs's: at a line's start of the
+/// document's own level, not in code, quotes or tables).
 pub fn spans(src: &str) -> Vec<Span> {
-    let mut out = Vec::new();
-    let _ = walk(src, |p| {
-        if let Piece::Element(e) = p {
-            out.push(e);
-        }
-        Ok(())
-    });
-    out
+    let doc = md::Doc::new(src);
+    doc.root
+        .parts
+        .iter()
+        .filter_map(|p| match p {
+            md::Part::Node(n) => match &n.kind {
+                md::Kind::Meta { name } => {
+                    let name = NAMES.iter().find(|(n, _)| n == name)?.0;
+                    let open = match n.parts.first() {
+                        Some(md::Part::Mark(_, e)) => *e,
+                        _ => n.from,
+                    };
+                    let close = match n.parts.last() {
+                        Some(md::Part::Mark(c, _)) => *c,
+                        _ => n.to,
+                    };
+                    let after = doc.byte(n.to);
+                    Some(Span { name, start: doc.byte(n.from), open: doc.byte(open), close: doc.byte(close), after, line_end: line_end(src, after) })
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
 }
 
 /// `src` read; an error for an element given twice that's one
 /// (a title, a preview, a minimap, an author proposed).
 pub fn parse(src: &str) -> Result<Meta, String> {
     let mut m = Meta::default();
-    walk(src, |p| {
-        let e = match p {
-            Piece::Text(t) => {
-                m.body.push_str(t);
-                return Ok(());
-            }
-            Piece::Element(e) => e,
-        };
+    let mut at = 0;
+    for e in spans(src) {
+        // The text without them.
+        m.body.push_str(&src[at..e.start]);
+        at = e.after;
         let name = e.name;
         let value = src[e.open..e.close].trim();
         let one = |slot: &mut Option<String>| match slot {
@@ -192,8 +158,8 @@ pub fn parse(src: &str) -> Result<Meta, String> {
             "map" => m.map = true,
             _ => list(&mut m.files),
         }
-        Ok(())
-    })?;
+    }
+    m.body.push_str(&src[at..]);
     Ok(m)
 }
 
@@ -265,64 +231,22 @@ pub fn authors_without(src: &str, gone: impl Fn(&str) -> bool) -> String {
     out
 }
 
-/// Who a text mentions, as the page's parser reads it (md.mjs): `@name`
-/// (2 to 32 of letters, digits, `_` `.`; not after a letter or digit)
-/// and `<@id>` (Discord's), not in code (``` blocks, `inline`).
-/// Names and ids, each once.
+/// Who a text mentions (md-rs's `@name`, `<@id>`; not in code): names
+/// and ids, each once.
 pub fn mentions(src: &str) -> (Vec<String>, Vec<String>) {
-    let word = |c: char| c.is_alphanumeric();
-    let name_char = |c: char| c.is_alphanumeric() || c == '_' || c == '.';
     let (mut names, mut ids) = (Vec::new(), Vec::new());
-    let chars: Vec<char> = src.chars().collect();
-    let run = |at: usize| chars[at..].iter().take_while(|c| **c == '`').count();
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        if c == '`' {
-            // Code: to its closing run of as many backticks.
-            let n = run(i);
-            let mut j = i + n;
-            let close = loop {
-                if j >= chars.len() {
-                    break None;
-                }
-                if chars[j] == '`' {
-                    let m = run(j);
-                    if m == n {
-                        break Some(j + m);
-                    }
-                    j += m;
-                } else {
-                    j += 1;
-                }
+    md::Doc::new(src).root.each(&mut |n, _| {
+        if let md::Kind::Mention { name, id } = &n.kind {
+            let (list, v): (&mut Vec<String>, _) = match (name, id) {
+                (Some(v), _) => (&mut names, v),
+                (_, Some(v)) => (&mut ids, v),
+                _ => return,
             };
-            i = close.unwrap_or(i + n);
-            continue;
-        }
-        if c == '@' && !(i > 0 && word(chars[i - 1])) {
-            let n = chars[i + 1..].iter().take_while(|c| name_char(**c)).count();
-            if n >= 2 {
-                let name: String = chars[i + 1..i + 1 + n.min(32)].iter().collect();
-                if !names.contains(&name) {
-                    names.push(name);
-                }
-                i += 1 + n;
-                continue;
+            if !list.contains(v) {
+                list.push(v.clone());
             }
         }
-        if c == '<' && chars.get(i + 1) == Some(&'@') {
-            let n = chars[i + 2..].iter().take_while(|c| c.is_ascii_digit()).count();
-            if (5..=20).contains(&n) && chars.get(i + 2 + n) == Some(&'>') {
-                let id: String = chars[i + 2..i + 2 + n].iter().collect();
-                if !ids.contains(&id) {
-                    ids.push(id);
-                }
-                i += 3 + n;
-                continue;
-            }
-        }
-        i += 1;
-    }
+    });
     (names, ids)
 }
 

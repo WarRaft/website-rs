@@ -74,16 +74,23 @@ pub fn parse(line: &str) -> Result<Decl, String> {
     Ok(Decl { kind: "global", name: ident(name).ok_or_else(bad)?.to_string(), params: Vec::new() })
 }
 
-/// The `> [!PARAM] name` callouts of a text naming no argument of `d`: the first.
+/// The `> [!PARAM] name` callouts of a text (md-rs's) naming no argument
+/// of `d`: the first.
 pub fn unknown_param(d: &Decl, body: &str) -> Option<String> {
-    body.lines()
-        .filter_map(|l| {
-            let r = l.trim_start().strip_prefix("> [!")?;
-            r.get(..6).filter(|k| k.eq_ignore_ascii_case("param]")).map(|_| r[6..].trim())
-        })
-        .filter_map(|r| r.split_whitespace().next())
-        .find(|n| !d.params.iter().any(|p| p == n))
-        .map(String::from)
+    let doc = md::Doc::new(body);
+    let mut out = None;
+    doc.root.each(&mut |n, _| {
+        if out.is_some() || !matches!(&n.kind, md::Kind::CalloutTitle { kind } if kind == "param") {
+            return;
+        }
+        let words = doc.words(n);
+        if let Some(name) = words.split_whitespace().next()
+            && !d.params.iter().any(|p| p == name)
+        {
+            out = Some(name.to_string());
+        }
+    });
+    out
 }
 
 /// A post's native read from its text: (its name, the declaration as
@@ -148,7 +155,7 @@ fn row_json(d: &Document) -> serde_json::Value {
     json!({ "name": d.get_str("_id").ok(), "declaration": d.get_str("declaration").ok(), "post": d.get_object_id("post").map(|o| o.to_hex()).ok() })
 }
 
-/// The names a text's code has (its ```jass, ```vjass, ```zinc,
+/// The names a text's code has (md-rs's ```jass, ```vjass, ```zinc,
 /// ```lua blocks' words, and an `inline` code that's one word): what a
 /// native's post is found used by (`idents`), each once, 2000 at most.
 pub fn idents(text: &str) -> Vec<String> {
@@ -158,25 +165,11 @@ pub fn idents(text: &str) -> Vec<String> {
             out.push(w.to_string());
         }
     };
-    let words = |s: &str, add: &mut dyn FnMut(&str)| {
-        for w in s.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
-            add(w);
-        }
-    };
-    let mut code: Option<bool> = None;
-    for line in text.lines() {
-        // A quote's (a callout's) lines: what's after its marks.
-        let line = line.trim_start().trim_start_matches(|c: char| c == '>' || c == ' ');
-        let t = line;
-        if let Some(rest) = t.strip_prefix("```") {
-            code = match code {
-                Some(_) => None,
-                None => Some(matches!(rest.trim().to_lowercase().as_str(), "jass" | "vjass" | "zinc" | "j" | "lua")),
-            };
-            continue;
-        }
-        match code {
-            Some(true) => {
+    let doc = md::Doc::new(text);
+    let texts = |n: &md::Node| -> String { n.parts.iter().filter_map(|p| if let md::Part::Text(a, b) = p { Some(doc.text(*a, *b)) } else { None }).collect() };
+    doc.root.each(&mut |n, _| match &n.kind {
+        md::Kind::Codeblock { lang } if matches!(lang.trim().to_lowercase().as_str(), "jass" | "vjass" | "zinc" | "j" | "lua") => {
+            for line in texts(n).lines() {
                 // Not in its comments, strings and rawcodes.
                 let mut s = String::new();
                 let mut quote: Option<char> = None;
@@ -193,18 +186,20 @@ pub fn idents(text: &str) -> Vec<String> {
                         None => s.push(c),
                     }
                 }
-                words(&s, &mut add);
-            }
-            Some(false) => {}
-            None => {
-                for (n, part) in line.split('`').enumerate() {
-                    if n % 2 == 1 && ident(part.trim_end_matches("()")).is_some() {
-                        add(part.trim_end_matches("()"));
-                    }
+                for w in s.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
+                    add(w);
                 }
             }
         }
-    }
+        md::Kind::Code => {
+            let t = texts(n);
+            let w = t.trim_end_matches("()");
+            if ident(w).is_some() {
+                add(w);
+            }
+        }
+        _ => {}
+    });
     out
 }
 

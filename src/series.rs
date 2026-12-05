@@ -1,6 +1,6 @@
 //! A series (a book): posts read in an order, the order a numbered list
 //! of links in the post they answer (its contents): `1. [[Title]]` (or a
-//! link to `/post/<id>`), one an item. A post there gets its place: the
+//! link to `/post/<id>`), one an item (a list as the page draws it, md-rs's). A post there gets its place: the
 //! contents' post, the one before and after it (`GET /api/posts/<id>`'s
 //! `series`). Nothing to write but the contents.
 
@@ -16,29 +16,31 @@ pub enum Item {
     Id(ObjectId),
 }
 
-/// A text's contents: its numbered list items' first link to a post, in order.
+/// A text's contents (md-rs's): its numbered lists' items' first link to
+/// a post (`[[Title]]`, or a link to `/post/<id>`), in order.
 pub fn contents(text: &str) -> Vec<Item> {
+    let doc = md::Doc::new(text);
     let mut out = Vec::new();
-    for line in text.lines() {
-        let t = line.trim_start();
-        let digits = t.chars().take_while(char::is_ascii_digit).count();
-        if digits == 0 || !t[digits..].starts_with(['.', ')']) {
-            continue;
+    doc.root.each(&mut |list, _| {
+        if !matches!(list.kind, md::Kind::List { ordered: true }) {
+            return;
         }
-        let rest = &t[digits + 1..];
-        let wiki = rest.find("[[").and_then(|a| rest[a + 2..].find("]]").map(|b| (a, &rest[a + 2..a + 2 + b])));
-        let post = rest.find("/post/").and_then(|a| {
-            let hex: String = rest[a + 6..].chars().take(24).collect();
-            ObjectId::parse_str(&hex).ok().map(|id| (a, id))
-        });
-        let title = wiki.map(|(a, body)| (a, body.split(['|', '#']).next().unwrap_or("").trim().to_string())).filter(|(_, t)| !t.is_empty());
-        match (title, post) {
-            (Some((a, t)), Some((b, id))) => out.push(if a < b { Item::Title(t) } else { Item::Id(id) }),
-            (Some((_, t)), None) => out.push(Item::Title(t)),
-            (None, Some((_, id))) => out.push(Item::Id(id)),
-            (None, None) => {}
+        for p in &list.parts {
+            let md::Part::Node(item) = p else { continue };
+            let mut first = None;
+            item.each(&mut |n, _| {
+                if first.is_some() {
+                    return;
+                }
+                first = match &n.kind {
+                    md::Kind::Wiki { title, .. } if !title.trim().is_empty() => Some(Item::Title(title.trim().to_string())),
+                    md::Kind::Link { href } | md::Kind::Url { href } => href.find("/post/").and_then(|a| ObjectId::parse_str(href[a + 6..].chars().take(24).collect::<String>()).ok()).map(Item::Id),
+                    _ => None,
+                };
+            });
+            out.extend(first);
         }
-    }
+    });
     out
 }
 

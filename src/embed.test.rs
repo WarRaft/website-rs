@@ -3,8 +3,10 @@ use super::*;
 #[test]
 fn plain_markdown() {
     let md = "# Last Guards\n\nA **survival** map: [download](https://x/y) it.\n![shot](/files/a/b.png)\n```\ncode()\n```\n> quoted _words_\n- one\n* two";
-    assert_eq!(plain(md), "Last Guards\nA survival map: download it.\nquoted words\none\ntwo");
-    assert_eq!(plain("> [!WARNING] Careful\n> [!note]\n> words"), "Careful\nwords");
+    // No pictures in the site's Markdown (a post's files are): `!` and a link, as the page shows it.
+    assert_eq!(plain(md), "Last Guards\nA survival map: download it.\n!shot\nquoted words\none\ntwo");
+    // A callout is its quote's first line: a later `[!note]` is its text.
+    assert_eq!(plain("> [!WARNING] Careful\n> [!note]\n> words"), "Careful\n[!note]\nwords");
     assert_eq!(plain("See [[JASS: types#null]], [[#Loops|below]] and [[Maps]]."), "See JASS: types › null, below and Maps.");
 }
 

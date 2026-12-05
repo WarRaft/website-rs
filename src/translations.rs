@@ -184,55 +184,18 @@ pub fn chain_of(given: &str) -> Vec<String> {
     out
 }
 
-/// What the words of a unit keep: its inline code, links' addresses,
-/// formulas and `@words` (sorted: their order may change).
+/// What the words of a unit keep (md-rs's): its inline code, links'
+/// addresses, formulas and `@names` (sorted: their order may change).
 fn fixed(text: &str) -> Vec<String> {
+    let doc = md::Doc::new(text);
     let mut out = Vec::new();
-    let mut rest = text;
-    // `code`: to the same run of backticks.
-    while let Some(i) = rest.find('`') {
-        let n = rest[i..].bytes().take_while(|c| *c == b'`').count();
-        let ticks = "`".repeat(n);
-        match rest[i + n..].find(&ticks) {
-            Some(j) => {
-                out.push(rest[i..i + n + j + n].to_string());
-                rest = &rest[i + n + j + n..];
-            }
-            None => break,
-        }
-    }
-    let plain: String = {
-        // The text without its code (its words aren't these).
-        let mut s = text.to_string();
-        for c in &out {
-            s = s.replacen(c.as_str(), " ", 1);
-        }
-        s
-    };
-    let mut at = 0;
-    while let Some(i) = plain[at..].find("](") {
-        let start = at + i + 2;
-        let Some(j) = plain[start..].find(')') else { break };
-        out.push(format!("]({})", &plain[start..start + j]));
-        at = start + j;
-    }
-    let mut at = 0;
-    while let Some(i) = plain[at..].find("<math>") {
-        let start = at + i;
-        let Some(j) = plain[start..].find("</math>") else { break };
-        out.push(plain[start..start + j + 7].to_string());
-        at = start + j + 7;
-    }
-    for w in plain.split_whitespace() {
-        if (w.starts_with("https://") || w.starts_with("http://")) && !w.contains("](") {
-            out.push(w.trim_end_matches([')', '.', ',', ';', ':']).to_string());
-        }
-        if let Some(rest) = w.strip_prefix('@')
-            && rest.chars().next().is_some_and(char::is_alphanumeric)
-        {
-            out.push(w.trim_end_matches(|c: char| !c.is_alphanumeric() && c != '_').to_string());
-        }
-    }
+    doc.root.each(&mut |n, _| match &n.kind {
+        md::Kind::Code | md::Kind::Math => out.push(doc.text(n.from, n.to)),
+        md::Kind::Link { href } => out.push(format!("]({href})")),
+        md::Kind::Url { href } => out.push(href.clone()),
+        md::Kind::Mention { name: Some(name), .. } => out.push(format!("@{name}")),
+        _ => {}
+    });
     out.sort();
     out
 }
