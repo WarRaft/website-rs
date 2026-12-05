@@ -25,7 +25,7 @@ export const RIGHT_ABOUT = {
     edits: 'Править любой пост и принимать в него предложенные правки, как его автор.',
     files: 'Удалять чужие файлы и отмечать файлы, которые не считаются в лимит загрузки их владельца.',
     limits: 'Менять лимиты загрузки файлов на странице «Управление».',
-    rights: 'Выдавать и снимать права тем, у кого этого права нет; себе и другим, кто выдаёт права, — нет. Каждая выдача и снятие записываются в журнал на странице «Управление».',
+    rights: 'Выдавать и снимать права тем, у кого этого права нет, и только те права, которые есть у вас самих; себе и другим, кто выдаёт права, — нет. Если право потом снимут с вас, у тех, кому вы его выдали, оно останется. Каждая выдача и снятие записываются в журнал на странице «Управление».',
 }
 
 /** /users' tags beside the rights. */
@@ -33,25 +33,29 @@ export const TAG_NAMES = {...RIGHT_NAMES, superadmin: 'Суперадмин', bo
 
 /**
  * A user's rights as toggles, each with what it lets do (their profile):
- * shown to them (locked, unless a superadmin's own) and to whoever gives
- * rights (switchable if they set this user's: `u.settable`).
+ * the server gives them only to the user (locked, unless a superadmin's
+ * own) and to whoever gives rights (switchable: `u.settable`, a
+ * superadmin's every one, others' those they have themselves).
  */
 export async function rightsSection(u) {
     const who = await me()
-    if (!who || (who.id !== u.id && !who.superadmin && !who.rights?.includes('rights'))) return null
+    if (!who || !u.rights) return null
     const said = h('p.text-muted')
-    const about = u.settable
+    const all = Object.keys(RIGHT_NAMES)
+    const about = u.settable.length === all.length
         ? t('Переключатель выдаёт или снимает право сразу; это записывается в журнал прав.')
-        : who.id === u.id
+        : u.settable.length
+            ? t('Вы выдаёте и снимаете только те права, которые есть у вас самих; остальные заблокированы. Если право потом снимут с вас, у этого пользователя оно останется. Всё записывается в журнал прав.')
+            : who.id === u.id
             ? t('Ваши права. Менять их может суперадмин или тот, у кого есть право «Выдавать права».')
             : t('Права того, кто сам выдаёт права, меняет только суперадмин.')
     const box = h('section.rights.block', {}, h('h2', {}, t('Права')),
         u.superadmin ? h('p', {}, h('span.bot-badge', {}, t('Суперадмин')), ' ', t('Выдаёт любые права кому угодно и в любой момент, себе тоже.')) : null,
         h('p.text-muted', {}, about), said)
-    for (const right of Object.keys(RIGHT_NAMES)) {
-        const input = h('input', {type: 'checkbox', role: 'switch', checked: u.rights.includes(right), disabled: !u.settable})
+    for (const right of all) {
+        const input = h('input', {type: 'checkbox', role: 'switch', checked: u.rights.includes(right), disabled: !u.settable.includes(right)})
         input.addEventListener('change', async () => {
-            const want = Object.keys(RIGHT_NAMES).filter(r => r === right ? input.checked : u.rights.includes(r))
+            const want = all.filter(r => r === right ? input.checked : u.rights.includes(r))
             input.disabled = true
             try {
                 u.rights = await api(`users/${u.id}/rights`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(want)})
@@ -62,7 +66,7 @@ export async function rightsSection(u) {
                 input.checked = !input.checked
                 said.textContent = t('Не сохранено: {e}', {e: e.message})
             }
-            input.disabled = !u.settable
+            input.disabled = !u.settable.includes(right)
         })
         box.append(h('label.toggle', {}, input, h('span.switch', {'aria-hidden': 'true'}),
             h('span.toggle-text', {}, h('strong', {}, t(RIGHT_NAMES[right])), h('span.text-muted', {}, t(RIGHT_ABOUT[right])))))

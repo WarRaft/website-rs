@@ -1,5 +1,6 @@
 // /users: everyone on the site, the newest first: found by name (as it's
-// typed) and narrowed by tags (a right, superadmin, bot) one after
+// typed) and narrowed by tags (bot; to whoever gives rights also each
+// right and superadmin: the server says them only to them) one after
 // another, as /t/ narrows posts: the chain shown (each taken away), the
 // tags the found have besides with how many each would leave. Kept in
 // the address (?q=…&has=a,b).
@@ -69,7 +70,7 @@ export async function usersPage(main) {
         h('div.grow', {},
             h('a', {href: `/u/${encodeURIComponent(u.username || u.id)}`}, u.name),
             h('span.text-muted', {}, u.username ? ` @${u.username}` : '', u.joined ? ` · ${t('на сайте с {date}', {date: new Date(u.joined).toLocaleDateString(locale(), {dateStyle: 'long'})})}` : ''),
-            h('div.tags', {}, ...[...(u.superadmin ? ['superadmin'] : []), ...(u.bot ? ['bot'] : []), ...u.rights].map(tag =>
+            h('div.tags', {}, ...[...(u.superadmin ? ['superadmin'] : []), ...(u.bot ? ['bot'] : []), ...(u.rights ?? [])].map(tag =>
                 h('button.tag', {type: 'button', onclick: () => add(tag)}, '#' + name(tag))))))
     let timer
     q.addEventListener('input', () => {

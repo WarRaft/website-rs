@@ -9,8 +9,10 @@
 //! (taking everything from itself and giving it back). Giving rights is
 //! also a right (`Rights`) others may have: to those without it (not
 //! themselves, not another who gives rights; a superadmin needs no
-//! guarding, they set their own back). Every right given or taken is
-//! logged (`rights_log`).
+//! guarding, they set their own back), and only the rights they have
+//! themselves (one taken from them later stays with those they gave it
+//! to). A user's rights are seen by them and by whoever gives rights.
+//! Every right given or taken is logged (`rights_log`).
 
 use crate::http::{Reply, Req};
 use mongodb::bson::{Bson, Document, doc};
@@ -59,10 +61,23 @@ impl User {
         self.superadmin || self.can(Right::Rights)
     }
 
-    /// Whether they set `whose` rights (a superadmin: anyone's; `Rights`:
-    /// of those without it).
-    fn sets_rights_of(&self, whose: &User) -> bool {
-        self.superadmin || (self.can(Right::Rights) && !whose.can(Right::Rights))
+    /// Which of `whose` rights they give and take: a superadmin every
+    /// one, anyone's (their own too); `Rights` those they have themselves,
+    /// of those without `Rights` (not their own). Taken from the giver
+    /// later, a right stays with those they gave it to.
+    fn settable(&self, whose: &User) -> Vec<&'static str> {
+        if self.superadmin {
+            RIGHTS.iter().map(|(_, n)| *n).collect()
+        } else if self.can(Right::Rights) && !whose.can(Right::Rights) {
+            self.rights()
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Whether they see `whose` rights: their own, or they give rights.
+    fn sees_rights_of(&self, whose: &str) -> bool {
+        self.id == whose || self.gives()
     }
 }
 
@@ -133,11 +148,15 @@ fn tag_filter(tag: &str) -> Option<Document> {
 
 /// GET /api/users?q=…&has=a,b&skip=n (anyone): the users, the newest
 /// first, 50 at a time: `q` in their name or Discord name, `has` all those
-/// tags ([`tag_filter`]). With them the tags the found have besides,
+/// tags ([`tag_filter`]; the rights' and `superadmin` to whoever gives
+/// rights only, as the users' rights). With them the tags the found have besides,
 /// how many each (narrowing by one more finds that many), and whether
 /// there are more.
 pub async fn list(req: &Req) -> Reply {
     use futures_util::TryStreamExt;
+    // Rights (and who's a superadmin) only to whoever gives rights: to
+    // others only `bot`.
+    let sees = user(req).await.is_some_and(|me| me.gives());
     let Some(db) = crate::db() else { return Reply::json(200, r#"{"users":[],"tags":[],"more":false}"#.into()) };
     let q: String = req.query("q").unwrap_or_default().trim().chars().take(32).collect();
     let has: Vec<String> = req.query("has").unwrap_or_default().split(',').map(str::trim).filter(|t| !t.is_empty()).map(String::from).collect();
@@ -149,6 +168,9 @@ pub async fn list(req: &Req) -> Reply {
         all.push(doc! { "$or": [{ "username": r.clone() }, { "global_name": r }] });
     }
     for t in &has {
+        if !sees && t != "bot" {
+            return Reply::error(403, "rights are seen by whoever gives them");
+        }
         match tag_filter(t) {
             Some(f) => all.push(f),
             None => return Reply::error(400, &format!("no tag {t}")),
@@ -172,8 +194,10 @@ pub async fn list(req: &Req) -> Reply {
             let id = u.get_str("_id").ok()?;
             let them = of(id, u);
             let mut j = crate::auth::user_json(id, u);
-            j["rights"] = serde_json::json!(them.rights());
-            j["superadmin"] = serde_json::json!(them.superadmin);
+            if sees {
+                j["rights"] = serde_json::json!(them.rights());
+                j["superadmin"] = serde_json::json!(them.superadmin);
+            }
             j["joined"] = serde_json::json!(u.get_datetime("joined").ok().map(|d| d.timestamp_millis()));
             Some(j)
         })
@@ -181,7 +205,7 @@ pub async fn list(req: &Req) -> Reply {
     // The tags to narrow by: those some of the found have.
     let mut tags = Vec::new();
     for t in RIGHTS.iter().map(|(_, n)| *n).chain(["superadmin", "bot"]) {
-        if has.iter().any(|h| h == t) {
+        if has.iter().any(|h| h == t) || (!sees && t != "bot") {
             continue;
         }
         let n = users.count_documents(filter(tag_filter(t))).await.unwrap_or(0);
@@ -192,9 +216,8 @@ pub async fn list(req: &Req) -> Reply {
     Reply::json(200, serde_json::json!({ "users": v, "tags": tags, "more": more }).to_string())
 }
 
-/// PUT /api/users/<id>/rights (JSON: the rights they're to have): by a
-/// superadmin for anyone (themselves too), by `Rights` for those without
-/// it; what changed logged.
+/// PUT /api/users/<id>/rights (JSON: the rights they're to have): what
+/// changed only of those the asker sets (`User::settable`); logged.
 pub async fn set(req: &Req, id: &str) -> Reply {
     let me = match giver(req).await {
         Ok(u) => u,
@@ -208,13 +231,17 @@ pub async fn set(req: &Req, id: &str) -> Reply {
     let users = db.collection::<Document>("user");
     let Ok(Some(u)) = users.find_one(doc! { "_id": id }).await else { return Reply::error(404, "no such user") };
     let them = of(id, &u);
-    if !me.sets_rights_of(&them) {
+    let settable = me.settable(&them);
+    if settable.is_empty() {
         return Reply::error(403, "not of one who gives rights too");
     }
     // Kept in the list's order, each once.
     let rights: Vec<&str> = RIGHTS.iter().map(|(_, n)| *n).filter(|n| want.iter().any(|w| w == n)).collect();
     let given: Vec<&str> = rights.iter().copied().filter(|r| !them.rights.iter().any(|h| h == r)).collect();
     let taken: Vec<&str> = them.rights.iter().map(String::as_str).filter(|h| !rights.contains(h)).collect();
+    if let Some(bad) = given.iter().chain(&taken).find(|r| !settable.contains(r)) {
+        return Reply::error(403, &format!("{bad}: only a right one has oneself is given or taken"));
+    }
     if users.update_one(doc! { "_id": id }, doc! { "$set": { "rights": &rights } }).await.is_err() {
         return Reply::error(500, "the database");
     }
@@ -283,13 +310,14 @@ pub async fn one(req: &Req, key: &str) -> Reply {
         j["discord"] = serde_json::json!(format!("https://discord.com/users/{id}"));
     }
     j["joined"] = serde_json::json!(u.get_datetime("joined").ok().map(|d| d.timestamp_millis()));
-    // Their rights (public, as /users shows them); whether the asker sets
-    // them (a superadmin: anyone's, their own too; `Rights`: of those
-    // without it, not their own).
+    // Their rights, to them and to whoever gives rights only; which of
+    // them the asker gives and takes (`User::settable`).
     let them = of(id, &u);
-    j["rights"] = serde_json::json!(them.rights());
-    j["superadmin"] = serde_json::json!(them.superadmin);
-    j["settable"] = serde_json::json!(user(req).await.is_some_and(|me| me.sets_rights_of(&them)));
+    if let Some(me) = user(req).await.filter(|me| me.sees_rights_of(id)) {
+        j["rights"] = serde_json::json!(them.rights());
+        j["superadmin"] = serde_json::json!(them.superadmin);
+        j["settable"] = serde_json::json!(me.settable(&them));
+    }
     Reply::json(200, j.to_string())
 }
 
