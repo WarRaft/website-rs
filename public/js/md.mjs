@@ -160,7 +160,7 @@ export function inline(src, from = 0, to = src.length) {
         if (c === '[') {
             const close = src.indexOf('](', i + 1)
             const end = close >= 0 ? src.indexOf(')', close + 2) : -1
-            if (close > i + 1 && end > close && end < to && !src.slice(i + 1, close).includes('[')) {
+            if (close > i && end > close && end < to && !src.slice(i + 1, close).includes('[')) {
                 const href = src.slice(close + 2, end)
                 if (safeUrl(href)) {
                     parts.push({type: 'link', from: i, to: end + 1, href, parts: [{mark: [i, i + 1]}, ...inline(src, i + 1, close), {mark: [close, end + 1]}]})
@@ -370,19 +370,21 @@ export function blocks(src, from = 0, to = src.length, quotes = true, top = fals
     }
     while (k < ls.length) {
         const [a, b] = ls[k]
-        // A code block: ```lang, its lines, ```.
+        // A code block: ```lang, its lines, ``` (as many backticks as it
+        // opened with, or more: ```` lets ``` be its text).
         if (src.startsWith('```', a)) {
-            const close = src.indexOf('```', a + 3)
-            if (close >= 0 && close + 3 <= to) {
-                const first = src.slice(a + 3, Math.min(b, close))
+            const n = run(src, a, '`')
+            const close = src.indexOf('`'.repeat(n), a + n)
+            if (close >= 0 && close + n <= to) {
+                const first = src.slice(a + n, Math.min(b, close))
                 const lang = close > b && /^[\w+#.-]+$/.test(first) ? first : ''
-                const body = a + 3 + (lang ? lang.length + 1 : 0)
-                parts.push({type: 'codeblock', from: a, to: close + 3, lang, parts: [{mark: [a, body]}, ...(close > body ? [{text: [body, close]}] : []), {mark: [close, close + 3]}]})
+                const body = a + n + (lang ? lang.length + 1 : 0)
+                parts.push({type: 'codeblock', from: a, to: close + n, lang, parts: [{mark: [a, body]}, ...(close > body ? [{text: [body, close]}] : []), {mark: [close, close + n]}]})
                 // On from the line the block ends on.
-                while (k < ls.length && ls[k][1] < close + 3) k++
+                while (k < ls.length && ls[k][1] < close + n) k++
                 if (k < ls.length) {
                     const [, e] = ls[k]
-                    pushText(parts, close + 3, e)
+                    pushText(parts, close + n, e)
                     newline(e)
                     k++
                 }
@@ -478,11 +480,13 @@ export function blocks(src, from = 0, to = src.length, quotes = true, top = fals
                     q.parts.push({mark: [qa, t]}, {type: 'callout-title', kind, from: t, to: qb, parts: inline(src, t, qb)})
                     first = false
                 } else if (src.startsWith('```', m)) {
-                    // A code block in it: its lines each after its `> `.
+                    // A code block in it: its lines each after its `> `,
+                    // closed by as many backticks as it opened with.
+                    const fence = '`'.repeat(run(src, m, '`'))
                     const quoted = i => i < ls.length && (src.startsWith('> ', ls[i][0]) || (src[ls[i][0]] === '>' && ls[i][0] + 1 === ls[i][1]))
                     let e = k + 1
-                    while (quoted(e) && !src.startsWith('```', Math.min(ls[e][0] + 2, ls[e][1]))) e++
-                    const lang = /^[\w+#.-]*$/.exec(src.slice(m + 3, qb))?.[0]
+                    while (quoted(e) && !src.startsWith(fence, Math.min(ls[e][0] + 2, ls[e][1]))) e++
+                    const lang = /^[\w+#.-]*$/.exec(src.slice(m + fence.length, qb))?.[0]
                     if (!quoted(e) || lang === undefined || e === k + 1) {
                         q.parts.push({mark: [qa, m]}, ...blocks(src, m, qb, false))
                     } else {

@@ -1,8 +1,9 @@
 //! A folder of Markdown (plain, or Writerside's topics) made posts: MCP's
 //! `import_docs` (mcp.rs) sends its files; here each file's text is made
 //! a post's. Its first `# Heading` its title; links to the folder's other
-//! files their posts' addresses (`/post/<id>#anchor`; `[](x.md)` the
-//! post's title), its pictures the uploaded ones'. Writerside's made ours:
+//! files their posts' addresses (`/post/<id>#anchor`; `[](x.md)` left
+//! with no text: the page shows the post's title, kept as it's renamed),
+//! its pictures the uploaded ones'. Writerside's made ours:
 //! `{style="note"}` under a quote a callout; `$x$` and ```tex formulas;
 //! `<code-block>` a code block; `[[[text|x.md]]]` a link; `<include
 //! from element-id>` the snippet's text (copied: imported again, again);
@@ -70,14 +71,12 @@ pub struct Label {
     pub href: Option<String>,
 }
 
-/// The folder imported: its files' texts, their posts and titles (those
-/// known), the uploaded pictures, code blocks' languages renamed
+/// The folder imported: its files' texts, their posts, the uploaded pictures, code blocks' languages renamed
 /// (`sql` → `jass`: Writerside highlights no JASS), its labels.
 #[derive(Default)]
 pub struct Folder {
     pub texts: HashMap<String, String>,
     pub posts: HashMap<String, String>,
-    pub titles: HashMap<String, String>,
     pub pictures: HashMap<String, String>,
     pub languages: HashMap<String, String>,
     pub labels: HashMap<String, Label>,
@@ -284,11 +283,6 @@ impl Folder {
             let picture = open.is_some_and(|i| i > 0 && &rest[i - 1..i] == "!");
             out.push_str(&rest[..a]);
             let resolved = self.target(path, target, picture, made);
-            if open == Some(a - 1).filter(|_| a > 0) && !picture {
-                // `[](x.md)`: the text the post's title, as Writerside's.
-                let file = resolve(path, target.split('#').next().unwrap_or("")).unwrap_or_default();
-                out.push_str(self.titles.get(&file).map(String::as_str).unwrap_or(target));
-            }
             out.push_str("](");
             out.push_str(&resolved);
             out.push(')');

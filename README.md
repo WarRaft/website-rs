@@ -372,7 +372,8 @@ it, and md-rs's check-js.sh compares the two: `#`, `##`,
 lists, callouts (a quote whose first line is `> [!NOTE]`, `[!TIP]`,
 `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]`, GitHub's and Obsidian's,
 then its own title if it has one: a box of its kind's colour and icon),
-code blocks with a language (```` ```mermaid ````: a diagram, drawn by
+code blocks with a language (closed by as many backticks as they
+opened with: ````` ```` ````` lets ```` ``` ```` be its text; ```` ```mermaid ````: a diagram, drawn by
 Mermaid as GitHub and Writerside draw it: `public/js/vendor/mermaid.min.js`,
 MIT, loaded only by a page that has one; the theme's colours, drawn again
 when it changes; labels text only, `public/js/diagram.mjs`), formulas (`<math>x^2</math>` in a line, `<math>` and `</math>` each a
@@ -393,7 +394,12 @@ each a line of its own, `<tr>` rows of `<th>` and `<td>` cells,
 `[[Title]]` a post by its title (any case; of several, the linking post's
 author's, else the oldest: `GET /api/titles?t=<titles, a line each>&by=`;
 none: shown dashed), `[[Title#Heading]]` its heading, `[[#Heading]]` and
-`[text](#heading)` the post's own, `|text` its text; a heading's id its
+`[text](#heading)` the post's own, `|text` its text; `[](/post/<id>#heading)`
+with no text (Writerside's `[](x.md)`, the importer's) named by what it
+links to, as it's named now: the post's title › the heading's words
+(`GET /api/links?k=<id or id#anchor, a line each>`, `posts::link_names`;
+the post's page has it in its HTML too), `[](#heading)` that heading's
+words, any other address itself; a heading's id its
 words lower-cased, joined by `-` (`slug`; a `#` link beside it), an
 address's `#…` scrolled to once the post is drawn; `#tag` (a link to its
 posts) and `@name`, `<@id>` (a user); a post's elements (above). Its tree knows where

@@ -62,6 +62,37 @@ function postTitled(by, title) {
     return p
 }
 
+/** What links with no text to other posts show, asked of the site together
+ * (`id` or `id#anchor` → the post's title › the heading's words, or null). */
+const names = new Map()
+let naming = null
+
+function postNamed(key) {
+    if (names.has(key)) return names.get(key)
+    if (!naming) {
+        naming = new Map()
+        setTimeout(async () => {
+            const ask = naming
+            naming = null
+            const got = await fetch(`/api/links?k=${encodeURIComponent([...ask.keys()].join('\n'))}`)
+                .then(r => r.ok ? r.json() : {}).catch(() => ({}))
+            for (const [k, done] of ask) done(got[k] ?? null)
+        })
+    }
+    const p = new Promise(done => naming.set(key, done))
+    names.set(key, p)
+    return p
+}
+
+/** A post's address (`/post/<id>#heading`, the site's own full one): [id, anchor]. */
+function postOf(href) {
+    const m = /^(?:https:\/\/warraft\.org)?\/post\/([0-9a-f]{24})(?:#(.*))?$/.exec(href)
+    if (!m) return null
+    let anchor = m[2] ?? ''
+    try { anchor = decodeURIComponent(anchor) } catch {}
+    return [m[1], anchor]
+}
+
 /** Includes' parts asked of the site once a page (`id#anchor` → its part or null). */
 const included = new Map()
 
@@ -188,6 +219,27 @@ export function render(src, o = {}) {
             case 'link':
             case 'url':
                 el = document.createElement('a')
+                // No text (Writerside's `[](x.md)`): what it links to named,
+                // its address till then (and if it's nothing of the site's).
+                if (n.type === 'link' && n.parts.every(p => p.mark)) {
+                    el.textContent = n.href
+                    const post = postOf(n.href)
+                    if (n.href.startsWith('#')) {
+                        // A heading of this text: its words, once the text is drawn.
+                        const id = slug(n.href.slice(1))
+                        queueMicrotask(() => {
+                            const h = [...box.querySelectorAll('[id]')].find(x => x.id === id)
+                            if (!h) return
+                            const c = h.cloneNode(true)
+                            c.querySelector('.anchor')?.remove()
+                            if (c.textContent.trim()) el.textContent = c.textContent.trim()
+                        })
+                    } else if (post) {
+                        postNamed(post[1] ? `${post[0]}#${post[1]}` : post[0]).then(name => {
+                            if (name) el.textContent = name
+                        })
+                    }
+                }
                 if (n.href.startsWith('#')) {
                     el.href = own(slug(n.href.slice(1)))
                     break

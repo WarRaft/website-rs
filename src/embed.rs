@@ -193,7 +193,10 @@ async fn post(id: &str, lang: &str) -> Option<Embed> {
     let text = p.get_str("text").unwrap_or("");
     let titles = md::wikis(text);
     let found = if titles.is_empty() { Default::default() } else { crate::series::by_titles(&titles, author).await.unwrap_or_default() };
-    let opts = md::html::Opts { lang, post: id, wiki: found.into_iter().map(|(t, i)| (t, i.to_hex())).collect() };
+    // Its links with no text to other posts: named by them.
+    let empty = md::empty_links(text);
+    let links = if empty.is_empty() { Default::default() } else { crate::posts::link_names(&empty).await };
+    let opts = md::html::Opts { lang, post: id, wiki: found.into_iter().map(|(t, i)| (t, i.to_hex())).collect(), links };
     let body = crate::seo::post_html(&title, &shown_credit, &tag_pairs, native.as_deref(), &md::html::html(text, &opts));
     Some(Embed { title, description, large: image.is_some(), image, kind: "article", body })
 }

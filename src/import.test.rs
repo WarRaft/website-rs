@@ -25,9 +25,6 @@ fn folder(files: &[(&str, &str)]) -> Folder {
     let mut f = Folder::default();
     for (p, t) in files {
         f.texts.insert(p.to_string(), t.to_string());
-        if let Some(title) = title(t) {
-            f.titles.insert(p.to_string(), title);
-        }
     }
     f
 }
@@ -39,7 +36,7 @@ fn a_topic_made_a_post() {
     f.pictures.insert("img/x.png".into(), "/files/1/x.png".into());
     let m = f.convert("topics/a.md");
     assert_eq!(m.title.as_deref(), Some("Types"));
-    assert_eq!(m.text, "## Handle\n\n> [!WARNING]\n> Careful. Two lines.\n\nSee [b](/post/6b122cbadce9a7da88599813#some-part), [Bee](/post/6b122cbadce9a7da88599813), [web](https://x.y), [none](c.md) and ![p](/files/1/x.png) ![q](../img/q.png).\n\n```jass\n# not a heading {x}\n```");
+    assert_eq!(m.text, "## Handle\n\n> [!WARNING]\n> Careful. Two lines.\n\nSee [b](/post/6b122cbadce9a7da88599813#some-part), [](/post/6b122cbadce9a7da88599813), [web](https://x.y), [none](c.md) and ![p](/files/1/x.png) ![q](../img/q.png).\n\n```jass\n# not a heading {x}\n```");
     assert_eq!(m.broken, ["topics/c.md"]);
     assert_eq!(m.no_picture, ["img/q.png"]);
     assert_eq!(m.pictures, ["img/x.png"]);
@@ -56,7 +53,7 @@ fn writersides_elements() {
     f.languages.insert("sql".into(), "jass".into());
     f.labels = labels(r#"<primary-label id="ujapi" short-name="UjAPI" name="UjAPI"/>"#);
     let m = f.convert("t/a.md");
-    assert_eq!(m.text, "#UjAPI\n\nОписание [A](/post/6b122cbadce9a7da88599815).\n\nОт <math>-\\pi</math> до <math>\\pi</math>, $5 и $10; `$FF`.\n\n```jass\ncall R2S(x)\n```\n\n<math>\nx = a\n</math>\n\n<tr><td>**слева направо** [X](https://x) JASS</td></tr>\n\n**Один**\n```c++\n1 + 2\n```\n**Два**\n```c++\n3\n```\n\n[См.](/post/6b122cbadce9a7da88599813#часть)");
+    assert_eq!(m.text, "#UjAPI\n\nОписание [](/post/6b122cbadce9a7da88599815).\n\nОт <math>-\\pi</math> до <math>\\pi</math>, $5 и $10; `$FF`.\n\n```jass\ncall R2S(x)\n```\n\n<math>\nx = a\n</math>\n\n<tr><td>**слева направо** [X](https://x) JASS</td></tr>\n\n**Один**\n```c++\n1 + 2\n```\n**Два**\n```c++\n3\n```\n\n[См.](/post/6b122cbadce9a7da88599813#часть)");
     assert!(m.broken.is_empty(), "{:?}", m.broken);
 }
 

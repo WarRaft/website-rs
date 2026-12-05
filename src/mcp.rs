@@ -314,7 +314,6 @@ async fn import_docs(args: &Value, site: &str, who: As<'_>) -> Result<Value, Str
     let tags: Vec<String> = args["tags"].as_array().map(|a| a.iter().filter_map(Value::as_str).map(|w| w.split_whitespace().collect::<Vec<_>>().join("_")).filter(|w| !w.is_empty() && !w.contains('<')).collect()).unwrap_or_default();
     let mut folder = import::Folder {
         texts: files.iter().cloned().collect(),
-        titles: files.iter().filter_map(|(p, t)| Some((p.clone(), import::title(t)?))).collect(),
         languages: args["languages"].as_object().map(|l| l.iter().filter_map(|(k, v)| Some((k.to_lowercase(), v.as_str()?.to_string()))).collect()).unwrap_or_default(),
         labels: files.iter().find(|(p, _)| p.ends_with("labels.list")).map(|(_, t)| import::labels(t)).unwrap_or_default(),
         ..Default::default()

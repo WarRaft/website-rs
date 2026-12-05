@@ -148,6 +148,56 @@ pub async fn titles(req: &Req) -> Reply {
     Reply::json(200, Value::Object(out).to_string())
 }
 
+/// Links with no text to other posts at most (a page's asked at once).
+const LINKS_MAX: usize = 300;
+
+/// What links with no text to other posts show (md-rs's `post_key` →
+/// the post's title, ` › ` the heading's words with an anchor; a post
+/// with no title, or no such post or heading: left out).
+pub async fn link_names(asked: &[(String, String)]) -> std::collections::HashMap<String, String> {
+    let mut out = std::collections::HashMap::new();
+    let Some(db) = crate::db() else { return out };
+    let ids: Vec<ObjectId> = asked.iter().filter_map(|(id, _)| ObjectId::parse_str(id).ok()).collect();
+    if ids.is_empty() {
+        return out;
+    }
+    let texts = asked.iter().any(|(_, a)| !a.is_empty());
+    let projection = if texts { doc! { "title": 1, "text": 1 } } else { doc! { "title": 1 } };
+    let Ok(cur) = db.collection::<Document>("post").find(doc! { "_id": { "$in": ids } }).projection(projection).await else { return out };
+    let found: Vec<Document> = cur.try_collect().await.unwrap_or_default();
+    for (id, anchor) in asked {
+        let Some(p) = found.iter().find(|p| p.get_object_id("_id").is_ok_and(|o| o.to_hex() == *id)) else { continue };
+        let Ok(title) = p.get_str("title") else { continue };
+        let name = if anchor.is_empty() {
+            title.to_string()
+        } else {
+            let text = p.get_str("text").unwrap_or("");
+            let body = crate::meta::parse(text).map(|m| m.body).unwrap_or_else(|_| text.to_string());
+            let Some(h) = md::Doc::new(&body).headings().into_iter().find(|h| h.id == *anchor) else { continue };
+            format!("{title} › {}", h.words.trim())
+        };
+        out.insert(md::post_key(id, anchor), name);
+    }
+    out
+}
+
+/// GET /api/links?k=<`id` or `id#anchor`, one a line>: what each link with
+/// no text to that post shows, `{key: name}` (none: left out).
+pub async fn links(req: &Req) -> Reply {
+    let asked: Vec<(String, String)> = req
+        .query("k")
+        .unwrap_or_default()
+        .lines()
+        .take(LINKS_MAX)
+        .filter_map(|k| {
+            let (id, anchor) = k.split_once('#').unwrap_or((k, ""));
+            md::post_of(&format!("/post/{id}")).map(|(id, _)| (id, anchor.to_string()))
+        })
+        .collect();
+    let found = link_names(&asked).await;
+    Reply::json(200, serde_json::to_string(&found).unwrap_or_else(|_| "{}".into()))
+}
+
 /// GET /api/posts?tags=a,b&q=<words>&author=<id>&credit=<name>&before=<id>:
 /// the newest posts with all those tags (the words in the title, text or
 /// author; posted by that user; made by that author, by any of their
