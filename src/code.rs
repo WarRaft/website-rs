@@ -28,7 +28,7 @@ fn blocks(text: &str) -> Vec<(Dialect, usize, usize, String)> {
     doc.root.each(&mut |n, depth| {
         let md::Kind::Codeblock { lang } = &n.kind else { return };
         let dialect = match lang.trim() {
-            "jass" => Dialect::Jass,
+            "jass" => Dialect::JassVm,
             "vjass" => Dialect::VJass,
             _ => return,
         };
