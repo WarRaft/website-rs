@@ -1,5 +1,5 @@
 // /admin: what the signed-in user's rights allow — the bots and the
-// rights' log (a superadmin's always, `rights`; the rights themselves are
+// rights' log (`rights`; the rights themselves are
 // set on each user's page, rights.mjs), tags' names, spellings and
 // merging (`tags`), the upload limits (`limits`).
 import {icon} from '../icons.mjs'
@@ -13,12 +13,12 @@ export async function admin(main) {
     main.append(h('h1', {}, tr('Управление')))
     const user = await me()
     const rights = user?.rights ?? []
-    if (!rights.length && !user?.superadmin) {
+    if (!rights.length) {
         main.append(h('p.text-muted', {}, tr('Здесь ничего нет для вас.')))
         return
     }
     if (rights.includes('limits')) await limits(main)
-    if (user.superadmin || rights.includes('rights')) {
+    if (rights.includes('rights')) {
         await bots(main)
         await rightsLog(main)
     }

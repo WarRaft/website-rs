@@ -35,22 +35,22 @@ export const TAG_NAMES = {...RIGHT_NAMES, superadmin: 'Суперадмин', bo
  * A user's rights as toggles, each with what it lets do (their profile):
  * the server gives them only to the user (locked, unless a superadmin's
  * own) and to whoever gives rights (switchable: `u.settable`, a
- * superadmin's every one, others' those they have themselves).
+ * superadmin's own every one, a giver's those they have themselves).
  */
 export async function rightsSection(u) {
     const who = await me()
     if (!who || !u.rights) return null
     const said = h('p.text-muted')
     const all = Object.keys(RIGHT_NAMES)
-    const about = u.settable.length === all.length
-        ? t('Переключатель выдаёт или снимает право сразу; это записывается в журнал прав.')
+    const about = who.id === u.id && u.settable.length
+        ? t('Ваши права: как суперадмин, вы меняете их себе в любой момент, любые. Другим — как все, по праву «Выдавать права».')
         : u.settable.length
             ? t('Вы выдаёте и снимаете только те права, которые есть у вас самих; остальные заблокированы. Если право потом снимут с вас, у этого пользователя оно останется. Всё записывается в журнал прав.')
             : who.id === u.id
             ? t('Ваши права. Менять их может суперадмин или тот, у кого есть право «Выдавать права».')
             : t('Права того, кто сам выдаёт права, меняет только суперадмин.')
     const box = h('section.rights.block', {}, h('h2', {}, t('Права')),
-        u.superadmin ? h('p', {}, h('span.bot-badge', {}, t('Суперадмин')), ' ', t('Выдаёт любые права кому угодно и в любой момент, себе тоже.')) : null,
+        u.superadmin ? h('p', {}, h('span.bot-badge', {}, t('Суперадмин')), ' ', t('Меняет себе любые права в любой момент; другим — как все, по праву «Выдавать права».')) : null,
         h('p.text-muted', {}, about), said)
     for (const right of all) {
         const input = h('input', {type: 'checkbox', role: 'switch', checked: u.rights.includes(right), disabled: !u.settable.includes(right)})

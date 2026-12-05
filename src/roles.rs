@@ -5,13 +5,12 @@
 //!
 //! The one role is superadmin's (`superadmin: true` in their `user`, set
 //! only in the database by hand). It gives no right by itself: what it's
-//! sure of is giving rights, anyone's and at any time, its own too
-//! (taking everything from itself and giving it back). Giving rights is
-//! also a right (`Rights`) others may have: to those without it (not
-//! themselves, not another who gives rights; a superadmin needs no
-//! guarding, they set their own back), and only the rights they have
-//! themselves (one taken from them later stays with those they gave it
-//! to). A user's rights are seen by them and by whoever gives rights.
+//! sure of is setting its own rights, any of them at any time (so no one
+//! takes the site from it); with others it's as anyone. Giving rights is
+//! a right (`Rights`): to those without it (not oneself, not another who
+//! gives rights), and only the rights one has oneself (one taken from the
+//! giver later stays with those they gave it to). A user's rights are
+//! seen by them and by whoever gives rights.
 //! Every right given or taken is logged (`rights_log`).
 
 use crate::http::{Reply, Req};
@@ -56,17 +55,17 @@ impl User {
         RIGHTS.iter().filter(|(r, _)| self.can(*r)).map(|(_, n)| *n).collect()
     }
 
-    /// Whether they give rights at all.
+    /// Whether they give rights to others.
     pub fn gives(&self) -> bool {
-        self.superadmin || self.can(Right::Rights)
+        self.can(Right::Rights)
     }
 
-    /// Which of `whose` rights they give and take: a superadmin every
-    /// one, anyone's (their own too); `Rights` those they have themselves,
-    /// of those without `Rights` (not their own). Taken from the giver
-    /// later, a right stays with those they gave it to.
+    /// Which of `whose` rights they give and take: a superadmin their own,
+    /// every one; `Rights` those they have themselves, of those without
+    /// `Rights` (not their own). Taken from the giver later, a right stays
+    /// with those they gave it to.
     fn settable(&self, whose: &User) -> Vec<&'static str> {
-        if self.superadmin {
+        if self.superadmin && self.id == whose.id {
             RIGHTS.iter().map(|(_, n)| *n).collect()
         } else if self.can(Right::Rights) && !whose.can(Right::Rights) {
             self.rights()
@@ -126,7 +125,7 @@ pub async fn need(req: &Req, right: Right) -> Result<User, Reply> {
     }
 }
 
-/// The signed-in user who gives rights (a superadmin, `Rights`), else the reply saying no.
+/// The signed-in user who gives rights (`Rights`), else the reply saying no.
 async fn giver(req: &Req) -> Result<User, Reply> {
     match user(req).await {
         None => Err(Reply::error(401, "sign in")),
@@ -219,10 +218,9 @@ pub async fn list(req: &Req) -> Reply {
 /// PUT /api/users/<id>/rights (JSON: the rights they're to have): what
 /// changed only of those the asker sets (`User::settable`); logged.
 pub async fn set(req: &Req, id: &str) -> Reply {
-    let me = match giver(req).await {
-        Ok(u) => u,
-        Err(r) => return r,
-    };
+    // Whoever: what they may set is `User::settable`'s (a superadmin's own
+    // too, without `Rights`).
+    let Some(me) = user(req).await else { return Reply::error(401, "sign in") };
     let Ok(want) = serde_json::from_slice::<Vec<String>>(&req.body) else { return Reply::error(400, "a list of rights") };
     if let Some(bad) = want.iter().find(|r| !RIGHTS.iter().any(|(_, n)| n == r)) {
         return Reply::error(400, &format!("no right {bad}"));
@@ -233,7 +231,7 @@ pub async fn set(req: &Req, id: &str) -> Reply {
     let them = of(id, &u);
     let settable = me.settable(&them);
     if settable.is_empty() {
-        return Reply::error(403, "not of one who gives rights too");
+        return Reply::error(403, "not allowed: one's own rights are a superadmin's, others' by `rights` of those without it");
     }
     // Kept in the list's order, each once.
     let rights: Vec<&str> = RIGHTS.iter().map(|(_, n)| *n).filter(|n| want.iter().any(|w| w == n)).collect();
@@ -254,7 +252,7 @@ pub async fn set(req: &Req, id: &str) -> Reply {
     Reply::json(200, serde_json::json!(rights).to_string())
 }
 
-/// GET /api/rights/log (a superadmin, `Rights`): who gave and took which
+/// GET /api/rights/log (`Rights`): who gave and took which
 /// rights of whom, the newest first (200).
 pub async fn log(req: &Req) -> Reply {
     use futures_util::TryStreamExt;

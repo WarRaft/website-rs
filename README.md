@@ -144,9 +144,10 @@ giver's; only the rights the giver has themselves, and one taken from
 the giver later stays with those they gave it to). Anyone signed in
 posts, edits and deletes their own posts and proposes changes to
 others'. The one role is superadmin (`superadmin: true`, set only in
-the database by hand): no right by itself, but sure to give any rights
-to anyone at any time, its own too. Every right given or taken is
-logged (`rights_log`, shown at `/admin`).
+the database by hand): no right by itself, but sure to set its own
+rights, any of them at any time (so the site can't be taken from it);
+with others it's as anyone (`rights`, and only those it has). Every
+right given or taken is logged (`rights_log`, shown at `/admin`).
 
 A user's rights (and whether they're a superadmin) are seen only by
 them and by whoever gives rights: the server gives them to no one else.
@@ -154,8 +155,8 @@ They're set on the user's page (`/u/<name>`, `public/js/rights.mjs`): a
 toggle each, with what it lets do in full, switched at once (`PUT
 /api/users/<id>/rights`); locked for the user themselves (a superadmin's
 own switchable), switchable for a giver where they set it (`settable` in
-`GET /api/users/<key>`: a superadmin's every right, a giver's those they
-have). `/users` (the menu) is everyone, the newest first (`GET
+`GET /api/users/<key>`: a superadmin's own every right, a giver's
+those they have). `/users` (the menu) is everyone, the newest first (`GET
 /api/users?q=&has=a,b&skip=`, anyone): found by name as it's typed and
 narrowed by tags one after another, as `/t/` narrows posts: `bot`, and
 to whoever gives rights each right and `superadmin`; the chain kept in
