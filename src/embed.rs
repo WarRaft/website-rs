@@ -30,6 +30,9 @@ pub struct Embed {
     pub large: bool,
     /// `article` (a post) or `website`.
     pub kind: &'static str,
+    /// The page as HTML before the SPA starts (a post's: seo.rs), read
+    /// without its JavaScript; none: the page empty till then.
+    pub body: String,
 }
 
 /// The text in the page's language (ru, en, zh: the site's).
@@ -157,8 +160,10 @@ async fn post(id: &str, lang: &str) -> Option<Embed> {
 
     // Who made it (`<author>`, as written), else who posted it.
     let credit = p.get_array("credits").map(|a| a.iter().filter_map(Bson::as_str).collect::<Vec<_>>().join(", ")).ok().filter(|c| !c.is_empty()).unwrap_or_else(|| poster.clone());
+    let shown_credit = credit.clone();
     let head = [Some(credit).filter(|c| !c.is_empty()), (!tags.is_empty()).then(|| tags.join(" ")), version].into_iter().flatten().collect::<Vec<_>>().join(" · ");
-    let text = plain(&crate::meta::parse(p.get_str("text").unwrap_or("")).map(|m| m.body).unwrap_or_default());
+    let md = crate::meta::parse(p.get_str("text").unwrap_or("")).map(|m| m.body).unwrap_or_default();
+    let text = plain(&md);
     let description = cut(&[head, text].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n"), DESCRIPTION_MAX);
 
     // The picture: the post's own, by these in turn.
@@ -179,7 +184,14 @@ async fn post(id: &str, lang: &str) -> Option<Embed> {
     };
 
     let title = p.get_str("title").ok().filter(|t| !t.is_empty()).map(String::from).unwrap_or(poster);
-    Some(Embed { title, description, large: image.is_some(), image, kind: "article" })
+    // The page itself: its text as HTML (a native's declaration with it).
+    let native = match p.get_object_id("_id") {
+        Ok(id) if p.get_str("kind") == Ok("native") => crate::natives::of_post(id).await.map(|(_, d)| d),
+        _ => None,
+    };
+    let tag_pairs: Vec<(String, String)> = tag_ids.iter().map(|t| (t.clone(), names.get(t).cloned().unwrap_or_else(|| t.clone()))).collect();
+    let body = crate::seo::post_html(&title, &shown_credit, &tag_pairs, native.as_deref(), &md);
+    Some(Embed { title, description, large: image.is_some(), image, kind: "article", body })
 }
 
 /// A user's page: their name and avatar.
@@ -197,6 +209,7 @@ async fn user(name: &str, lang: &str) -> Option<Embed> {
         image: avatar,
         large: false,
         kind: "profile",
+        body: String::new(),
     })
 }
 
@@ -306,6 +319,15 @@ pub fn head(e: &Embed, origin: &str, url: &str, discord: bool) -> String {
     h += &format!("    <meta name=\"twitter:card\" content=\"{}\">\n", if large { "summary_large_image" } else { "summary" });
     h += &format!("    <meta name=\"theme-color\" content=\"{}\">", if discord { GOLD } else { BAR });
     h
+}
+
+/// index.html with the page's body (`<main id="page">`'s, which the SPA
+/// replaces as it starts).
+pub fn with_body(index: &str, body: &str) -> String {
+    if body.is_empty() {
+        return index.to_string();
+    }
+    index.replacen("<main id=\"page\"></main>", &format!("<main id=\"page\">{body}</main>"), 1)
 }
 
 /// index.html with the page's head: what's between `<!-- meta -->` and

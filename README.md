@@ -704,6 +704,19 @@ none: the site's icon, small). Sections, tags, users (their avatar) too.
 Discord's line beside it the sail's gold (`theme-color` for Discordbot
 only: for everyone else it's a phone browser's bar).
 
+## Search engines
+
+`src/seo.rs`. No tracker on the site: ownership in Google's Search
+Console is proved by a DNS TXT record. `/robots.txt` allows everything
+and names `/sitemap.xml` (Cloudflare's managed robots.txt puts its lines
+before ours). The sitemap: the sections, every post with a title (its
+`lastmod` its last edit, else when it was made; the newest 45,000) and
+every tag's page. A post's page has its text as HTML in `<main
+id="page">` (its title, who made it, its tags as links, a native's
+declaration, its Markdown as HTML: raw HTML in it shown as text, links
+and pictures only to http(s), mailto and the site's paths, a callout's
+title in bold), read without JavaScript; the SPA replaces it as it starts.
+
 ## Assistants (OAuth)
 
 `src/oauth.rs`: a user lets an assistant (Claude, Cursor …) act as them,

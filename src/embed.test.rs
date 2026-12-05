@@ -18,7 +18,7 @@ fn cut_at_a_word() {
 
 #[test]
 fn head_escapes_and_picks_the_card() {
-    let e = Embed { title: "A \"map\" <b>".into(), description: "x & y".into(), image: Some("/files/1/p.png".into()), large: true, kind: "article" };
+    let e = Embed { title: "A \"map\" <b>".into(), description: "x & y".into(), image: Some("/files/1/p.png".into()), large: true, kind: "article", body: String::new() };
     let h = head(&e, "https://warraft.org", "https://warraft.org/post/1", true);
     assert!(h.contains("<title>A &quot;map&quot; &lt;b&gt;</title>"));
     assert!(h.contains(r#"<meta property="og:description" content="x &amp; y">"#));

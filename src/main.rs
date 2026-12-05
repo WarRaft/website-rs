@@ -26,6 +26,7 @@ mod posts;
 mod proposals;
 mod public;
 mod roles;
+mod seo;
 mod series;
 mod tags;
 mod translations;
@@ -87,6 +88,10 @@ async fn handle(req: hyper::Request<hyper::body::Incoming>) -> Result<Response<h
         oauth::server_metadata(&req)
     } else if req.method != Method::GET && req.method != Method::HEAD {
         Reply::new(405, "text/plain", "")
+    } else if req.path == "/sitemap.xml" {
+        seo::sitemap(&req).await
+    } else if req.path == "/robots.txt" {
+        seo::robots(&req)
     } else {
         // A page (no file of that name): index.html, its head the page's
         // own (what a link to it shows).
@@ -99,7 +104,8 @@ async fn handle(req: hyper::Request<hyper::body::Incoming>) -> Result<Response<h
                     status = if page { 200 } else { 404 };
                     let origin = format!("https://{}", req.header("host").unwrap_or("warraft.org"));
                     let url = format!("{origin}{}", req.path);
-                    f.bytes = embed::into_index(&String::from_utf8_lossy(&f.bytes), &embed::head(&e, &origin, &url, embed::discord(&req))).into_bytes();
+                    let html = embed::into_index(&String::from_utf8_lossy(&f.bytes), &embed::head(&e, &origin, &url, embed::discord(&req)));
+                    f.bytes = embed::with_body(&html, &e.body).into_bytes();
                     Some(f)
                 }
                 None => None,
