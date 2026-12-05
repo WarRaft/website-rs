@@ -575,7 +575,10 @@ each player joining is put in the slot of their name.
   its newest map file, what its w3i says (`map`: name, author,
   description, players, layout, forces) and its games now (`games`, a
   game's `post` being its map's). From the table `maps` (Maps, above): `q` (words in the title, the map's name, its author, who
-  posted it), `players=<from>-<to>`, `layout=melee|custom`, `hosted=1`;
+  posted it), `players=<from>-<to>`, `layout=melee|custom`, `hosted=1`,
+  `hide=ujapi,changelog;survival` (sets of tags, `;` between them: a map
+  whose post has all of a set's tags left out; the launcher keeps its
+  sets itself, the row has its post's `tags`);
   the hosted first, then the newest version first; `offset`, `limit` (60,
   at most 200). `{maps, total}`.
 - `GET /api/play?game=<id>`: a player's connection, a WebSocket whose

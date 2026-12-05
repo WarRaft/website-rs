@@ -87,6 +87,8 @@ async fn row_of(id: ObjectId, post: &Document) -> Option<Document> {
     Some(doc! {
         "_id": id,
         "title": post.get_str("title").unwrap_or(""),
+        // The post's tags (the user's hidden sets, hidden.rs, are of them).
+        "tags": post.get_array("tags").cloned().unwrap_or_default(),
         "author": author,
         "poster": crate::games::user_name(author).await,
         "preview": url("preview"),
@@ -192,6 +194,11 @@ pub async fn list(req: &Req) -> Reply {
             filter.insert("layout", doc! { "$in": ["forces", "fixed"] });
         }
         _ => {}
+    }
+    // Sets of tags not wanted (`hide=ujapi,changelog;map`, kept by the
+    // launcher): a map with all of a set's tags left out, hosted or not.
+    if let Some(nor) = crate::hidden::sets_of(&req.query("hide").unwrap_or_default()).await {
+        filter.insert("$nor", nor);
     }
     let games = crate::games::list_value().as_array().cloned().unwrap_or_default();
     let mut hosted: Vec<ObjectId> = games.iter().filter_map(|g| g["post"].as_str()).filter_map(|p| ObjectId::parse_str(p).ok()).collect();

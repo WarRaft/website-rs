@@ -3,7 +3,9 @@
 //! tags left out. Kept on their profile (the user's `hidden`), said on the
 //! page (each set shown, taken away there); the list leaves them out only
 //! when it's asked to (`GET /api/posts?hidden=1`), so tag pages, authors'
-//! pages and the API's other users see everything.
+//! pages and the API's other users see everything. The maps' list takes
+//! its sets in the query instead (`GET /api/maps?hide=`, the launcher
+//! keeps its own: `sets_of`).
 
 use crate::http::{Reply, Req};
 use mongodb::bson::{Bson, Document, doc};
@@ -32,6 +34,27 @@ pub async fn filter(req: &Req) -> Option<Bson> {
         return None;
     }
     Some(Bson::Array(sets.into_iter().map(|s| Bson::Document(doc! { "tags": { "$all": s } })).collect()))
+}
+
+/// Sets written `a,b;c` (tags as written or their ids; `;` between sets)
+/// as the posts' filter (none: nothing to leave out). A set with a tag no
+/// post has leaves nothing out.
+pub async fn sets_of(written: &str) -> Option<Bson> {
+    let mut out = Vec::new();
+    for set in written.split(';').take(SETS) {
+        let mut ids = Vec::new();
+        let mut known = true;
+        for spelling in set.split(',').map(|t| t.trim().trim_start_matches('#')).filter(|t| !t.is_empty()).take(TAGS) {
+            match crate::tags::find(spelling).await {
+                Some(id) => ids.push(id),
+                None => known = false,
+            }
+        }
+        if known && !ids.is_empty() {
+            out.push(Bson::Document(doc! { "tags": { "$all": ids } }));
+        }
+    }
+    (!out.is_empty()).then_some(Bson::Array(out))
 }
 
 async fn json_of(sets: &[Vec<String>], lang: &str) -> Value {
