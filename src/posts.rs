@@ -540,7 +540,8 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
     }
     // A map's (maps.rs): its one map file; the tag `map` its.
     if m.map {
-        crate::maps::one_file(&files).await.map_err(|e| Reply::error(400, &e))?;
+        let was_map = was.is_some_and(|w| w.get_str("kind") == Ok("map"));
+        crate::maps::one_file(&files, was_map).await.map_err(|e| Reply::error(400, &e))?;
     }
     let title = m.title.filter(|t| !t.is_empty());
     // No text: a post of files (a map published) with a title.

@@ -32,10 +32,11 @@ pub fn is_map(name: &str) -> bool {
 }
 
 /// A map post's files checked: one map file, no more (published from the
-/// editor: two is a forged request).
-pub async fn one_file(files: &[String]) -> Result<(), String> {
+/// editor: two is a forged request). `none_ok`: a post that was a map's
+/// already (its first file's bytes may be gone, replaced by its versions).
+pub async fn one_file(files: &[String], none_ok: bool) -> Result<(), String> {
     let n = crate::files::by_ids(files).await.iter().filter(|f| f.get_str("name").is_ok_and(is_map)).count();
-    if n == 1 { Ok(()) } else { Err("<map></map>: one map file (.w3x, .w3m) in <files>".into()) }
+    if n == 1 || n == 0 && none_ok { Ok(()) } else { Err("<map></map>: one map file (.w3x, .w3m) in <files>".into()) }
 }
 
 /// The row of the map post `id` made anew (taken away: not a map's, gone,
@@ -241,7 +242,12 @@ pub async fn start(db: &mongodb::Database) -> mongodb::error::Result<()> {
         let (Ok(id), Ok(text)) = (post.get_object_id("_id"), post.get_str("text")) else { continue };
         let files: Vec<String> = post.get_array("files").map(|a| a.iter().filter_map(Bson::as_str).map(String::from).collect()).unwrap_or_default();
         let is = crate::meta::parse(text).is_ok_and(|m| m.map);
-        if !is && one_file(&files).await.is_err() {
+        // One map file, or none left but its versions (its first replaced).
+        let versions = match post.get_str("author") {
+            Ok(a) => crate::files::latest(a, &id.to_hex()).await.is_some(),
+            Err(_) => false,
+        };
+        if !is && one_file(&files, versions).await.is_err() {
             continue;
         }
         let new = if is { text.to_string() } else { crate::meta::map_added(text) };

@@ -223,7 +223,9 @@ authors' go with their answer.
 as every element is, nothing in it (what the map is its file says; the
 text stays the author's, a new version never rewrites it). VS Code's
 publishing writes it (posts are made from the editor: a map post with
-other than one map file, .w3x or .w3m, is refused as forged). The post
+more than one map file, .w3x or .w3m, is refused as forged; with none
+only if it was a map's already, its first file's bytes gone, replaced
+by its versions). The post
 gets the tag `map` and its kind.
 
 Kinds of posts: `kind` (indexed): `map`, `native` (below); models and
