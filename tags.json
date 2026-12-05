@@ -9,6 +9,7 @@
     "question": {"en": "Question", "ru": "Вопрос", "uk": "Питання", "zh": "问题", "also": ["questions", "вопросы", "help", "помощь"]},
     "jass": {"en": "JASS", "ru": "JASS", "zh": "JASS", "also": ["джасс"]},
     "vjass": {"en": "vJASS", "ru": "vJASS", "zh": "vJASS"},
+    "jass-vm": {"en": "jass-vm", "ru": "jass-vm", "zh": "jass-vm", "also": ["jassvm", "джасс-вм"]},
     "zinc": {"en": "Zinc", "ru": "Zinc", "zh": "Zinc"},
     "lua": {"en": "Lua", "ru": "Lua", "zh": "Lua"},
     "ujapi": {"en": "UjAPI", "ru": "UjAPI", "zh": "UjAPI"}
