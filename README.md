@@ -740,8 +740,12 @@ goes back; allowing is the site's sign-in only, never a token), gets a
 code (10 minutes, once, PKCE S256 only) and changes it at
 `POST /api/oauth/token` for a token: a session of the kind `token` as
 VS Code's, with `client`, among the user's connections at `/files` (kept
-till it's revoked there). It does what the user does, without their
-rights (moderating and admin's: their own hands only; a bot's given ones
+till it's revoked there). It does what the user does, and of their
+rights only those they ticked on `/oauth/authorize` (none at first;
+changed later at `/files`, `PUT /api/tokens/<id>` `{rights}`, the
+site's sign-in only): those over posts' content, `tags`, `authors`,
+`edits`, `translations`, `delete_posts` (`roles::GRANTABLE`); never
+`files`, `limits`, `rights` nor a superadmin's (a bot's own rights
 aside): a post's text can't talk it into them. What it posts is the
 user's, said nowhere.
 
@@ -749,7 +753,13 @@ user's, said nowhere.
 `source` and `rev`) and `whoami`, `create_post`, `edit_post`,
 `replace_in_post` (old → new, the rest not sent), `delete_post`, `upload_image` (base64, kept as pixels), `my_files`,
 `delete_file`, `deleted_posts`, `restore_post`; `get_post` gives a post's
-`images` too.
+`images` too. Proposals: `proposals` (a post's, an edit's changes
+numbered with their - and + lines and whether taken), `propose` (tags
+and an author added or taken away, by an answer), `propose_edit` (a new
+text, whole or old → new), `decide_proposal` (a vote, or deciding it
+for who may), `take_edit` (an edit's changes merged onto the post as it
+is now and saved with `took`; a conflict saves nothing). `whoami` gives
+the rights the token has.
 
 ## Bots
 

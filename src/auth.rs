@@ -158,10 +158,11 @@ async fn session(key: &str, token: bool) -> Option<mongodb::bson::Document> {
 }
 
 /// Who asks: the user, and whether by an assistant's token (oauth.rs:
-/// the user's rights not with it).
+/// of the user's rights only those its user gave it, `granted`).
 pub struct Caller {
     pub id: String,
     pub assistant: bool,
+    pub granted: Vec<String>,
 }
 
 /// The signed-in user: by the site's cookie, or a token (`Authorization:
@@ -171,7 +172,8 @@ pub async fn caller(req: &Req) -> Option<Caller> {
         Some(token) => session(token.trim(), true).await?,
         None => session(&req.cookie(SESSION_COOKIE)?, false).await?,
     };
-    Some(Caller { id: s.get_str("user").ok()?.to_string(), assistant: s.contains_key("client") })
+    let granted = s.get_array("rights").map(|a| a.iter().filter_map(mongodb::bson::Bson::as_str).map(String::from).collect()).unwrap_or_default();
+    Some(Caller { id: s.get_str("user").ok()?.to_string(), assistant: s.contains_key("client"), granted })
 }
 
 /// The signed-in user's id (see [`caller`]).
@@ -208,9 +210,10 @@ pub async fn token_for(db: &mongodb::Database, user: &str, name: &str) -> Result
     insert_token(db, doc! { "user": user, "name": name }).await
 }
 
-/// An assistant's token (oauth.rs): `client` its registration.
-pub async fn token_for_client(db: &mongodb::Database, user: &str, name: &str, client: &str) -> Result<String, String> {
-    insert_token(db, doc! { "user": user, "name": name, "client": client }).await
+/// An assistant's token (oauth.rs): `client` its registration, `rights`
+/// those of the user's it's given (roles.rs `GRANTABLE`).
+pub async fn token_for_client(db: &mongodb::Database, user: &str, name: &str, client: &str, rights: &[String]) -> Result<String, String> {
+    insert_token(db, doc! { "user": user, "name": name, "client": client, "rights": rights }).await
 }
 
 async fn insert_token(db: &mongodb::Database, mut t: mongodb::bson::Document) -> Result<String, String> {
@@ -238,12 +241,32 @@ pub async fn tokens(req: &Req) -> Reply {
             serde_json::json!({
                 "id": t.get_str("_id").unwrap_or(""),
                 "name": t.get_str("name").unwrap_or(""),
+                // An assistant's: the rights given it (roles.rs).
+                "assistant": t.contains_key("client"),
+                "rights": t.get_array("rights").map(|a| a.iter().filter_map(mongodb::bson::Bson::as_str).map(String::from).collect::<Vec<_>>()).unwrap_or_default(),
                 "created": t.get_datetime("created").map(|d| d.timestamp_millis()).ok(),
                 "used": t.get_datetime("used").map(|d| d.timestamp_millis()).ok(),
             })
         })
         .collect();
     Reply::json(200, serde_json::Value::Array(v).to_string())
+}
+
+/// PUT /api/tokens/<id> (the site's sign-in only; JSON `{rights}`): the
+/// rights an assistant's token of the user's is given (of those that may
+/// be: roles.rs `GRANTABLE`; it acts by those the user has too).
+pub async fn token_rights(req: &Req, id: &str) -> Reply {
+    let (Some(user), Some(db)) = (cookie_user(req).await, crate::db()) else { return Reply::error(401, "sign in") };
+    #[derive(Deserialize)]
+    struct Set {
+        rights: Vec<String>,
+    }
+    let Ok(set) = serde_json::from_slice::<Set>(&req.body) else { return Reply::error(400, "{rights: [...]}") };
+    let rights = crate::roles::grantable(&set.rights);
+    match db.collection::<mongodb::bson::Document>("session").update_one(doc! { "_id": id, "user": &user, "kind": "token", "client": { "$exists": true } }, doc! { "$set": { "rights": &rights } }).await {
+        Ok(r) if r.matched_count == 1 => Reply::json(200, serde_json::json!({ "rights": rights }).to_string()),
+        _ => Reply::error(404, "no such assistant's token"),
+    }
 }
 
 /// DELETE /api/tokens/<id> (the site's sign-in): a token of the user's
@@ -279,7 +302,7 @@ pub async fn me(req: &Req) -> Reply {
     match db.collection::<mongodb::bson::Document>("user").find_one(doc! { "_id": &id }).await {
         Ok(Some(u)) => {
             let mut j = user_json(&id, &u);
-            // As it may act (an assistant: without rights).
+            // As it may act (an assistant: the rights given it).
             let who = crate::roles::user(req).await.unwrap_or_else(|| crate::roles::of(&id, &u));
             j["rights"] = serde_json::json!(who.rights());
             j["superadmin"] = serde_json::json!(who.superadmin);

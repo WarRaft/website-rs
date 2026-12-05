@@ -4,6 +4,7 @@ import {icon} from '../icons.mjs'
 import {confirmUnder} from '../confirm.mjs'
 import {h, api, me} from '../dom.mjs'
 import {t, locale} from '../i18n.mjs'
+import {RIGHT_NAMES} from './admin.mjs'
 
 const MB = 1024 * 1024
 
@@ -99,7 +100,32 @@ async function deletedPosts(main) {
     }
 }
 
-/** What acts as the user by a token (VS Code, assistants): when, revoking. */
+/** The rights an assistant's token may be given (roles.rs GRANTABLE). */
+const GRANTABLE = ['tags', 'authors', 'edits', 'translations', 'delete_posts']
+
+/** Boxes for the user's rights an assistant may be given, `given` ticked;
+ *  `changed(rights)` on each tick. None if the user has none of them. */
+function rightBoxes(user, given, changed) {
+    const mine = GRANTABLE.filter(r => user?.rights?.includes(r))
+    if (!mine.length) return null
+    const chosen = new Set(given)
+    return h('div.row', {}, h('span.text-muted', {}, t('Права через него:')), ...mine.map(r => {
+        const box = h('input', {type: 'checkbox', checked: chosen.has(r)})
+        box.addEventListener('change', async () => {
+            box.checked ? chosen.add(r) : chosen.delete(r)
+            try {
+                await changed(GRANTABLE.filter(x => chosen.has(x)))
+            } catch (e) {
+                box.checked = !box.checked
+                box.checked ? chosen.add(r) : chosen.delete(r)
+            }
+        })
+        return h('label', {}, box, ' ', t(RIGHT_NAMES[r] ?? r))
+    }))
+}
+
+/** What acts as the user by a token (VS Code, assistants): when, its
+ *  rights (an assistant's: those ticked), revoking. */
 async function tokens(main) {
     const box = h('section', {}, h('h2', {}, t('Подключения')))
     main.append(box)
@@ -108,13 +134,16 @@ async function tokens(main) {
         box.append(h('p.text-muted', {}, t('Ничего не подключено. VS Code: в расширении WarRaft «Войти на WarRaft»; ассистент (Claude, Cursor …): MCP-сервер {url}.', {url: `${location.origin}/mcp/me`})))
         return
     }
+    const user = await me()
     for (const tk of list) {
-        const row = h('div.row.block', {},
-            h('span.grow', {}, tk.name, ' ', h('span.text-muted', {}, t('с {from}, бессрочно; последний раз {last}', {from: when(tk.created), last: when(tk.used ?? tk.created)}))),
-            h('button', {type: 'button', onclick: async () => {
-                await api(`tokens/${tk.id}`, {method: 'DELETE'})
-                row.remove()
-            }}, icon('unlink'), h('span.label', {}, t('Отключить'))))
+        const row = h('div.block', {},
+            h('div.row', {},
+                h('span.grow', {}, tk.name, ' ', h('span.text-muted', {}, t('с {from}, бессрочно; последний раз {last}', {from: when(tk.created), last: when(tk.used ?? tk.created)}))),
+                h('button', {type: 'button', onclick: async () => {
+                    await api(`tokens/${tk.id}`, {method: 'DELETE'})
+                    row.remove()
+                }}, icon('unlink'), h('span.label', {}, t('Отключить')))),
+            tk.assistant ? rightBoxes(user, tk.rights, rights => api(`tokens/${tk.id}`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({rights})})) : null)
         box.append(row)
     }
 }
@@ -149,9 +178,11 @@ export async function authorize(main) {
         return
     }
     const status = h('p.text-muted')
+    let rights = []
+    const boxes = rightBoxes(user, rights, async chosen => { rights = chosen })
     const go = allow => async () => {
         try {
-            const {redirect} = await api('oauth/approve', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({...ask, allow})})
+            const {redirect} = await api('oauth/approve', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({...ask, allow, rights})})
             status.textContent = allow ? t('Готово: вернитесь в ассистента.') : t('Отказано.')
             location.href = redirect
         } catch (e) {
@@ -161,7 +192,8 @@ export async function authorize(main) {
     main.append(
         h('div.block.panel', {},
             h('p', {}, t('«{name}» просит действовать от имени {user}: читать, писать, править и удалять ваши посты, загружать картинки.', {name: client.name, user: user.name})),
-            h('p.text-muted', {}, t('Имя приложение указало само. После разрешения вы вернётесь на {to}. Права модератора и админа через него не работают. Отключить можно в «Моих файлах».', {to: client.to}))),
+            h('p.text-muted', {}, t('Имя приложение указало само. После разрешения вы вернётесь на {to}. Из ваших прав через него работают только отмеченные ниже (их можно поменять или отключить его в «Моих файлах»); права на файлы, лимиты и выдачу прав — никогда.', {to: client.to})),
+            boxes),
         h('div.buttons', {},
             h('button', {type: 'button', onclick: go(true)}, icon('check'), h('span.label', {}, t('Разрешить'))),
             h('button', {type: 'button', onclick: go(false)}, icon('close'), h('span.label', {}, t('Отказать')))),

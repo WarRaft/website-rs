@@ -75,15 +75,28 @@ pub fn of(id: &str, u: &Document) -> User {
     }
 }
 
+/// The rights a user may give an assistant's token (oauth.rs): those of
+/// posts' content. Not those over people and the site (files, limits,
+/// rights), nor a superadmin's: what a post's text might talk an
+/// assistant into, those would let it do.
+pub const GRANTABLE: &[&str] = &["tags", "authors", "edits", "translations", "delete_posts"];
+
+/// `asked` of the rights a token may be given, each once, in their order.
+pub fn grantable(asked: &[String]) -> Vec<String> {
+    GRANTABLE.iter().filter(|g| asked.iter().any(|a| a == *g)).map(|g| g.to_string()).collect()
+}
+
 /// The user signed in, with their rights. By an assistant's token
-/// (oauth.rs) without them: what a post's text might talk an assistant
-/// into, rights would let it do (a bot's given ones aside: given to it).
+/// (oauth.rs) only those its user gave it (and has: [`GRANTABLE`] ones),
+/// never a superadmin's: what a post's text might talk an assistant
+/// into, the rest would let it do (a bot's given ones aside: given to it).
 pub async fn user(req: &Req) -> Option<User> {
     let c = crate::auth::caller(req).await?;
     let u = crate::db()?.collection::<Document>("user").find_one(doc! { "_id": &c.id }).await.ok()??;
     let mut who = of(&c.id, &u);
     if c.assistant && !u.get_bool("bot").unwrap_or(false) {
-        who.rights.clear();
+        let given = grantable(&c.granted);
+        who.rights.retain(|r| given.contains(r));
         who.superadmin = false;
     }
     Some(who)

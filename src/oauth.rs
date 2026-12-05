@@ -17,8 +17,9 @@
 //!
 //! The token is a session of the kind `token` as VS Code's (kept till it's
 //! revoked, at `/files` among the user's connections), with `client`: an
-//! assistant's. It does what the user does, but rights: those only the
-//! user's own hands use (a bot's given ones aside, roles.rs). Posts made
+//! assistant's. It does what the user does, and of their rights those
+//! they ticked when they allowed it (or later, at `/files`: posts'
+//! content only, roles.rs `GRANTABLE`; none ticked at first). Posts made
 //! by it are the user's, said nowhere: what counts is what's posted.
 
 use crate::http::{Reply, Req};
@@ -196,6 +197,9 @@ pub async fn approve(req: &Req) -> Reply {
         #[serde(default)]
         resource: String,
         allow: bool,
+        /// The rights of theirs the token is given (roles.rs `GRANTABLE`).
+        #[serde(default)]
+        rights: Vec<String>,
     }
     let Ok(a) = serde_json::from_slice::<Ask>(&req.body) else { return Reply::error(400, "not an approval") };
     let Some(cl) = client(&a.client_id, &a.redirect_uri).await else { return Reply::error(400, "an assistant not registered, or not with that address") };
@@ -209,7 +213,7 @@ pub async fn approve(req: &Req) -> Reply {
     let code = crate::auth::random_key();
     let d = doc! {
         "_id": hash(&code), "client": cl.get_str("_id").unwrap_or(""), "user": &user, "redirect_uri": &a.redirect_uri,
-        "challenge": &a.code_challenge, "resource": &a.resource,
+        "challenge": &a.code_challenge, "resource": &a.resource, "rights": crate::roles::grantable(&a.rights),
         "expires": DateTime::from_millis(DateTime::now().timestamp_millis() + CODE_SECONDS * 1000),
     };
     if c.insert_one(d).await.is_err() {
@@ -244,7 +248,8 @@ pub async fn token(req: &Req) -> Reply {
         None => None,
     }
     .unwrap_or_else(|| "An assistant".into());
-    match crate::auth::token_for_client(db, user, &name, client).await {
+    let rights: Vec<String> = code.get_array("rights").map(|a| a.iter().filter_map(mongodb::bson::Bson::as_str).map(String::from).collect()).unwrap_or_default();
+    match crate::auth::token_for_client(db, user, &name, client, &rights).await {
         Ok(t) => Reply::json(200, json!({ "access_token": t, "token_type": "Bearer" }).to_string()).header("Access-Control-Allow-Origin", "*".into()),
         Err(_) => Reply::error(500, "the database"),
     }

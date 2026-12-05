@@ -26,7 +26,7 @@ export async function admin(main) {
 }
 
 /** What each right lets do, as the page says it. */
-const RIGHT_NAMES = {
+export const RIGHT_NAMES = {
     delete_posts: 'Удалять чужие посты',
     tags: 'Теги и предложения тегов',
     authors: 'Авторы и предложения авторов',
