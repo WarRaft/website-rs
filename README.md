@@ -530,6 +530,23 @@ each player joining is put in the slot of their name.
   can't act as the user). nginx passes it as `/api/ws` (its own
   `location`, the upgrade's headers).
 
+## Chat
+
+`src/chat.rs`: chat rooms, the launcher's right column (the pages' later):
+`global` (the site's), `map:<post id>` (a map's: whoever plays it or
+wants to), `game:<id>` (a hosted game's players: its lobby's chat, which
+goes on through the game). The first two are kept in Mongo (`chat`), the
+last lives with its game. Live on the site's connection (`/api/ws`,
+notify.rs): `{type: "join", room}` (the room's last 100 lines, then each
+new one as it's said), `{type: "leave", room}`, `{type: "say", room,
+text}`; the server's `{type: "chat", room, lines}` or `{type:
+"chat_error", room, error}`. The connection from elsewhere than the
+site's pages signs in by a token only (a page of another site would
+come with the user's cookie), else it's no one's: the chat read, nothing
+said. Without it: `GET /api/chat?room=&after=<id>`, `POST /api/chat?room=`
+(`{text}`). A line: 500 characters at most, one a second a user; a game's
+room: its lobby's players only (the connection's `?seat=`).
+
 ## Files
 
 `src/files.rs`: uploaded by users (maps, models ... from VS Code, the

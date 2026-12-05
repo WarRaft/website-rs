@@ -2,6 +2,7 @@ mod auth;
 mod authors;
 mod bot;
 mod bots;
+mod chat;
 mod code;
 mod derived;
 mod edits;
@@ -121,6 +122,8 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
     match (&req.method, path) {
         (&Method::GET, "games") => games::list(),
         (&Method::GET, "maps") => games::maps(req).await,
+        (&Method::GET, "chat") => chat::lines(req).await,
+        (&Method::POST, "chat") if json => chat::say(req).await,
         (&Method::POST, "games") if json => games::create(req).await,
         (&Method::POST, p) if p.starts_with("games/") && p.matches('/').count() == 2 => {
             let (id, what) = p["games/".len()..].split_once('/').unwrap_or_default();
@@ -229,6 +232,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         said("authors' indexes", authors::indexes(&db).await);
         said("proposals' indexes", proposals::indexes(&db).await);
         said("OAuth's indexes", oauth::indexes(&db).await);
+        said("chat's index", chat::indexes(&db).await);
         let _ = DB.set(db.clone());
         tokio::spawn(files::repair());
         tokio::spawn(bot::run(db));

@@ -188,10 +188,12 @@ pub async fn socket(mut request: hyper::Request<hyper::body::Incoming>, req: &Re
         (Some(o), Some(h)) => o.split_once("://").is_some_and(|(_, rest)| rest == h),
         _ => false,
     };
-    if !same_site {
-        return fail(403, "not from this site");
-    }
-    let Some(user) = crate::auth::user_id(req).await else { return fail(401, "sign in") };
+    // A page of another site would come with the user's cookie: from
+    // elsewhere only a token (the launcher's) signs in, else none (the chat read).
+    let user = if same_site || req.header("authorization").is_some() { crate::auth::user_id(req).await } else { None };
+    let seat: String = req.query("seat").unwrap_or_default().chars().filter(|c| c.is_ascii_alphanumeric()).take(32).collect();
+    static CONNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let conn = CONNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let (Some(key), true) = (req.header("sec-websocket-key"), req.header("upgrade").is_some_and(|u| u.eq_ignore_ascii_case("websocket"))) else {
         return fail(400, "a WebSocket");
     };
@@ -201,10 +203,12 @@ pub async fn socket(mut request: hyper::Request<hyper::body::Incoming>, req: &Re
         let Ok(io) = upgrade.await else { return };
         let mut ws = tokio_tungstenite::WebSocketStream::from_raw_socket(hyper_util::rt::TokioIo::new(io), Role::Server, None).await;
         let (tx, mut rx) = unbounded_channel::<String>();
-        hub().lock().expect("the hub").entry(user.clone()).or_default().push(tx);
-        let first = json!({ "type": "unread", "unread": unread(&user).await }).to_string();
-        if ws.send(Message::text(first)).await.is_err() {
-            return;
+        if let Some(user) = &user {
+            hub().lock().expect("the hub").entry(user.clone()).or_default().push(tx.clone());
+            let first = json!({ "type": "unread", "unread": unread(user).await }).to_string();
+            if ws.send(Message::text(first)).await.is_err() {
+                return;
+            }
         }
         let mut ping = tokio::time::interval(std::time::Duration::from_secs(30));
         loop {
@@ -215,11 +219,18 @@ pub async fn socket(mut request: hyper::Request<hyper::body::Incoming>, req: &Re
                 },
                 got = ws.next() => match got {
                     Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
+                    // The chat's (chat.rs).
+                    Some(Ok(Message::Text(t))) => {
+                        if let Ok(msg) = serde_json::from_str::<Value>(&t) {
+                            crate::chat::message(conn, &tx, user.as_deref(), &seat, &msg).await;
+                        }
+                    }
                     _ => {}
                 },
                 _ = ping.tick() => if ws.send(Message::Ping(Default::default())).await.is_err() { break },
             }
         }
+        crate::chat::left(conn, None);
     });
     Reply::new(101, "text/plain", "")
         .header("Upgrade", "websocket".into())

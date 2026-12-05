@@ -101,7 +101,9 @@ impl Hosted {
 
     fn say(&mut self, who: &str, text: &str) {
         self.said += 1;
-        self.chat.push((self.said, who.to_string(), text.chars().take(200).collect()));
+        let text: String = text.chars().take(200).collect();
+        crate::chat::publish(&format!("game:{}", self.id), &json!({ "id": self.said.to_string(), "user": "", "name": who, "text": &text, "at": Value::Null }));
+        self.chat.push((self.said, who.to_string(), text));
         if self.chat.len() > CHAT {
             self.chat.remove(0);
         }
@@ -197,7 +199,7 @@ fn scripts() -> Result<&'static Scripts, String> {
 }
 
 /// A user's name as the site shows it.
-async fn user_name(user: &str) -> String {
+pub async fn user_name(user: &str) -> String {
     let Some(db) = crate::db() else { return String::new() };
     match db.collection::<Document>("user").find_one(doc! { "_id": user }).await {
         Ok(Some(u)) => u.get_str("global_name").ok().filter(|n| !n.is_empty()).or_else(|| u.get_str("username").ok()).unwrap_or("").to_string(),
@@ -634,4 +636,22 @@ async fn map_info(file: &str) -> Value {
     };
     cache.lock().expect("the maps' info").insert(sha, v.clone());
     v
+}
+
+/// A game's chat (its lobby's, on through the game), the lines after `after`
+/// (their `n`), or none: no such game.
+pub fn chat(id: &str, after: u64) -> Option<Vec<Value>> {
+    let g = games().lock().expect("the games");
+    let h = g.iter().find(|h| h.id == id)?;
+    Some(h.chat.iter().filter(|(n, ..)| *n > after).map(|(n, who, text)| json!({ "id": n.to_string(), "user": "", "name": who, "text": text, "at": Value::Null })).collect())
+}
+
+/// `text` said in game `id`'s chat by `user`'s window `seat` (a player of it).
+pub fn say_as(user: &str, seat: &str, id: &str, text: &str) -> Result<(), (u16, &'static str)> {
+    let mut g = games().lock().expect("the games");
+    let h = g.iter_mut().find(|h| h.id == id).ok_or((404, "no such game"))?;
+    let m = h.members.iter().find(|m| m.user == user && m.seat == seat).ok_or((403, "not in this game"))?;
+    let name = m.name.clone();
+    h.say(&name, text);
+    Ok(())
 }
