@@ -57,10 +57,28 @@ async function bots(main) {
                 said.replaceChildren()
                 await load()
             })
+            // Its avatar: a picture uploaded here (it has no Discord one).
+            const file = h('input', {type: 'file', accept: 'image/png,image/jpeg,image/gif,image/webp', hidden: true})
+            const pic = h('button.button', {type: 'button'}, icon('image'), h('span.label', {}, tr('Аватар')))
+            pic.addEventListener('click', () => file.click())
+            file.addEventListener('change', async () => {
+                const f = file.files[0]
+                if (!f) return
+                try {
+                    const r = await fetch('/api/files', {method: 'POST', headers: {'X-Name': encodeURIComponent(f.name), 'X-As': 'pixels', 'Content-Type': f.type || 'application/octet-stream'}, body: f})
+                    const up = await r.json()
+                    if (!r.ok) throw new Error(up.error || r.statusText)
+                    await api(`bots/${b.id}/picture`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({file: up.id})})
+                    await load()
+                } catch (err) {
+                    said.replaceChildren(h('p.text-muted', {}, err.message))
+                }
+            })
             const when = b.token ? tr('токен с {from}, последний раз {last}', {from: new Date(b.token.created).toLocaleString(locale()), last: new Date(b.token.used ?? b.token.created).toLocaleString(locale())}) : tr('токен отозван')
             return h('div.row.block', {},
+                h('img.avatar', {src: b.avatar, alt: '', width: 24, height: 24}),
                 h('a.grow', {href: `/u/${encodeURIComponent(b.username)}`}, b.name, ' ', h('span.text-muted', {}, `@${b.username} · ${when}`)),
-                renew, revoke)
+                pic, file, renew, revoke)
         }))
     }
     box.querySelector('form').addEventListener('submit', async e => {

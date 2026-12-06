@@ -171,6 +171,7 @@ const STRINGS = {
     'Создать': ['Create', '创建'],
     'Копировать': ['Copy', '复制'],
     'Новый токен': ['New token', '新令牌'],
+    'Аватар': ['Avatar', '头像'],
     'Отозвать': ['Revoke', '撤销'],
     'токен отозван': ['token revoked', '令牌已撤销'],
     'токен с {from}, последний раз {last}': ['token since {from}, last used {last}', '令牌自 {from}，最后使用 {last}'],

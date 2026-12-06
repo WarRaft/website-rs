@@ -865,7 +865,10 @@ to anyone (none at first). Its token shown once; a new one revokes the
 old; revoked, it can't sign in (its posts stay).
 
 - `GET /api/bots`, `POST /api/bots` (`{name}`: its token given),
-  `POST`/`DELETE /api/bots/<id>/token` (a new one; revoked).
+  `POST`/`DELETE /api/bots/<id>/token` (a new one; revoked),
+  `PUT /api/bots/<id>/picture` (`{file}`: a picture uploaded to the site,
+  its avatar: a bot has no Discord one; `/admin` "Аватар") and `DELETE`
+  (Discord's default again).
 
 ## The Discord bot
 

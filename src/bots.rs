@@ -9,7 +9,8 @@
 //! Made by whoever gives rights (`/admin`), or here by `warraft new-bot
 //! <name>` (new-bot.sh: the site run here has no Discord sign-in). Its
 //! token given once (only its hash kept); a new one revokes the old;
-//! revoked, the bot can't sign in (its posts stay).
+//! revoked, the bot can't sign in (its posts stay). Its avatar a picture
+//! uploaded to the site (`picture`: it has no Discord one).
 
 use crate::http::{Reply, Req};
 use futures_util::TryStreamExt;
@@ -124,6 +125,35 @@ pub async fn token(req: &Req, id: &str, new: bool) -> Reply {
     }
     match crate::auth::token_for(db, id, "bot").await {
         Ok(t) => Reply::json(201, json!({ "token": t }).to_string()),
+        Err(_) => Reply::error(500, "the database"),
+    }
+}
+
+/// PUT /api/bots/<id>/picture (`{file}`: an image uploaded to the site
+/// as a picture): the bot's avatar. DELETE: none again (Discord's default).
+pub async fn picture(req: &Req, id: &str, set: bool) -> Reply {
+    if let Err(r) = giver(req).await {
+        return r;
+    }
+    let Some(db) = crate::db() else { return Reply::error(503, "no database") };
+    let users = db.collection::<Document>("user");
+    if !users.find_one(doc! { "_id": id, "bot": true }).await.is_ok_and(|b| b.is_some()) {
+        return Reply::error(404, "no such bot");
+    }
+    let change = if set {
+        #[derive(Deserialize)]
+        struct Pic {
+            file: String,
+        }
+        let Ok(p) = serde_json::from_slice::<Pic>(&req.body) else { return Reply::error(400, "{file}") };
+        let f = db.collection::<Document>("file").find_one(doc! { "_id": &p.file }).await.ok().flatten();
+        let Some(f) = f.filter(|f| f.get_str("as") == Ok("pixels")) else { return Reply::error(400, "file: a picture uploaded to the site") };
+        doc! { "$set": { "picture": crate::files::json(&f)["url"].as_str().unwrap_or("") } }
+    } else {
+        doc! { "$unset": { "picture": "" } }
+    };
+    match users.update_one(doc! { "_id": id }, change).await {
+        Ok(_) => Reply::json(200, "null".into()),
         Err(_) => Reply::error(500, "the database"),
     }
 }

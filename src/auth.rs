@@ -280,13 +280,15 @@ pub async fn token_delete(req: &Req, id: &str) -> Reply {
 }
 
 /// A user as the pages show them: the id, the name, the Discord name
-/// (their page's address, /u/<it>), the avatar's address.
+/// (their page's address, /u/<it>), the avatar's address: a picture of
+/// the site's own (`picture`: a bot's, bots.rs), else Discord's.
 pub fn user_json(id: &str, u: &mongodb::bson::Document) -> serde_json::Value {
     let name = u.get_str("global_name").or_else(|_| u.get_str("username")).unwrap_or("");
-    let avatar = match u.get_str("avatar") {
-        Ok(a) => format!("https://cdn.discordapp.com/avatars/{id}/{a}.png?size=64"),
+    let avatar = match (u.get_str("picture"), u.get_str("avatar")) {
+        (Ok(p), _) => p.to_string(),
+        (_, Ok(a)) => format!("https://cdn.discordapp.com/avatars/{id}/{a}.png?size=64"),
         // Discord's default avatars: by the id.
-        Err(_) => format!("https://cdn.discordapp.com/embed/avatars/{}.png", id.parse::<u64>().map(|n| (n >> 22) % 6).unwrap_or(0)),
+        _ => format!("https://cdn.discordapp.com/embed/avatars/{}.png", id.parse::<u64>().map(|n| (n >> 22) % 6).unwrap_or(0)),
     };
     let mut j = serde_json::json!({ "id": id, "name": name, "username": u.get_str("username").unwrap_or(""), "avatar": avatar });
     // The site's bots (bots.rs): said wherever they're shown.
