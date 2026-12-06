@@ -7,13 +7,15 @@
 //!   the book and every post in it as a tree; ← → go through its links
 //!   top to bottom. A link to a post that's a book of its own (has a
 //!   `<sidebar>`, given no children here) has that book's tree under it:
-//!   books in books, `DEEP` at most, a book once (no loops). A book in
-//!   another's sidebar that answers it is shown in the outer one's tree.
+//!   books in books, `DEEP` at most, a book once (no loops); past
+//!   `BUDGET` items asked when opened. A book in another's sidebar is
+//!   shown in the outer one's tree.
 //! - Else a numbered list of links in its text: `1. [[Title]]` (an
 //!   item's first), the ← → bar only.
 //!
-//! A post is in a book it answers that has it (`GET /api/posts/<id>`'s
-//! `series`). Nothing to write but the contents.
+//! A post is in a book whose sidebar links it (its links kept on the
+//! book: `book_links`), else in a numbered contents of a post it answers
+//! (`GET /api/posts/<id>`'s `series`). Nothing to write but the contents.
 
 use futures_util::TryStreamExt;
 use mongodb::bson::{Document, doc, oid::ObjectId};
@@ -125,15 +127,28 @@ pub async fn items(book: &Document) -> Vec<Option<ObjectId>> {
 
 /// How deep books go in books.
 const DEEP: usize = 4;
+/// A tree's items loaded at most, besides the books on the way to the
+/// post shown (the rest are asked when opened: `GET /api/books/<id>`).
+const BUDGET: usize = 600;
 
+/// A book: a post with a `<sidebar>`, its links kept (`book_links`, `sync`).
 fn has_sidebar(p: &Document) -> bool {
     p.get_str("text").is_ok_and(|t| sidebar(t).is_some())
 }
 
-/// A book's tree (`[{label, id, title, children}]`): its sidebar's items,
-/// their links found; an item linking a book of its own, with no children
-/// here, that book's tree under it (`seen`: the books in it so far).
-fn tree<'a>(book: &'a Document, seen: &'a mut std::collections::HashSet<ObjectId>, level: usize) -> futures_util::future::BoxFuture<'a, Vec<Value>> {
+/// A tree being made: the books in it so far (no loops), the books on the
+/// way to the post shown (always opened), the items so far.
+struct Making {
+    seen: std::collections::HashSet<ObjectId>,
+    way: std::collections::HashSet<ObjectId>,
+    count: usize,
+}
+
+/// A book's tree (`[{label, id, title, book, more, children}]`): its
+/// sidebar's items, their links found; an item linking a book of its own,
+/// with no children here, that book's tree under it while within `BUDGET`
+/// (or on the way), else `more` (its tree asked when opened).
+fn tree<'a>(book: &'a Document, m: &'a mut Making, level: usize) -> futures_util::future::BoxFuture<'a, Vec<Value>> {
     Box::pin(async move {
         let entries = sidebar(book.get_str("text").unwrap_or("")).unwrap_or_default();
         let ids = items(book).await;
@@ -141,12 +156,13 @@ fn tree<'a>(book: &'a Document, seen: &'a mut std::collections::HashSet<ObjectId
         // The linked posts' titles, and which are books (one query).
         let linked: Vec<ObjectId> = ids.iter().flatten().copied().collect();
         let docs: Vec<Document> = match &c {
-            Some(c) if !linked.is_empty() => match c.find(doc! { "_id": { "$in": &linked } }).projection(doc! { "title": 1, "text": 1, "author": 1 }).await {
+            Some(c) if !linked.is_empty() => match c.find(doc! { "_id": { "$in": &linked } }).projection(doc! { "title": 1, "book_links": 1 }).await {
                 Ok(cur) => cur.try_collect().await.unwrap_or_default(),
                 Err(_) => Vec::new(),
             },
             _ => Vec::new(),
         };
+        m.count += entries.len();
         // Flat, each with its depth, then nested.
         let mut flat: Vec<(usize, Value)> = Vec::new();
         let mut links = ids.into_iter();
@@ -156,19 +172,75 @@ fn tree<'a>(book: &'a Document, seen: &'a mut std::collections::HashSet<ObjectId
             let title = d.and_then(|d| d.get_str("title").ok()).unwrap_or("");
             let label = if e.label.is_empty() { title.to_string() } else { e.label.clone() };
             let has_children = entries.get(k + 1).is_some_and(|n| n.depth > e.depth);
+            let is_book = d.is_some_and(|d| d.contains_key("book_links")) && !has_children;
             let mut children = Vec::new();
-            if let (Some(id), Some(d)) = (id, d)
-                && !has_children
+            let mut more = false;
+            if let (true, Some(id), Some(c)) = (is_book, id, &c)
                 && level + 1 < DEEP
-                && has_sidebar(d)
-                && seen.insert(id)
+                && !m.seen.contains(&id)
             {
-                children = tree(d, seen, level + 1).await;
+                if m.way.contains(&id) || m.count < BUDGET {
+                    if let Ok(Some(inner)) = c.find_one(doc! { "_id": id }).await {
+                        m.seen.insert(id);
+                        children = tree(&inner, m, level + 1).await;
+                    }
+                } else {
+                    more = true;
+                }
             }
-            flat.push((e.depth, json!({ "label": label, "id": id.map(|i| i.to_hex()), "title": title, "book": !children.is_empty(), "children": children })));
+            flat.push((e.depth, json!({ "label": label, "id": id.map(|i| i.to_hex()), "title": title, "book": is_book, "more": more, "children": children })));
         }
         nest(flat)
     })
+}
+
+/// The book whose sidebar links `id` (the oldest), but none of `not`.
+async fn book_linking(id: ObjectId, not: &std::collections::HashSet<ObjectId>) -> Option<Document> {
+    let c = crate::db()?.collection::<Document>("post");
+    let not: Vec<ObjectId> = not.iter().copied().collect();
+    c.find_one(doc! { "book_links": id, "_id": { "$nin": not } }).sort(doc! { "_id": 1 }).await.ok().flatten()
+}
+
+/// A post's links kept as its sidebar says (`book_links`; none: no
+/// sidebar): who links a post is asked by them. On every write of a post.
+pub async fn sync(id: ObjectId) {
+    let Some(c) = crate::db().map(|d| d.collection::<Document>("post")) else { return };
+    let Ok(Some(p)) = c.find_one(doc! { "_id": id }).await else { return };
+    let update = if has_sidebar(&p) {
+        let links: Vec<ObjectId> = items(&p).await.into_iter().flatten().collect();
+        doc! { "$set": { "book_links": links } }
+    } else if p.contains_key("book_links") {
+        doc! { "$unset": { "book_links": "" } }
+    } else {
+        return;
+    };
+    let _ = c.update_one(doc! { "_id": id }, update).await;
+}
+
+/// At start: the index of `book_links`, every book's links kept again
+/// (a title linked may be a post made since).
+pub async fn start(db: &mongodb::Database) -> mongodb::error::Result<()> {
+    let c = db.collection::<Document>("post");
+    c.create_index(mongodb::IndexModel::builder().keys(doc! { "book_links": 1 }).build()).await?;
+    let ids: Vec<Document> = c.find(doc! { "$or": [{ "text": { "$regex": "<sidebar>" } }, { "book_links": { "$exists": true } }] }).projection(doc! { "_id": 1 }).await?.try_collect().await?;
+    for d in ids {
+        if let Ok(id) = d.get_object_id("_id") {
+            sync(id).await;
+        }
+    }
+    Ok(())
+}
+
+/// GET /api/books/<id>: a book's tree (`{sidebar}`), opened in another's.
+pub async fn get(id: &str) -> crate::http::Reply {
+    let (Some(c), Ok(id)) = (crate::db().map(|d| d.collection::<Document>("post")), ObjectId::parse_str(id)) else { return crate::http::Reply::error(404, "no such book") };
+    let Ok(Some(book)) = c.find_one(doc! { "_id": id }).await else { return crate::http::Reply::error(404, "no such book") };
+    if !has_sidebar(&book) {
+        return crate::http::Reply::error(404, "not a book");
+    }
+    let mut m = Making { seen: std::collections::HashSet::from([id]), way: Default::default(), count: 0 };
+    let t = tree(&book, &mut m, 0).await;
+    crate::http::Reply::json(200, json!({ "sidebar": t }).to_string())
 }
 
 /// Items with their depths as a tree: each under the last shallower one.
@@ -208,52 +280,36 @@ fn order(tree: &[Value], out: &mut Vec<(String, String)>) {
 
 /// A post's book and its place in it: `{of, n, count, prev, next}`
 /// (`n` none on the book's own page), each post `{id, title}`; a
-/// sidebar's book `sidebar` too (its tree; `of` the outermost book).
+/// sidebar's book `sidebar` too (its tree; `of` the outermost book; ← →
+/// through what the tree has loaded).
 pub async fn of(post: &Document, answered: &[Document]) -> Option<Value> {
     let id = post.get_object_id("_id").ok()?;
-    // The book: the post itself (a sidebar), else one it answers that has it.
-    let mut book = None;
-    if has_sidebar(post) {
-        book = Some(post.clone());
-    } else {
+    let none = std::collections::HashSet::new();
+    // The book: the post itself (a sidebar), else one whose sidebar links it.
+    let book = if has_sidebar(post) { Some(post.clone()) } else { book_linking(id, &none).await };
+    let Some(book) = book else {
+        // Else a numbered contents of a post it answers.
         for b in answered {
             if items(b).await.contains(&Some(id)) {
-                book = Some(b.clone());
-                break;
+                return numbered(id, b).await;
             }
         }
-    }
-    let book = book?;
-    if !has_sidebar(&book) {
-        return numbered(id, &book).await;
-    }
-    // Out to the outermost: a book that this one answers whose sidebar has it.
-    let c = crate::db()?.collection::<Document>("post");
+        return None;
+    };
+    // Out to the outermost: a book whose sidebar has this one.
     let mut root = book;
-    let mut seen = std::collections::HashSet::new();
+    let mut way = std::collections::HashSet::new();
     for _ in 0..DEEP {
         let rid = root.get_object_id("_id").ok()?;
-        seen.insert(rid);
-        let up: Vec<ObjectId> = root.get_array("answers").map(|a| a.iter().filter_map(|v| v.as_object_id()).collect()).unwrap_or_default();
-        if up.is_empty() {
-            break;
-        }
-        let parents: Vec<Document> = c.find(doc! { "_id": { "$in": &up } }).await.ok()?.try_collect().await.ok()?;
-        let mut outer = None;
-        for p in parents.into_iter().filter(has_sidebar) {
-            if !seen.contains(&p.get_object_id("_id").ok()?) && items(&p).await.contains(&Some(rid)) {
-                outer = Some(p);
-                break;
-            }
-        }
-        match outer {
+        way.insert(rid);
+        match book_linking(rid, &way).await {
             Some(p) => root = p,
             None => break,
         }
     }
     let root_id = root.get_object_id("_id").ok()?;
-    let mut seen = std::collections::HashSet::from([root_id]);
-    let tree = tree(&root, &mut seen, 0).await;
+    let mut m = Making { seen: std::collections::HashSet::from([root_id]), way, count: 0 };
+    let tree = tree(&root, &mut m, 0).await;
     let mut flat = Vec::new();
     order(&tree, &mut flat);
     let at = flat.iter().position(|(i, _)| *i == id.to_hex());

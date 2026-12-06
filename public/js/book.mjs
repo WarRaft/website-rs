@@ -2,9 +2,10 @@
 // groups. A link with children: the link opens its post, the arrow beside
 // it folds; a group (words, no link): the words and the arrow both fold.
 // The way to the post shown is open, the post marked; what's folded or
-// opened by hand is kept for the book while the site is open.
+// opened by hand is kept for the book while the site is open. A book in
+// it not loaded yet (`more`: a big one) is asked when opened.
 
-import {h} from './dom.mjs'
+import {h, api} from './dom.mjs'
 import {icon} from './icons.mjs'
 import {t} from './i18n.mjs'
 
@@ -40,11 +41,15 @@ export function bookShown(series, current) {
 
     const list = (items, at) => h('ul', {}, ...items.map((v, k) => {
         const key = at ? `${at}.${k}` : `${k}`
-        const kids = v.children?.length ? v.children : null
+        const kids = v.children?.length || v.more ? v.children : null
         const isOpen = () => mine.get(key) ?? way.has(key)
         const li = h('li', {})
-        const fold = () => {
+        const fold = async () => {
             mine.set(key, !isOpen())
+            if (isOpen() && v.more) {
+                v.more = false
+                v.children = (await api(`books/${v.id}`).catch(() => null))?.sidebar ?? []
+            }
             draw()
         }
         const twisty = kids ? h('button.twisty', {type: 'button', 'aria-label': v.label, onclick: fold}, icon('chevron')) : h('span.twisty')
@@ -53,7 +58,7 @@ export function bookShown(series, current) {
             : h('button.group', {type: 'button', onclick: kids ? fold : null}, v.label)
         const draw = () => {
             twisty.setAttribute?.('aria-expanded', String(isOpen()))
-            li.replaceChildren(h('div.book-row', {}, twisty, name), kids && isOpen() ? list(kids, key) : '')
+            li.replaceChildren(h('div.book-row', {}, twisty, name), kids && isOpen() && v.children.length ? list(v.children, key) : '')
         }
         draw()
         return li

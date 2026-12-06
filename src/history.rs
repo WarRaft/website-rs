@@ -427,6 +427,7 @@ pub async fn restore(req: &Req, id: &str) -> Reply {
         Err(_) => return Reply::error(500, "the database"),
     }
     let _ = r.update_many(doc! { "post": id }, doc! { "$unset": { "gone": "" } }).await;
+    crate::series::sync(id).await;
     let _ = g.delete_one(doc! { "_id": id }).await;
     let answers: Vec<ObjectId> = p.get_array("answers").map(|a| a.iter().filter_map(mongodb::bson::Bson::as_object_id).collect()).unwrap_or_default();
     crate::maps::touched(id, &answers).await;

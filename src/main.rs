@@ -150,6 +150,7 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::GET, "natives") => natives::list(req).await,
         (&Method::POST, "natives/lookup") if json => natives::lookup(req).await,
         (&Method::GET, p) if p.starts_with("natives/") => natives::one(&p["natives/".len()..]).await,
+        (&Method::GET, p) if p.starts_with("books/") => series::get(&p["books/".len()..]).await,
         (&Method::GET, "include") => include::get(req).await,
         (&Method::POST, "code/check") if json => code::check_text(req),
         (&Method::GET, "tags") => tags::list(req).await,
@@ -249,6 +250,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         // After DB: it reads posts and files, writes the history.
         said("maps (kinds of posts, the maps' table)", maps::start(&db).await);
         said("natives' table", natives::start(&db).await);
+        said("books' links", series::start(&db).await);
         tokio::spawn(files::repair());
         tokio::spawn(bot::run(db));
     } else {
