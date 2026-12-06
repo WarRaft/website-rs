@@ -2,7 +2,7 @@
 
 The WarRaft community's site, https://warraft.org/: maps, models, textures
 and articles as posts, the games hosted for wc3-launcher's lobby, chat,
-natives, the @Raft Discord bot and an MCP server — one Rust binary
+declarations, the @Raft Discord bot and an MCP server — one Rust binary
 (`src/`, JSON under `/api/`, no HTML made) and an SPA (`public/`:
 index.html and plain JS modules, no framework, no build step). The
 repository is **public**.
@@ -12,7 +12,7 @@ repository is **public**.
 - **Code:** `src/main.rs`, `http.rs` (routes), `posts.rs`, `meta.rs`,
   `tags.rs`, `authors.rs`, `edits.rs`, `proposals.rs`, `merge.rs`,
   `history.rs`, `translations.rs`, `series.rs`, `include.rs`, `embed.rs`,
-  `maps.rs`, `natives.rs`, `code.rs`, `files.rs`, `pixels.rs`, `units.rs`,
+  `maps.rs`, `declarations.rs`, `code.rs`, `files.rs`, `pixels.rs`, `units.rs`,
   `derived.rs`, `hidden.rs`, `games.rs` (with wc3-host), `chat.rs`,
   `notify.rs`, `auth.rs`, `oauth.rs` (assistants), `bots.rs`, `bot.rs`
   (@Raft by discord-rs), `mcp.rs`, `seo.rs`, `public.rs`, `roles.rs`,
@@ -97,7 +97,7 @@ GitHub's markdown takes HTML, say the rest, so any post can be a file
 <preview>6b11…</preview>
 <minimap>6b11…</minimap>
 <lang>ru</lang>
-<native>native CreateUnit takes player id, integer unitid, real x, real y, real face returns unit</native>
+<declaration>native CreateUnit takes player id, integer unitid, real x, real y, real face returns unit</declaration>
 <map></map>
 ```
 
@@ -293,8 +293,8 @@ only if it was a map's already, its first file's bytes gone, replaced
 by its versions). The post
 gets the tag `map` and its kind.
 
-Kinds of posts: `kind` (indexed): `map`, `native` (Natives, below: its
-table `natives`); models and textures next. Each kind a table of its own beside the posts, of what
+Kinds of posts: `kind` (indexed): `map`, `declaration` (Declarations, below: its
+table `declarations`); models and textures next. Each kind a table of its own beside the posts, of what
 its files (or its declaration) say, for finding: `maps`, a row a map
 post (its id), made anew from its newest version (an answer of its
 author's with a newer file; a post of no version, not from the editor:
@@ -305,39 +305,46 @@ file's bytes, wc3-host's `map::info`), the file, the post's title,
 pictures (the editor's preview and minimap), who posted it. At start
 every row is made again; a map post of before (the tag `map`, one map
 file) gets `<map></map>` in its text, a version of the site's own
-(`site` in its history, WarRaft's), and natives' posts their kind.
+(`site` in its history, WarRaft's), and declarations' posts their kind.
 `GET /api/maps` (Games) finds and filters there.
 
-### Natives
+### Declarations
 
-`src/natives.rs`. A post describing the game's native (or a function,
-type, global) says so with its declaration whole, one line of JASS:
-`<native>native CreateUnit takes … returns unit</native>`. The server
+`src/declarations.rs`. A post describing a declaration of the game's
+scripts (a native, function, type, global) says so with it whole, one
+line of JASS: `<declaration>native CreateUnit takes … returns unit</declaration>`. The server
 reads it: its name, its arguments; a `@param` naming no argument is
 refused. The site shows it as the post's code header. The post's kind is
-`native`; what the declaration says is the table `natives` (a row a
+`declaration`; what the declaration says is the table `declarations` (a row a
 name, the name its `_id`: the post, the declaration, what it is, its
 arguments), made from the post's text whenever it's written (a name it
 no longer says let go; the text stays as written). One post a name: the
 first is its post (a new post claims its name before it's kept: two at
 once, one wins), and a later post with the same name becomes an edit
 proposed to that one (above), so a name can't be taken and left behind.
-At start the posts' `native`, `native_decl` of before were moved there.
+At start, once, what was `<native>` (the table `natives`, the kind
+`native`) is made `<declaration>` in every text (posts, versions, the
+gone, proposals) and moved.
 
-- `GET /api/natives/<name>`: `{name, declaration, post, title}`, 404 if none.
-- `GET /api/natives?q=<part>&from=<n>`: names containing it (any case), those
+- `GET /api/declarations/<name>`: `{name, declaration, post, title}`, 404 if none.
+- `GET /api/declarations?q=<part>&from=<n>`: names containing it (any case), those
   starting with it first, 50 from the `from`th (lists load more as they are scrolled: dom.mjs `moreButton`).
 - Its doc comment's tags are callouts (`@` is a user here): `> [!PARAM]
   x` (checked against its arguments), `[!BUG]`, `[!PATCH] 1.00`,
-  `[!EVENT]`, `[!ASYNC]`, `[!PURE]`, `[!COMMONAI]`, with GitHub's
+  `[!EVENT]`, `[!ASYNC]`, `[!PURE]`, `[!EFFECT] read` (what a call does
+  besides its value: `read`, `create`, `write`, `wait`; none and no
+  `[!PURE]`: `write`), `[!COMMONAI]`, with GitHub's
   `[!NOTE]` …: translated as any text, read back by the editor.
-- `/natives` finds them by any part of the name. jassdoc's (common.j, common.ai, Blizzard.j with its code, the types)
+- `GET /api/declarations/all`: every one with its post's text
+  (`[{name, declaration, post, text}]`): jass-rs's `natives.sh` makes
+  the editor's base of it (the editor needs no site).
+- `/declarations` finds them by any part of the name. jassdoc's (common.j, common.ai, Blizzard.j with its code, the types)
   were posted so, in English (`<author>jassdoc</author>`).
 - Linked: in any post, a name of a ```jass (vjass, zinc) or ```lua
   block, or an `inline` code that's one name, is a link to the post
   describing it, its declaration the tip (`public/js/code.mjs`: those
   blocks coloured too; the page's names asked at once, `POST
-  /api/natives/lookup` `{names}`).
+  /api/declarations/lookup` `{names}`).
 - Every code block has its tools over its top right corner (shown when
   pointed at; always on a touch screen): its language, Copy (a tick a
   moment after), Full screen (a modal dialog, coloured and linked as the

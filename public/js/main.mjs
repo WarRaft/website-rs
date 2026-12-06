@@ -19,7 +19,7 @@ import {user} from './pages/user.mjs'
 import {authorsPage, author} from './pages/authors.mjs'
 import {usersPage} from './pages/users.mjs'
 import {notificationsPage} from './pages/notifications.mjs'
-import {nativesPage} from './pages/natives.mjs'
+import {declarationsPage} from './pages/declarations.mjs'
 import {chat, chatMap, chatSeen, chatStart} from './chat.mjs'
 
 /** @type {Record<string, (main: HTMLElement) => void>} */
@@ -36,7 +36,7 @@ const routes = {
     '/tags': allTags,
     '/authors': authorsPage,
     '/users': usersPage,
-    '/natives': nativesPage,
+    '/declarations': declarationsPage,
     '/new': newPost,
     '/settings': settings,
     '/admin': admin,

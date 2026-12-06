@@ -48,8 +48,8 @@ fn tr(lang: &str, ru: &'static str) -> &'static str {
         "Авторы" => ["Authors", "作者"],
         "Пользователи" => ["Users", "用户"],
         "Уведомления" => ["Notifications", "通知"],
-        "Нативы" => ["Natives", "原生函数"],
-        "Функции, типы и нативки JASS для Warcraft III." => ["JASS functions, types and natives for Warcraft III.", "Warcraft III 的 JASS 函数、类型和原生函数。"],
+        "Объявления" => ["Declarations", "声明"],
+        "Нативы, функции, типы и глобальные переменные JASS для Warcraft III." => ["JASS natives, functions, types and globals for Warcraft III.", "Warcraft III 的 JASS 原生函数、函数、类型和全局变量。"],
         "Новый пост" => ["New post", "新帖子"],
         "Настройки" => ["Settings", "设置"],
         "Карты Warcraft III: скачать, обсудить, выложить свою." => ["Warcraft III maps: download, discuss, publish your own.", "魔兽争霸 III 地图：下载、讨论、发布你自己的。"],
@@ -88,7 +88,7 @@ fn site(lang: &str) -> Embed {
 /// What `path` shows (the database asked for posts, tags, users).
 /// The site's pages (public/js/main.mjs's `routes`; those with a part,
 /// its `prefixed`, are [`of`]'s: a test keeps both the same).
-pub const PAGES: [&str; 16] = ["/", "/games", "/maps", "/models", "/textures", "/tags", "/authors", "/users", "/natives", "/new", "/settings", "/admin", "/files", "/notifications", "/link", "/oauth/authorize"];
+pub const PAGES: [&str; 16] = ["/", "/games", "/maps", "/models", "/textures", "/tags", "/authors", "/users", "/declarations", "/new", "/settings", "/admin", "/files", "/notifications", "/link", "/oauth/authorize"];
 
 /// What `path` shows, and whether it's a page at all (else the SPA says
 /// "not found", and the answer is 404: no address of nothing kept by
@@ -106,7 +106,7 @@ pub async fn of(path: &str, req: &Req) -> (Embed, bool) {
         "/tags" => Some(page(tr(lang, "Теги"), "")),
         "/authors" => Some(page(tr(lang, "Авторы"), "")),
         "/users" => Some(page(tr(lang, "Пользователи"), "")),
-        "/natives" => Some(page(tr(lang, "Нативы"), tr(lang, "Функции, типы и нативки JASS для Warcraft III."))),
+        "/declarations" => Some(page(tr(lang, "Объявления"), tr(lang, "Нативы, функции, типы и глобальные переменные JASS для Warcraft III."))),
         "/new" => Some(page(tr(lang, "Новый пост"), "")),
         "/settings" => Some(page(tr(lang, "Настройки"), "")),
         "/notifications" => Some(page(tr(lang, "Уведомления"), "")),
@@ -187,9 +187,9 @@ async fn post(id: &str, lang: &str) -> Option<Embed> {
     };
 
     let title = p.get_str("title").ok().filter(|t| !t.is_empty()).map(String::from).unwrap_or(poster);
-    // The page itself: its text as HTML (a native's declaration with it).
+    // The page itself: its text as HTML (a declaration's post: the declaration with it).
     let native = match p.get_object_id("_id") {
-        Ok(id) if p.get_str("kind") == Ok("native") => crate::natives::of_post(id).await.map(|(_, d)| d),
+        Ok(id) if p.get_str("kind") == Ok("declaration") => crate::declarations::of_post(id).await.map(|(_, d)| d),
         _ => None,
     };
     let tag_pairs: Vec<(String, String)> = tag_ids.iter().map(|t| (t.clone(), names.get(t).cloned().unwrap_or_else(|| t.clone()))).collect();

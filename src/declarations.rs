@@ -1,14 +1,14 @@
-//! The game's natives (and functions, types, globals) described by
-//! posts: a post says which one it describes by its declaration whole
-//! (`<native>native CreateUnit takes player id, integer unitid, real x,
-//! real y, real face returns unit</native>`), one line of JASS. Its name
-//! is found by it, exactly (`GET /api/natives/<name>`), and the first
+//! The game's declarations (natives, functions, types, globals)
+//! described by posts: a post says which one it describes by its
+//! declaration whole (`<declaration>native CreateUnit takes player id, integer unitid, real x,
+//! real y, real face returns unit</declaration>`), one line of JASS. Its name
+//! is found by it, exactly (`GET /api/declarations/<name>`), and the first
 //! post naming it is its post: a later post naming it becomes a
 //! proposal to edit that one (proposals.rs, `edit`), not a post of its
 //! own, so a name can't be taken and left behind. Its `> [!PARAM] x`
 //! callouts name its arguments (else the post is refused).
 //!
-//! The table `natives` (the post's `kind` is `native`, maps.rs): a row a
+//! The table `declarations` (the post's `kind` is `declaration`, maps.rs): a row a
 //! name (its `_id`: a name described once), the post, the declaration,
 //! what it is (native, function, type, global), its arguments; made from
 //! the post's text whenever it's written (a name it no longer says let
@@ -96,7 +96,7 @@ pub fn unknown_param(d: &Decl, body: &str) -> Option<String> {
 /// A post's native read from its text: (its name, the declaration as
 /// written, one line), checked; none without `<native>`.
 pub fn of(m: &crate::meta::Meta) -> Result<Option<(String, String)>, String> {
-    let Some(line) = &m.native else { return Ok(None) };
+    let Some(line) = &m.declaration else { return Ok(None) };
     let d = parse(line)?;
     if let Some(p) = unknown_param(&d, &m.body) {
         return Err(format!("[!PARAM] {p}: {} takes no {p}", d.name));
@@ -109,7 +109,7 @@ fn posts() -> Option<mongodb::Collection<Document>> {
 }
 
 fn table() -> Option<mongodb::Collection<Document>> {
-    Some(crate::db()?.collection("natives"))
+    Some(crate::db()?.collection("declarations"))
 }
 
 /// The name of the declaration `line` claimed for `post`: false if another
@@ -128,15 +128,15 @@ pub async fn claim(post: ObjectId, line: &str) -> Result<bool, String> {
     Ok(true)
 }
 
-/// The post's row as its text says now (none: gone, or no `<native>`).
+/// The post's row as its text says now (none: gone, or no `<declaration>`).
 pub async fn sync(post: ObjectId) {
     let (Some(c), Some(p)) = (table(), posts()) else { return };
-    let line = p.find_one(doc! { "_id": post }).await.ok().flatten().and_then(|d| crate::meta::parse(d.get_str("text").unwrap_or("")).ok()).and_then(|m| m.native);
+    let line = p.find_one(doc! { "_id": post }).await.ok().flatten().and_then(|d| crate::meta::parse(d.get_str("text").unwrap_or("")).ok()).and_then(|m| m.declaration);
     match line {
         Some(l) => match claim(post, &l).await {
             Ok(true) => {}
-            Ok(false) => eprintln!("[natives] {post}: its name is another post's"),
-            Err(e) => eprintln!("[natives] {post}: {e}"),
+            Ok(false) => eprintln!("[declarations] {post}: its name is another post's"),
+            Err(e) => eprintln!("[declarations] {post}: {e}"),
         },
         None => {
             let _ = c.delete_many(doc! { "post": post }).await;
@@ -144,7 +144,7 @@ pub async fn sync(post: ObjectId) {
     }
 }
 
-/// The native a post describes: (its name, its declaration).
+/// The declaration a post describes: (its name, the declaration).
 pub async fn of_post(post: ObjectId) -> Option<(String, String)> {
     let d = table()?.find_one(doc! { "post": post }).await.ok().flatten()?;
     Some((d.get_str("_id").ok()?.to_string(), d.get_str("declaration").unwrap_or("").to_string()))
@@ -231,7 +231,7 @@ struct Lookup {
     names: Vec<String>,
 }
 
-/// POST /api/natives/lookup (`{names}`, 500 at most): those a post
+/// POST /api/declarations/lookup (`{names}`, 500 at most): those a post
 /// describes: `[{name, declaration, post}]` (code's names made links).
 pub async fn lookup(req: &Req) -> Reply {
     let Ok(l) = serde_json::from_slice::<Lookup>(&req.body) else { return Reply::error(400, "{names: [...]}") };
@@ -251,28 +251,34 @@ pub async fn owner(name: &str) -> Option<Document> {
     posts()?.find_one(doc! { "_id": row.get_object_id("post").ok()? }).await.ok().flatten()
 }
 
-/// The table at start: its index; the natives posts kept in themselves
-/// before it (`native`, `native_decl`) moved into it, the posts given their kind.
+/// The table at start: its index; and what natives were called before
+/// made declarations (once, when the old table is there): `<native>` in
+/// every text (posts, their versions, the gone, proposals) made
+/// `<declaration>`, the posts' kind `declaration`, the rows moved.
 pub async fn start(db: &mongodb::Database) -> mongodb::error::Result<()> {
-    let t = db.collection::<Document>("natives");
+    let t = db.collection::<Document>("declarations");
     t.create_index(mongodb::IndexModel::builder().keys(doc! { "post": 1 }).build()).await?;
-    let p = db.collection::<Document>("post");
-    let old: Vec<Document> = p.find(doc! { "native": { "$type": "string" } }).projection(doc! { "native_decl": 1 }).await?.try_collect().await?;
-    for d in &old {
-        if let (Ok(id), Ok(line)) = (d.get_object_id("_id"), d.get_str("native_decl")) {
-            if let Err(e) = claim(id, line).await {
-                eprintln!("[natives] {id}: {e}");
+    let names = db.list_collection_names().await?;
+    if !names.iter().any(|n| n == "natives") {
+        return Ok(());
+    }
+    let swap = |f: &str| doc! { "$replaceAll": { "input": { "$replaceAll": { "input": format!("${f}"), "find": "<native>", "replacement": "<declaration>" } }, "find": "</native>", "replacement": "</declaration>" } };
+    for (c, fields) in [("post", &["text"][..]), ("post_rev", &["text"]), ("post_gone", &["text"]), ("proposal", &["text", "was"])] {
+        for f in fields {
+            let filter = doc! { *f: { "$regex": "<native>" } };
+            let n = db.collection::<Document>(c).update_many(filter, vec![doc! { "$set": { *f: swap(f) } }]).await?.modified_count;
+            if n > 0 {
+                println!("[declarations] {c}.{f}: <native> made <declaration> in {n}");
             }
         }
     }
+    db.collection::<Document>("post").update_many(doc! { "kind": "native" }, doc! { "$set": { "kind": "declaration" } }).await?;
+    let old: Vec<Document> = db.collection::<Document>("natives").find(doc! {}).await?.try_collect().await?;
     if !old.is_empty() {
-        p.update_many(doc! { "native": { "$type": "string" } }, doc! { "$set": { "kind": "native" } }).await?;
-        println!("[natives] {} moved into the table", old.len());
+        let _ = t.insert_many(&old).ordered(false).await;
     }
-    // The fields of before gone from every post (null in those that had none).
-    p.update_many(doc! { "$or": [{ "native": { "$exists": true } }, { "native_decl": { "$exists": true } }] }, doc! { "$unset": { "native": "", "native_decl": "" } }).await?;
-    // The posts' unique index of before: the table's `_id` is it now.
-    let _ = p.drop_index("native_1").await;
+    db.collection::<Document>("natives").drop().await?;
+    println!("[declarations] {} rows moved from natives", old.len());
     Ok(())
 }
 
@@ -290,7 +296,7 @@ pub async fn indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
     Ok(())
 }
 
-/// GET /api/natives/<name>: its post (`{name, declaration, post, title}`), 404 if none.
+/// GET /api/declarations/<name>: its post (`{name, declaration, post, title}`), 404 if none.
 pub async fn one(name: &str) -> Reply {
     let row = match table() {
         Some(t) => t.find_one(doc! { "_id": name }).await.ok().flatten(),
@@ -306,7 +312,7 @@ pub async fn one(name: &str) -> Reply {
     Reply::json(200, j.to_string())
 }
 
-/// GET /api/natives?q=<part>&from=<n>: the names described containing it
+/// GET /api/declarations?q=<part>&from=<n>: the names described containing it
 /// (any case; none: all), those starting with it first, then by name;
 /// 50 from the `from`th.
 pub async fn list(req: &Req) -> Reply {
@@ -325,10 +331,35 @@ pub async fn list(req: &Req) -> Reply {
     Reply::json(200, json!(out).to_string())
 }
 
+/// GET /api/declarations/all: every declaration described, with its
+/// post's text (`[{name, declaration, post, text}]`, by name): what a
+/// tool keeps to read them without the site (jass-rs's natives.sh).
+pub async fn all() -> Reply {
+    let (Some(c), Some(p)) = (table(), posts()) else { return Reply::json(200, "[]".into()) };
+    let rows: Vec<Document> = match c.find(doc! {}).sort(doc! { "_id": 1 }).await {
+        Ok(cur) => cur.try_collect().await.unwrap_or_default(),
+        Err(_) => return Reply::error(500, "the database"),
+    };
+    let ids: Vec<ObjectId> = rows.iter().filter_map(|r| r.get_object_id("post").ok()).collect();
+    let texts: std::collections::HashMap<ObjectId, String> = match p.find(doc! { "_id": { "$in": &ids } }).projection(doc! { "text": 1 }).await {
+        Ok(cur) => cur.try_collect::<Vec<Document>>().await.unwrap_or_default().into_iter().filter_map(|d| Some((d.get_object_id("_id").ok()?, d.get_str("text").ok()?.to_string()))).collect(),
+        Err(_) => return Reply::error(500, "the database"),
+    };
+    let out: Vec<_> = rows
+        .iter()
+        .map(|r| {
+            let mut j = row_json(r);
+            j["text"] = json!(r.get_object_id("post").ok().and_then(|id| texts.get(&id)));
+            j
+        })
+        .collect();
+    Reply::json(200, json!(out).to_string())
+}
+
 pub fn regex_escape(s: &str) -> String {
     s.chars().flat_map(|c| if c.is_ascii_alphanumeric() || c == '_' { vec![c] } else { vec!['\\', c] }).collect()
 }
 
 #[cfg(test)]
-#[path = "natives.test.rs"]
+#[path = "declarations.test.rs"]
 mod tests;

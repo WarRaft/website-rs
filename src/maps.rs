@@ -8,7 +8,7 @@
 //! author's (a new version never rewrites it). `GET /api/maps` (the site's
 //! Games page, the launcher's list) finds and filters there.
 //!
-//! The kinds of posts (`kind`, indexed): `map`, `native` (natives.rs);
+//! The kinds of posts (`kind`, indexed): `map`, `declaration` (declarations.rs);
 //! models, textures next, each with a table of its own.
 
 use crate::http::{Reply, Req};
@@ -174,7 +174,7 @@ pub async fn list(req: &Req) -> Reply {
         let words: Vec<Document> = q
             .split_whitespace()
             .map(|w| {
-                let re = doc! { "$regex": crate::natives::regex_escape(w), "$options": "i" };
+                let re = doc! { "$regex": crate::declarations::regex_escape(w), "$options": "i" };
                 doc! { "$or": [{ "title": re.clone() }, { "name": re.clone() }, { "map_author": re.clone() }, { "poster": re }] }
             })
             .collect();

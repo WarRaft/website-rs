@@ -18,7 +18,7 @@ mod include;
 mod mcp;
 mod merge;
 mod meta;
-mod natives;
+mod declarations;
 mod notify;
 mod oauth;
 mod pixels;
@@ -147,9 +147,10 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::GET, "posts") => posts::list(req).await,
         (&Method::GET, "titles") => posts::titles(req).await,
         (&Method::GET, "links") => posts::links(req).await,
-        (&Method::GET, "natives") => natives::list(req).await,
-        (&Method::POST, "natives/lookup") if json => natives::lookup(req).await,
-        (&Method::GET, p) if p.starts_with("natives/") => natives::one(&p["natives/".len()..]).await,
+        (&Method::GET, "declarations") => declarations::list(req).await,
+        (&Method::GET, "declarations/all") => declarations::all().await,
+        (&Method::POST, "declarations/lookup") if json => declarations::lookup(req).await,
+        (&Method::GET, p) if p.starts_with("declarations/") => declarations::one(&p["declarations/".len()..]).await,
         (&Method::GET, p) if p.starts_with("books/") => series::get(&p["books/".len()..]).await,
         (&Method::GET, "include") => include::get(req).await,
         (&Method::POST, "code/check") if json => code::check_text(req),
@@ -237,7 +238,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         };
         said("sessions' index", db.collection::<mongodb::bson::Document>("session").create_index(ttl).await.map(|_| ()));
         said("posts' indexes", posts::indexes(&db).await);
-        said("natives' index", natives::indexes(&db).await);
+        said("declarations' index", declarations::indexes(&db).await);
         said("posts' history's indexes", history::indexes(&db).await);
         said("tags", tags::canonical(&db).await);
         said("files' indexes", files::indexes(&db).await);
@@ -249,7 +250,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let _ = DB.set(db.clone());
         // After DB: it reads posts and files, writes the history.
         said("maps (kinds of posts, the maps' table)", maps::start(&db).await);
-        said("natives' table", natives::start(&db).await);
+        said("declarations' table", declarations::start(&db).await);
         said("books' links", series::start(&db).await);
         tokio::spawn(files::repair());
         tokio::spawn(bot::run(db));

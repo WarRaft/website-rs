@@ -431,7 +431,7 @@ pub async fn restore(req: &Req, id: &str) -> Reply {
     let _ = g.delete_one(doc! { "_id": id }).await;
     let answers: Vec<ObjectId> = p.get_array("answers").map(|a| a.iter().filter_map(mongodb::bson::Bson::as_object_id).collect()).unwrap_or_default();
     crate::maps::touched(id, &answers).await;
-    crate::natives::sync(id).await;
+    crate::declarations::sync(id).await;
     println!("[post] {} restored {id}", user.id);
     Reply::json(200, json!({ "id": id.to_hex() }).to_string())
 }

@@ -1,8 +1,8 @@
 //! A post's own elements in its text: `<title>`, `<tags>`, `<reply>`,
 //! `<files>`, `<preview>`, `<minimap>`, `<author>`, `<lang>` (the
 //! language it's written in), `<translation>` (an answer translating the
-//! post it answers: `ru → en`; translations.rs), `<native>` (the
-//! declaration it describes; natives.rs), `<map></map>` (the post is a
+//! post it answers: `ru → en`; translations.rs), `<declaration>` (the
+//! JASS declaration it describes; declarations.rs), `<map></map>` (the post is a
 //! map's: what the map is, its file says; maps.rs), `<edit>` (a post's new text
 //! proposed: `<id> <rev>`; edits.rs), `<sidebar>` (a book's tree: a
 //! list of links and groups; series.rs) (HTML-like, as GitHub's
@@ -38,8 +38,8 @@ pub struct Meta {
     /// `<translation>`: an answer translating the post it answers, from
     /// a language to another (`ru → en`, `ru -> en`), as written.
     pub translation: Option<String>,
-    /// `<native>`: the JASS declaration it describes, whole.
-    pub native: Option<String>,
+    /// `<declaration>`: the JASS declaration it describes, whole.
+    pub declaration: Option<String>,
     /// `<edit>`: its text is proposed as a post's (`<id> <rev>`).
     pub edit: Option<String>,
     /// `<sidebar>`: a book's tree, its list as written (series.rs).
@@ -65,7 +65,7 @@ const NAMES: [(&str, &str); 17] = [
     ("author rm", "author"),
     ("lang", "lang"),
     ("translation", "translation"),
-    ("native", "native"),
+    ("declaration", "declaration"),
     ("map", "map"),
     ("edit", "edit"),
     ("sidebar", "sidebar"),
@@ -156,7 +156,7 @@ pub fn parse(src: &str) -> Result<Meta, String> {
             "author rm" => one(&mut m.author_rm)?,
             "lang" => one(&mut m.lang)?,
             "translation" => one(&mut m.translation)?,
-            "native" => one(&mut m.native)?,
+            "declaration" => one(&mut m.declaration)?,
             "edit" => one(&mut m.edit)?,
             "sidebar" if m.sidebar.is_some() => return Err("one <sidebar>".into()),
             "sidebar" => m.sidebar = Some(src[e.open..e.close].to_string()),

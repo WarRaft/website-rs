@@ -1,6 +1,6 @@
 // Code in posts: ```jass (vjass, zinc) and ```lua blocks coloured (its
 // words, strings, numbers, comments), and the names a post describes
-// (`<native>`: src/natives.rs) made links to it, its declaration their
+// (`<declaration>`: src/declarations.rs) made links to it, its declaration their
 // tip: in those blocks, and an `inline` code that is one name. The
 // names are asked of the site together (a page's at once), once.
 
@@ -113,7 +113,7 @@ async function flush() {
     if (waiting.size) timer = setTimeout(flush, 0)
     let found = []
     try {
-        const r = await fetch('/api/natives/lookup', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({names})})
+        const r = await fetch('/api/declarations/lookup', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({names})})
         if (r.ok) found = await r.json()
     } catch {
         // Offline: the names stay text.
@@ -127,7 +127,7 @@ async function flush() {
 function show(el, f) {
     if (!f || location.pathname === `/post/${f.post}`) return
     const a = document.createElement('a')
-    a.className = `${el.className} native-link`
+    a.className = `${el.className} declaration-link`
     a.href = `/post/${f.post}`
     a.dataset.tip = f.declaration ?? ''
     a.textContent = el.textContent
@@ -199,7 +199,7 @@ function fullscreen(pre, lang) {
     head.append(name, copier(big), tool('close', tr('Закрыть'), () => dialog.close()))
     dialog.append(head, big)
     dialog.addEventListener('close', () => dialog.remove())
-    // A click on the dim around it closes it, and a link followed (a native's post).
+    // A click on the dim around it closes it, and a link followed (a declaration's post).
     dialog.addEventListener('click', e => (e.target === dialog || e.target.closest('a')) && dialog.close())
     document.body.append(dialog)
     dialog.showModal()

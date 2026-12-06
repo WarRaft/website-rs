@@ -21,7 +21,7 @@ pub fn robots(req: &Req) -> Reply {
 }
 
 /// The sections a sitemap names (the site's pages with content).
-const SECTIONS: [&str; 8] = ["/", "/games", "/maps", "/models", "/textures", "/tags", "/authors", "/natives"];
+const SECTIONS: [&str; 8] = ["/", "/games", "/maps", "/models", "/textures", "/tags", "/authors", "/declarations"];
 
 fn xml(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
@@ -64,9 +64,9 @@ fn text(s: &str) -> String {
 }
 
 /// A post as its page's HTML before the SPA: its title, who made it, its
-/// tags (links), the declaration a native's post makes, its text (`body`:
+/// tags (links), the declaration a declaration's post makes, its text (`body`:
 /// its HTML, md-rs's).
-pub fn post_html(title: &str, credit: &str, tags: &[(String, String)], native: Option<&str>, body: &str) -> String {
+pub fn post_html(title: &str, credit: &str, tags: &[(String, String)], declaration: Option<&str>, body: &str) -> String {
     let mut h = format!("<article class=\"post\">\n<h1>{}</h1>\n", text(title));
     if !credit.is_empty() {
         h += &format!("<p>{}</p>\n", text(credit));
@@ -75,7 +75,7 @@ pub fn post_html(title: &str, credit: &str, tags: &[(String, String)], native: O
         let links: Vec<String> = tags.iter().map(|(id, name)| format!("<a class=\"tag\" href=\"/t/{}\">#{}</a>", form_urlencoded::byte_serialize(id.as_bytes()).collect::<String>(), text(name))).collect();
         h += &format!("<p class=\"tags\">{}</p>\n", links.join(" "));
     }
-    if let Some(n) = native {
+    if let Some(n) = declaration {
         h += &format!("<pre><code class=\"language-jass\">{}</code></pre>\n", text(n));
     }
     h += body;

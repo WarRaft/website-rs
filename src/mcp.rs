@@ -264,9 +264,9 @@ fn read_tools() -> Value {
             "annotations": read,
         },
         {
-            "name": "find_native",
-            "title": "The WarRaft post describing a JASS native",
-            "description": "The post describing a native, function, type or global of the game's JASS (a post saying <native>its declaration</native>; one post a name, a later one becomes an edit proposed to it): by its exact name, its declaration and post (read it with get_post); or the names containing a part (any case, those starting with it first, at most 50).",
+            "name": "find_declaration",
+            "title": "The WarRaft post describing a JASS declaration",
+            "description": "The post describing a native, function, type or global of the game's JASS (a post saying <declaration>its declaration</declaration>; one post a name, a later one becomes an edit proposed to it): by its exact name, its declaration and post (read it with get_post); or the names containing a part (any case, those starting with it first, at most 50).",
             "inputSchema": { "type": "object", "properties": {
                 "name": { "type": "string", "description": "The exact name (CreateUnit)" },
                 "q": { "type": "string", "description": "Instead: a part of names to find" }
@@ -608,12 +608,12 @@ async fn call(name: &str, args: &Value, site: &str, who: As<'_>) -> Result<Value
             let q: Vec<(&str, String)> = if from.is_empty() { Vec::new() } else { vec![("from", from)] };
             ask(&format!("posts/{id}/source"), &q, who).await
         }
-        "find_native" => {
+        "find_declaration" => {
             let name = s("name");
             if name.is_empty() {
-                ask("natives", &[("q", s("q"))], who).await
+                ask("declarations", &[("q", s("q"))], who).await
             } else {
-                let mut v = ask(&format!("natives/{}", form_urlencoded::byte_serialize(name.as_bytes()).collect::<String>()), &[], who).await?;
+                let mut v = ask(&format!("declarations/{}", form_urlencoded::byte_serialize(name.as_bytes()).collect::<String>()), &[], who).await?;
                 v["url"] = json!(format!("{site}/post/{}", v["post"].as_str().unwrap_or("")));
                 Ok(v)
             }

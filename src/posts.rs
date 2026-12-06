@@ -82,13 +82,13 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
             (true, Ok(a), Ok(id)) => crate::files::latest(a, &id.to_hex()).await,
             _ => None,
         };
-        // A native's (natives.rs's table): its declaration; the posts whose code has it.
+        // A declaration's post (declarations.rs's table): its declaration; the posts whose code has it.
         let native = match (p.get_str("kind"), p.get_object_id("_id")) {
-            (Ok("native"), Ok(id)) => crate::natives::of_post(id).await,
+            (Ok("declaration"), Ok(id)) => crate::declarations::of_post(id).await,
             _ => None,
         };
         let used_in = match (&native, p.get_object_id("_id")) {
-            (Some((n, _)), Ok(id)) => Some(crate::natives::used_in(n, id).await),
+            (Some((n, _)), Ok(id)) => Some(crate::declarations::used_in(n, id).await),
             _ => None,
         };
         out.push((all, preview, minimap, latest, crate::authors::writers(p).await, used_in, native.map(|(_, d)| d)));
@@ -110,8 +110,8 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
                     "title": p.get_str("title").ok(),
                     // Who edits it (who posted it, its <author>'s user).
                     "writers": writers,
-                    // The native it describes, its declaration; the posts whose code has it.
-                    "native": native,
+                    // The declaration it describes; the posts whose code has it.
+                    "declaration": native,
                     "used_in": used_in,
                     "text": p.get_str("text").unwrap_or(""),
                     "tags": p.get_array("tags").map(|a| a.iter().filter_map(Bson::as_str).map(|t| crate::tags::json(t, &tag_names)).collect::<Vec<_>>()).unwrap_or_default(),
@@ -388,9 +388,9 @@ pub async fn create(req: &Req) -> Reply {
     // Its native's name claimed first (one post a name: two at once, one wins).
     let id = ObjectId::new();
     post.insert("_id", id);
-    let native = crate::meta::parse(&new.text).ok().and_then(|m| m.native);
+    let native = crate::meta::parse(&new.text).ok().and_then(|m| m.declaration);
     if let Some(line) = &native {
-        match crate::natives::claim(id, line).await {
+        match crate::declarations::claim(id, line).await {
             Ok(true) => {}
             Ok(false) => return Reply::error(409, "another post describes it: an edit is proposed there"),
             Err(e) => return Reply::error(400, &e),
@@ -412,7 +412,7 @@ pub async fn create(req: &Req) -> Reply {
             Reply::json(201, json!({ "id": id.map(|o| o.to_hex()), "code": crate::code::json(&crate::code::problems(&new.text)) }).to_string())
         }
         Err(_) => {
-            crate::natives::sync(id).await;
+            crate::declarations::sync(id).await;
             Reply::error(500, "the database")
         }
     }
@@ -538,8 +538,7 @@ async fn store(c: &mongodb::Collection<Document>, was: &Document, set: Document,
     let rev = rev_of(was);
     let same = if rev == 0 { doc! { "$or": [{ "rev": { "$exists": false } }, { "rev": 0 }] } } else { doc! { "rev": rev } };
     let mut unset = doc! {};
-    // (`native`, `native_decl`: of before natives' table.)
-    for k in ["title", "credits", "credit_keys", "preview", "minimap", "native", "native_decl"] {
+    for k in ["title", "credits", "credit_keys", "preview", "minimap"] {
         if !set.contains_key(k) {
             unset.insert(k, "");
         }
@@ -554,7 +553,7 @@ async fn store(c: &mongodb::Collection<Document>, was: &Document, set: Document,
         Ok(r) if r.matched_count == 1 => {
             crate::history::wrote(id, Some(was), &text, by, how).await;
             // Its kind's table as its text says now.
-            crate::natives::sync(id).await;
+            crate::declarations::sync(id).await;
             crate::maps::refresh(id).await;
             crate::series::sync(id).await;
             Ok(true)
@@ -607,10 +606,10 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
         Some(l) => Some(crate::translations::code(l).ok_or_else(|| Reply::error(400, "<lang>: a language's code (ru, en, pt-BR)"))?),
         None => None,
     };
-    // The native it describes (natives.rs): one post a name.
-    let native = crate::natives::of(&m).map_err(|e| Reply::error(400, &e))?;
+    // The declaration it describes (declarations.rs): one post a name.
+    let native = crate::declarations::of(&m).map_err(|e| Reply::error(400, &e))?;
     if let Some((name, _)) = &native
-        && let Some(o) = crate::natives::owner(name).await
+        && let Some(o) = crate::declarations::owner(name).await
         && o.get_object_id("_id").ok() != was.and_then(|w| w.get_object_id("_id").ok())
     {
         return Err(Reply::error(409, &format!("{name} is described by the post {}: an edit is proposed there", o.get_object_id("_id").map(|i| i.to_hex()).unwrap_or_default())));
@@ -683,7 +682,7 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
     }
     // The text kept whole (its elements in it); what they say beside it,
     // for finding and showing.
-    let idents = crate::natives::idents(&text);
+    let idents = crate::declarations::idents(&text);
     let mut post = doc! { "text": text, "tags": tags, "answers": &answers, "files": files };
     if !credits.is_empty() {
         post.insert("credit_keys", credits.iter().map(|a| crate::authors::key(a)).collect::<Vec<_>>());
@@ -694,8 +693,8 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
     }
     // An edit without it: none (`$unset` by store's whole set).
     post.insert("lang", written_in.map_or(Bson::Null, Bson::String));
-    // Its kind (indexed; each kind's table: maps.rs, natives.rs).
-    let kind = if m.map { Bson::String("map".into()) } else if native.is_some() { Bson::String("native".into()) } else { Bson::Null };
+    // Its kind (indexed; each kind's table: maps.rs, declarations.rs).
+    let kind = if m.map { Bson::String("map".into()) } else if native.is_some() { Bson::String("declaration".into()) } else { Bson::Null };
     post.insert("kind", kind);
     post.insert("idents", idents);
     post.extend(pictures);
@@ -771,7 +770,7 @@ pub async fn delete(req: &Req, id: &str) -> Reply {
         Ok(r) if r.deleted_count == 1 => {
             crate::proposals::forget(id).await;
             crate::notify::post_gone(id).await;
-            crate::natives::sync(id).await;
+            crate::declarations::sync(id).await;
             let answers: Vec<ObjectId> = p.get_array("answers").map(|a| a.iter().filter_map(Bson::as_object_id).collect()).unwrap_or_default();
             crate::maps::touched(id, &answers).await;
             Reply::json(200, "null".into())

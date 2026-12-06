@@ -2,8 +2,8 @@
 //! shown to everyone as what it changes (a diff). Proposed by an answer
 //! whose text is `<edit><post's id> <its rev></edit>` and the post's text
 //! as it should be (Propose an edit under a post puts it in a form); and
-//! by a post describing a native already described (natives.rs): it
-//! becomes an edit of that native's post, not a post of its own.
+//! by a post describing a declaration already described (declarations.rs): it
+//! becomes an edit of that declaration's post, not a post of its own.
 //!
 //! The answer made for it is `<reply>` to the post alone (its text is in
 //! the proposal: the post's title and tags in it aren't the answer's).
@@ -48,7 +48,7 @@ fn ids(p: &Document, key: &str) -> Vec<String> {
 }
 
 /// What `text` may be as `post`'s: read, answering what it answers, no
-/// file of its own, its native one no other post describes.
+/// file of its own, its declaration one no other post describes.
 async fn check(post: &Document, text: &str) -> Result<(), Reply> {
     let m = crate::meta::parse(text).map_err(|e| Reply::error(400, &e))?;
     let mut answers: Vec<String> = m.reply.clone();
@@ -69,8 +69,8 @@ async fn check(post: &Document, text: &str) -> Result<(), Reply> {
     if now != new {
         return Err(Reply::error(400, "an edit keeps the authors: propose them in an answer (<author add>, <author rm>)"));
     }
-    if let Some((name, _)) = crate::natives::of(&m).map_err(|e| Reply::error(400, &e))?
-        && let Some(o) = crate::natives::owner(&name).await
+    if let Some((name, _)) = crate::declarations::of(&m).map_err(|e| Reply::error(400, &e))?
+        && let Some(o) = crate::declarations::owner(&name).await
         && o.get_object_id("_id").ok() != post.get_object_id("_id").ok()
     {
         return Err(Reply::error(409, &format!("{name} is described by the post {}", o.get_object_id("_id").map(|i| i.to_hex()).unwrap_or_default())));
@@ -107,7 +107,7 @@ pub async fn propose(user: &crate::roles::User, target: ObjectId, base: i64, tex
     Reply::json(201, json!({ "id": id.to_hex(), "edit": target.to_hex() }).to_string())
 }
 
-/// A post's new text, if it's an edit: `<edit>` in it, or a native
+/// A post's new text, if it's an edit: `<edit>` in it, or a declaration
 /// another post describes (that post's edit, from its version now). The
 /// post, its version, the text proposed.
 pub async fn wanted(text: &str, m: &crate::meta::Meta) -> Result<Option<(ObjectId, i64, String)>, Reply> {
@@ -115,8 +115,8 @@ pub async fn wanted(text: &str, m: &crate::meta::Meta) -> Result<Option<(ObjectI
         let Some((id, rev)) = target(e) else { return Err(Reply::error(400, "<edit>: the post's id and its version (rev): <edit>6b12… 3</edit>")) };
         return Ok(Some((id, rev, proposed(text))));
     }
-    let Some((name, _)) = crate::natives::of(m).map_err(|e| Reply::error(400, &e))? else { return Ok(None) };
-    let Some(owner) = crate::natives::owner(&name).await else { return Ok(None) };
+    let Some((name, _)) = crate::declarations::of(m).map_err(|e| Reply::error(400, &e))? else { return Ok(None) };
+    let Some(owner) = crate::declarations::owner(&name).await else { return Ok(None) };
     let Ok(id) = owner.get_object_id("_id") else { return Ok(None) };
     Ok(Some((id, crate::posts::rev_of(&owner), text.trim().to_string())))
 }

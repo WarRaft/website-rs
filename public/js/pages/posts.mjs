@@ -284,7 +284,7 @@ function keepInPlace(el, top) {
     scrollBy({top: el.getBoundingClientRect().top - top, behavior: 'instant'})
 }
 
-/** A native's post: the posts whose code has its name (src/natives.rs `used_in`). */
+/** A declaration's post: the posts whose code has its name (src/declarations.rs `used_in`). */
 function usedIn(p) {
     if (!p.used_in?.length) return null
     return h('section.used-in', {}, h('h3.text-muted', {}, tr('Где используется')),
@@ -551,7 +551,7 @@ export async function post(main, id) {
     openers.set(p.id, () => editIn(head, p))
     const head = h('article.post.block', {},
         title ? h('div.post-head', {}, h('h1', {}, title), versionBadge(p)) : null,
-        p.native ? render(`\`\`\`jass\n${p.native}\n\`\`\``, {post: p.id}) : null,
+        p.declaration ? render(`\`\`\`jass\n${p.declaration}\n\`\`\``, {post: p.id}) : null,
         metaRow(h('div.meta.text-muted', {}, byline(p.author), ' · ', when(p.created), edited(p), p.credits?.length ? h('span', {}, ' · ', ...credits(p)) : ''),
             actions(p, user, {onReply: () => replyUnder(head, p.id, 0), onEdit: () => editIn(head, p), onPropose: () => proposeIn(head, p), onDeleted: () => history.back()})),
         proposalsOf(p, user, () => again(), byId, openEdit),
@@ -862,7 +862,7 @@ function composer(o) {
             const r = await api(o.edit ? `posts/${o.edit.id}` : 'posts', {method: o.edit ? 'PUT' : 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(o.edit ? {text: value, rev: base, took: form.took} : {text: value})})
             sessionStorage.removeItem(key)
             sessionStorage.removeItem(baseKey)
-            // An edit proposed (<edit>, a native described already): the
+            // An edit proposed (<edit>, a declaration described already): the
             // post it's of, at its answer.
             if (r.edit) {
                 history.pushState(null, '', `/post/${r.edit}#p-${r.id}`)
