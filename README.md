@@ -1,18 +1,47 @@
-# WarRaft
+# WarRaft (website-rs)
 
-The site of the WarRaft community: https://warraft.org/. An SPA: the
-pages are made in the browser (`public/`: index.html, plain JS modules,
-no framework, no build step); the Rust server (`src/`) makes no HTML: it
-gives the files of `public/`, index.html for every other path, and JSON
-under `/api/`. The same on this machine as on the server.
+The WarRaft community's site, https://warraft.org/: maps, models, textures
+and articles as posts, the games hosted for wc3-launcher's lobby, chat,
+natives, the @Raft Discord bot and an MCP server — one Rust binary
+(`src/`, JSON under `/api/`, no HTML made) and an SPA (`public/`:
+index.html and plain JS modules, no framework, no build step). The
+repository is **public**.
 
-Caching: index.html names its files under a version, `/0/css/main.css`;
-`deploy.sh` puts a new number there each deploy and nginx takes it off
-(`/<n>/x` is `/x`, as the venus sites' `/flutter/<n>/`). So the files are
-kept for ever (browsers, Cloudflare), a deploy is new addresses, and
-index.html itself is never kept.
+## At a glance
 
-## What it is
+- **Code:** `src/main.rs`, `http.rs` (routes), `posts.rs`, `meta.rs`,
+  `tags.rs`, `authors.rs`, `edits.rs`, `proposals.rs`, `merge.rs`,
+  `history.rs`, `translations.rs`, `series.rs`, `include.rs`, `embed.rs`,
+  `maps.rs`, `natives.rs`, `code.rs`, `files.rs`, `pixels.rs`, `units.rs`,
+  `derived.rs`, `hidden.rs`, `games.rs` (with wc3-host), `chat.rs`,
+  `notify.rs`, `auth.rs`, `oauth.rs` (assistants), `bots.rs`, `bot.rs`
+  (@Raft by discord-rs), `mcp.rs`, `seo.rs`, `public.rs`, `roles.rs`,
+  `import.rs`. Pages: `public/js/*.mjs` (`md.mjs` follows md-rs),
+  `public/css/main.css`.
+- **Run here:** `./run.sh` → http://127.0.0.1:3000 (Ctrl+C, run again
+  after a change); the database is `.env`'s (not in git), else this
+  machine's MongoDB (`127.0.0.1:27017`, `warraft`); files in
+  `target/run/files` (`local.env.sh`). `./new-bot.sh <name>`: a site bot
+  in that database and its token (no Discord sign-in here: sign in as a
+  bot, `Authorization: Bearer <token>`).
+- **Build / deploy:** `./build.sh` (the Linux binary); `./deploy.sh`
+  (what's committed built, sent, the service restarted). warraft.org isn't
+  production yet, but **deploy only with the user's OK**.
+- **Related:** md-rs (Markdown rules, the server's truth), wc3-host (the
+  host bot, built in), discord-rs, wc3-launcher (the lobby's client).
+
+## Rules
+
+- **No secrets in the repository** (public): no address, user, password
+  or key; the server's settings are in the private nazarpunk/server.
+- **Caching by address:** index.html names files under a version
+  (`/0/css/main.css`); `deploy.sh` puts a new number each deploy and nginx
+  strips it (`/<n>/x` is `/x`, as the venus sites' `/flutter/<n>/`), so
+  files are kept forever (browsers, Cloudflare), a deploy is new
+  addresses, index.html is never kept.
+- **The same here as on the server.** Destructive tests on the local site.
+- **The bot runs only with `DISCORD_BOT_TOKEN`** (the server's service);
+  run here without it or it answers twice.
 
 The WarRaft community's home for Warcraft III: maps, models, textures
 and the rest, and the games hosted for wc3-launcher's lobby.
@@ -49,6 +78,7 @@ and the rest, and the games hosted for wc3-launcher's lobby.
 - **Navigation by tags**: no sections or folders; a post has tags, and
   the site is found by them (a tag a query: models, a race, a map's
   author ...).
+
 
 ## Posts
 
@@ -809,22 +839,7 @@ WarRaft extension for VS Code. Only with `DISCORD_BOT_TOKEN` set (the
 server's service): run here without it, or the bot would answer twice.
 Its session is kept in Mongo (`discord_state`), so a restart resumes it.
 
-## Working on it
-
-- `./run.sh`: built and run here, at http://127.0.0.1:3000 (stop with
-  Ctrl+C, run again after a change). Its database `.env`'s (not in git),
-  else this machine's MongoDB (`127.0.0.1:27017`, the database
-  `warraft`); files in `target/run/files` (`local.env.sh`).
-- `./new-bot.sh <name>`: a bot of the site made in that database, its
-  token said: the site here has no Discord sign-in, so it's signed in to
-  by a bot (`Authorization: Bearer <token>`), an assistant's or a
-  script's.
-- `./build.sh`: the Linux binary (what the server runs).
-- `./deploy.sh`: what's committed built, sent to the server and the
-  service restarted (warraft.org isn't production yet: deployed after
-  every change).
-
-## The server
+## Reference: the server
 
 Its layout is its other sites': `/var/www/html/warraft/bin/warraft-linux`
 (run by the systemd service `WarRaft`), `public/` beside `bin/`, nginx in
