@@ -371,7 +371,9 @@ book's post's (`src/series.rs`), one of two; nothing else is written:
   an item's first): the ← → bar only.
 
 A post is in a book whose sidebar links it, any post (each book's links
-kept on it, `book_links`, indexed: on every write and at start); else in
+kept on it, `book_links`, each link's post or null, indexed: on every
+write and at start; the tree is read from them, titles not looked up on
+every page); else in
 a numbered contents of a post it answers. `GET /api/posts/<id>`'s
 `series`: `{of, n, count, prev, next, sidebar}` (`n` none on the book's
 own page: no bar there; `of` the outermost book). On the book's page its

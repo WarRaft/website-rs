@@ -94,8 +94,18 @@ pub async fn by_titles(asked: &[String], by: &str) -> mongodb::error::Result<Has
         return Ok(out);
     }
     let esc = |t: &str| t.chars().map(|ch| if "\\^$.|?*+()[]{}".contains(ch) { format!("\\{ch}") } else { ch.to_string() }).collect::<String>();
-    let any: Vec<Document> = asked.iter().map(|t| doc! { "title": { "$regex": format!("^{}$", esc(t)), "$options": "i" } }).collect();
-    let found: Vec<Document> = db.collection::<Document>("post").find(doc! { "$or": any }).projection(doc! { "title": 1, "author": 1 }).sort(doc! { "_id": 1 }).await?.try_collect().await?;
+    let c = db.collection::<Document>("post");
+    // As written first (the title's index), then any case for those not found.
+    let mut found: Vec<Document> = c.find(doc! { "title": { "$in": asked } }).projection(doc! { "title": 1, "author": 1 }).sort(doc! { "_id": 1 }).await?.try_collect().await?;
+    let rest: Vec<Document> = asked
+        .iter()
+        .filter(|t| !found.iter().any(|p| p.get_str("title") == Ok(t.as_str())))
+        .map(|t| doc! { "title": { "$regex": format!("^{}$", esc(t)), "$options": "i" } })
+        .collect();
+    if !rest.is_empty() {
+        found.extend(c.find(doc! { "$or": rest }).projection(doc! { "title": 1, "author": 1 }).sort(doc! { "_id": 1 }).await?.try_collect::<Vec<_>>().await?);
+        found.sort_by_key(|p| p.get_object_id("_id").ok());
+    }
     for t in asked {
         let key = t.to_lowercase();
         let of: Vec<&Document> = found.iter().filter(|p| p.get_str("title").is_ok_and(|x| x.to_lowercase() == key)).collect();
@@ -151,7 +161,7 @@ struct Making {
 fn tree<'a>(book: &'a Document, m: &'a mut Making, level: usize) -> futures_util::future::BoxFuture<'a, Vec<Value>> {
     Box::pin(async move {
         let entries = sidebar(book.get_str("text").unwrap_or("")).unwrap_or_default();
-        let ids = items(book).await;
+        let ids = kept_links(book).await;
         let c = crate::db().map(|d| d.collection::<Document>("post"));
         // The linked posts' titles, and which are books (one query).
         let linked: Vec<ObjectId> = ids.iter().flatten().copied().collect();
@@ -194,6 +204,14 @@ fn tree<'a>(book: &'a Document, m: &'a mut Making, level: usize) -> futures_util
     })
 }
 
+/// A book's links as kept (`sync`), else found now.
+async fn kept_links(book: &Document) -> Vec<Option<ObjectId>> {
+    match book.get_array("book_links") {
+        Ok(a) => a.iter().map(|b| b.as_object_id()).collect(),
+        Err(_) => items(book).await,
+    }
+}
+
 /// The book whose sidebar links `id` (the oldest), but none of `not`.
 async fn book_linking(id: ObjectId, not: &std::collections::HashSet<ObjectId>) -> Option<Document> {
     let c = crate::db()?.collection::<Document>("post");
@@ -201,13 +219,15 @@ async fn book_linking(id: ObjectId, not: &std::collections::HashSet<ObjectId>) -
     c.find_one(doc! { "book_links": id, "_id": { "$nin": not } }).sort(doc! { "_id": 1 }).await.ok().flatten()
 }
 
-/// A post's links kept as its sidebar says (`book_links`; none: no
-/// sidebar): who links a post is asked by them. On every write of a post.
+/// A post's links kept as its sidebar says (`book_links`, each link's
+/// post or null; none: no sidebar): who links a post is asked by them,
+/// the tree read from them (titles not looked up on every page). On every
+/// write of a post.
 pub async fn sync(id: ObjectId) {
     let Some(c) = crate::db().map(|d| d.collection::<Document>("post")) else { return };
     let Ok(Some(p)) = c.find_one(doc! { "_id": id }).await else { return };
     let update = if has_sidebar(&p) {
-        let links: Vec<ObjectId> = items(&p).await.into_iter().flatten().collect();
+        let links: Vec<mongodb::bson::Bson> = items(&p).await.into_iter().map(|i| i.map_or(mongodb::bson::Bson::Null, mongodb::bson::Bson::ObjectId)).collect();
         doc! { "$set": { "book_links": links } }
     } else if p.contains_key("book_links") {
         doc! { "$unset": { "book_links": "" } }
@@ -217,11 +237,12 @@ pub async fn sync(id: ObjectId) {
     let _ = c.update_one(doc! { "_id": id }, update).await;
 }
 
-/// At start: the index of `book_links`, every book's links kept again
+/// At start: the indexes of `book_links` and titles, every book's links kept again
 /// (a title linked may be a post made since).
 pub async fn start(db: &mongodb::Database) -> mongodb::error::Result<()> {
     let c = db.collection::<Document>("post");
     c.create_index(mongodb::IndexModel::builder().keys(doc! { "book_links": 1 }).build()).await?;
+    c.create_index(mongodb::IndexModel::builder().keys(doc! { "title": 1 }).build()).await?;
     let ids: Vec<Document> = c.find(doc! { "$or": [{ "text": { "$regex": "<sidebar>" } }, { "book_links": { "$exists": true } }] }).projection(doc! { "_id": 1 }).await?.try_collect().await?;
     for d in ids {
         if let Ok(id) = d.get_object_id("_id") {
