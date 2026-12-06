@@ -129,6 +129,15 @@ fn write_tools() -> Value {
             "annotations": write,
         },
         {
+            "name": "set_avatar",
+            "title": "Set the bot's own avatar on WarRaft",
+            "description": "A bot (signed in by its token) sets its avatar: a picture it uploaded (upload_image's id); none: Discord's default again. A person's avatar is their Discord one.",
+            "inputSchema": { "type": "object", "properties": {
+                "image": { "type": "string", "description": "upload_image's id; left out: none" }
+            } },
+            "annotations": write,
+        },
+        {
             "name": "deleted_posts",
             "title": "The user's deleted WarRaft posts",
             "description": "Posts of the user's deleted, or deleted by them, kept 30 days: each with when it goes for good (kept_until).",
@@ -723,6 +732,17 @@ async fn call(name: &str, args: &Value, site: &str, who: As<'_>) -> Result<Value
             let id = post_id("id")?;
             send(hyper::Method::POST, &format!("posts/{id}/restore"), &json!({}), who).await?;
             Ok(json!({ "restored": id, "url": format!("{site}/post/{id}") }))
+        }
+        "set_avatar" => {
+            let image = s("image");
+            if image.is_empty() {
+                let req = who.req("me/picture", &[]).with(hyper::Method::DELETE, "");
+                reply("me/picture", req).await?;
+                return Ok(json!({ "avatar": null }));
+            }
+            send(hyper::Method::PUT, "me/picture", &json!({ "file": image }), who).await?;
+            let me = ask("me", &[], who).await?;
+            Ok(json!({ "avatar": me["avatar"].as_str().map(|a| if a.starts_with('/') { format!("{site}{a}") } else { a.to_string() }) }))
         }
         "delete_file" => {
             let id = s("id");

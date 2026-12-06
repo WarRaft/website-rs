@@ -868,7 +868,8 @@ old; revoked, it can't sign in (its posts stay).
   `POST`/`DELETE /api/bots/<id>/token` (a new one; revoked),
   `PUT /api/bots/<id>/picture` (`{file}`: a picture uploaded to the site,
   its avatar: a bot has no Discord one; `/admin` "Аватар") and `DELETE`
-  (Discord's default again).
+  (Discord's default again); the bot itself: `PUT`/`DELETE
+  /api/me/picture` (a picture it uploaded; MCP `set_avatar`).
 
 ## The Discord bot
 

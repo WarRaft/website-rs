@@ -139,6 +139,8 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         }
         (&Method::GET, p) if p.starts_with("games/") => games::one(req, &p["games/".len()..]).await,
         (&Method::GET, "me") => auth::me(req).await,
+        (&Method::PUT, "me/picture") if json => bots::own_picture(req, true).await,
+        (&Method::DELETE, "me/picture") => bots::own_picture(req, false).await,
         (&Method::GET, "me/hidden") => hidden::get(req).await,
         (&Method::PUT, "me/hidden") if json => hidden::put(req).await,
         (&Method::GET, "auth/login") => auth::login(req),

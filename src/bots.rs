@@ -158,6 +158,33 @@ pub async fn picture(req: &Req, id: &str, set: bool) -> Reply {
     }
 }
 
+/// PUT /api/me/picture (`{file}`): a bot's avatar set by itself, a
+/// picture it uploaded; DELETE: none again. A person's is Discord's.
+pub async fn own_picture(req: &Req, set: bool) -> Reply {
+    let Some(u) = crate::roles::user(req).await else { return Reply::error(401, "sign in") };
+    let Some(db) = crate::db() else { return Reply::error(503, "no database") };
+    let users = db.collection::<Document>("user");
+    if !users.find_one(doc! { "_id": &u.id, "bot": true }).await.is_ok_and(|b| b.is_some()) {
+        return Reply::error(403, "a bot's own avatar: a person's is their Discord one");
+    }
+    let change = if set {
+        #[derive(Deserialize)]
+        struct Pic {
+            file: String,
+        }
+        let Ok(p) = serde_json::from_slice::<Pic>(&req.body) else { return Reply::error(400, "{file}") };
+        let f = db.collection::<Document>("file").find_one(doc! { "_id": &p.file, "owner": &u.id }).await.ok().flatten();
+        let Some(f) = f.filter(|f| f.get_str("as") == Ok("pixels")) else { return Reply::error(400, "file: a picture the bot uploaded") };
+        doc! { "$set": { "picture": crate::files::json(&f)["url"].as_str().unwrap_or("") } }
+    } else {
+        doc! { "$unset": { "picture": "" } }
+    };
+    match users.update_one(doc! { "_id": &u.id }, change).await {
+        Ok(_) => Reply::json(200, "null".into()),
+        Err(_) => Reply::error(500, "the database"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
