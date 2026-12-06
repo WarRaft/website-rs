@@ -148,14 +148,24 @@ pub fn json(id: &str, names: &HashMap<String, String>) -> Value {
 /// first), and the site's own (tags.json's, the admins') with none yet.
 /// `?with=a,b` (canonical ids): the tags the posts with all those have
 /// beside them, how many such posts each (a list's page narrowed by one
-/// more: only what finds something).
+/// more: only what finds something). `&author=<id>`: of that user's
+/// posts only (their page's chain).
 pub async fn list(req: &Req) -> crate::http::Reply {
     use crate::http::Reply;
     let (Some(db), Some(c)) = (crate::db(), tags()) else { return Reply::json(200, "[]".into()) };
     let with: Vec<String> = req.query("with").unwrap_or_default().split(',').map(str::trim).filter(|t| !t.is_empty()).take(10).map(String::from).collect();
+    // A user's posts only (their page): as posts.rs's `author`.
+    let author = req.query("author").filter(|a| (!a.is_empty() && a.bytes().all(|b| b.is_ascii_digit())) || a.strip_prefix('b').is_some_and(crate::files::is_id));
     let mut pipeline = Vec::new();
+    let mut first = Document::new();
     if !with.is_empty() {
-        pipeline.push(doc! { "$match": { "tags": { "$all": &with } } });
+        first.insert("tags", doc! { "$all": &with });
+    }
+    if let Some(a) = &author {
+        first.insert("author", a.as_str());
+    }
+    if !first.is_empty() {
+        pipeline.push(doc! { "$match": first });
     }
     pipeline.extend([doc! { "$unwind": "$tags" }]);
     if !with.is_empty() {
@@ -169,7 +179,7 @@ pub async fn list(req: &Req) -> crate::http::Reply {
     let mut counts: Vec<(String, i64)> = used.iter().filter_map(|t| Some((t.get_str("_id").ok()?.to_string(), t.get_i32("n").ok()? as i64))).collect();
     // The site's own with none yet: not when narrowing (they'd find nothing).
     let canonical: Vec<Document> = match c.find(doc! { "lang": { "$exists": false } }).await {
-        Ok(_) if !with.is_empty() => Vec::new(),
+        Ok(_) if !with.is_empty() || author.is_some() => Vec::new(),
         Ok(cur) => cur.try_collect().await.unwrap_or_default(),
         Err(_) => Vec::new(),
     };

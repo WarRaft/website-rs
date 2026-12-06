@@ -17,6 +17,7 @@ import {postHistory} from './pages/history.mjs'
 import {user} from './pages/user.mjs'
 import {authorsPage, author} from './pages/authors.mjs'
 import {usersPage} from './pages/users.mjs'
+import {notificationsPage} from './pages/notifications.mjs'
 import {nativesPage} from './pages/natives.mjs'
 import {chat, chatMap, chatSeen, chatStart} from './chat.mjs'
 
@@ -39,6 +40,7 @@ const routes = {
     '/settings': settings,
     '/admin': admin,
     '/files': files,
+    '/notifications': notificationsPage,
     '/link': link,
     '/oauth/authorize': authorize,
 }

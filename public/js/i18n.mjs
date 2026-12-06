@@ -70,6 +70,7 @@ const STRINGS = {
     'Уведомления': ['Notifications', '通知'],
     'Уведомления: {n} новых': ['Notifications: {n} new', '通知：{n} 条新'],
     'Прочитать все': ['Mark all read', '全部已读'],
+    'Войдите, чтобы видеть уведомления.': ['Sign in to see your notifications.', '登录以查看通知。'],
     '{who} ответил(а) вам: {what}': ['{who} answered you: {what}', '{who} 回复了你：{what}'],
     '{who} упомянул(а) вас в {what}': ['{who} mentioned you in {what}', '{who} 在 {what} 中提到了你'],
     'посте': ['a post', '帖子'],

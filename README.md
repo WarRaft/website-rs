@@ -23,8 +23,13 @@ and the rest, and the games hosted for wc3-launcher's lobby.
   the system's, each made of one background colour the user picks, and
   an accent, the links', its lightness the theme's; `public/css/main.css`,
   OKLCH), so the pages are plain structure. Three columns, as the
-  launcher's window: on the left the menu (the sections, New post) and
-  at its foot the user (the bell, files, sign out) and the switches; the
+  launcher's window: on the left the menu: at its top the user (their
+  page, the unread count on their picture; no site logo: the tab's icon
+  says the site), the sections, New post, at its foot the switches. What
+  is one's own (notifications, files, management, rights, sign out) is
+  buttons on one's page (`/u/<name>`), the rights a section shown by its
+  button, then one's posts narrowed by a chain of tags (`?tags=a,b`;
+  `GET /api/tags?author=<id>&with=…`); the
   page in the middle; the chat on the right (`chat.mjs`); the side ones
   stay in sight, the page scrolls. Narrower than 1200 px the chat is a
   drawer from the right (the menu's Chat), on a phone (860 px) the menu
@@ -90,12 +95,13 @@ was made is its id's time.
   user answered (their post in a post's `<reply>`) or mentioned in a
   post gets one, one a post (not its author; a mention in code none).
   `GET /api/notifications` the newest 30 and the unread count; `POST
-  /api/notifications/<id>/read` one read (followed from the bell),
+  /api/notifications/<id>/read` one read (followed from `/notifications`,
+  a page of its own, no popup),
   `POST /api/notifications/read` all ("Прочитать все"). `GET /api/ws`, a WebSocket (signed
   in, from this site's pages: Origin is Host; else no one's, the chat
   read only), says the unread count and
-  each new one as it's made, to every open tab: the bell in the menu
-  shows them without a reload (pinged every 30 s; nginx passes the
+  each new one as it's made, to every open tab: the menu's user and
+  `/notifications` show them without a reload (pinged every 30 s; nginx passes the
   Upgrade for that one path).
 - `GET /api/me/hidden`, `PUT /api/me/hidden` (`{sets: [["UjAPI",
   "changelog"], ["map"]]}`): the sets of tags the user doesn't want in

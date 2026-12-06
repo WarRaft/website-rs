@@ -31,7 +31,8 @@
     <button class="icon-button open-chat" type="button" data-icon="chat" data-t-tip="Чат" aria-label="Чат"><span class="badge" hidden></span></button>
 </header>
 <aside class="side">
-    <a class="logo" href="/"><img src="/0/icon.svg" alt="" width="28" height="28"><span class="label">WarRaft</span></a>
+    <!-- The user (their page: notifications, files, rights ... there), or signing in. -->
+    <span class="account"></span>
     <!-- Icons from icons.mjs (main.mjs). -->
     <nav class="nav">
         <a href="/" data-icon="history"><span class="label" data-t="Новое">Новое</span></a>
@@ -53,7 +54,6 @@
     <!-- On every page; a list's page gives it its tags (posts.mjs). -->
     <a class="button new-post" href="/new" data-icon="plus"><span class="label" data-t="Новый пост">Новый пост</span></a>
     <div class="side-foot">
-        <span class="account"></span>
         <div class="switches">
             <lang-switch></lang-switch>
             <theme-switch></theme-switch>

@@ -323,7 +323,7 @@ body {
     overflow-y: auto;
 }
 
-.logo {
+.bar .logo {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -375,23 +375,46 @@ body {
     border-color: var(--link);
 }
 
-/* The user and the switches at the menu's foot. */
+/* The switches at the menu's foot. */
 .side-foot {
     margin-top: auto;
     display: grid;
     gap: 10px;
 }
 
-.side .account {
-    flex-wrap: wrap;
-}
-
+/* The user at the menu's top: their page; the unread on their picture. */
 .side .account .me {
-    order: -1;
-    flex-basis: 100%;
+    flex: 1;
+    min-width: 0;
     gap: 8px;
     padding: 4px 6px;
     border-radius: var(--radius);
+}
+
+.avatar-box {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+}
+
+.avatar-box .badge {
+    position: absolute;
+    top: -4px;
+    right: -6px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 8px;
+    background: oklch(0.6 0.2 25);
+    color: white;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 16px;
+    text-align: center;
+}
+
+.avatar-box .badge[hidden] {
+    display: none;
 }
 
 .side .account .me:hover {
@@ -416,15 +439,6 @@ body {
     display: flex;
     align-items: center;
     gap: 6px;
-}
-
-/* The bell's list beside the menu, over the page. */
-.side .notifications {
-    position: fixed;
-    left: calc(var(--side) + 8px);
-    right: auto;
-    top: auto;
-    bottom: 8px;
 }
 
 /* The chat: its rooms' tabs, its lines, what's said. */
@@ -653,12 +667,6 @@ body {
         display: none;
     }
 
-    .side .notifications {
-        left: 8px;
-        right: 8px;
-        width: auto;
-    }
-
     .chat {
         --drawer: min(400px, 100vw);
     }
@@ -711,54 +719,18 @@ body {
     color: inherit;
 }
 
-/* The bell: its count over it, its list under it. */
-.bell-box {
-    position: relative;
-}
-
-.bell .badge {
-    position: absolute;
-    top: 0;
-    right: 0;
-    min-width: 16px;
-    height: 16px;
-    padding: 0 4px;
-    border-radius: 8px;
-    background: oklch(0.6 0.2 25);
-    color: white;
-    font-size: 10px;
-    font-weight: 700;
-    line-height: 16px;
-    text-align: center;
-}
-
-.bell .badge[hidden] {
-    display: none;
-}
-
-.notifications {
-    position: absolute;
-    right: 0;
-    top: calc(100% + 6px);
-    z-index: 20;
-    width: min(360px, calc(100vw - 16px));
-    max-height: 70vh;
-    overflow: auto;
-    padding: 6px;
-    box-shadow: 0 8px 24px oklch(0 0 0 / 0.35);
-}
-
-.notifications[hidden] {
-    display: none;
-}
-
-.notifications-head {
+/* /notifications: its title and "read all" on a line, the list. */
+.page-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    font-weight: 600;
-    padding: 2px 4px 8px 6px;
+}
+
+.notifications-list {
+    display: grid;
+    gap: 2px;
+    padding: 6px;
 }
 
 .read-all {
@@ -767,7 +739,7 @@ body {
     padding: 2px 8px;
 }
 
-.notifications p {
+.notifications-list p {
     margin: 6px;
 }
 
@@ -788,6 +760,17 @@ body {
 
 .notification.unread {
     background: oklch(from var(--link) l c h / 0.15);
+}
+
+/* A user's page; its buttons (one's own: notifications, files ...). */
+.profile-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.rights[hidden] {
+    display: none;
 }
 
 /* A user's page. */
