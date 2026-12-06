@@ -65,7 +65,8 @@ GitHub's markdown takes HTML, say the rest, so any post can be a file
 ```
 
 Each at a line's start, outside code blocks and a `>>> ` quote, across
-lines if it likes; the lists split at whitespace (a tag is one word),
+lines if it likes; the lists split at whitespace (a tag is one word;
+its `#` is the mark, not the name: `<tags>#map</tags>` is `map`),
 given more than once together; one title, preview, minimap. The server
 reads them (`src/meta.rs`) from md-rs's tree (the site's Markdown,
 as the page reads it; `META`): a title (none for a comment), up to 10
@@ -774,7 +775,9 @@ numbered with their - and + lines and whether taken), `propose` (tags
 and an author added or taken away, by an answer), `propose_edit` (a new
 text, whole or old → new), `decide_proposal` (a vote, or deciding it
 for who may), `take_edit` (an edit's changes merged onto the post as it
-is now and saved with `took`; a conflict saves nothing). `whoami` gives
+is now and saved with `took`; a conflict saves nothing). Tags (the right
+`tags`): `edit_tag` (names by language, spellings, or merged into
+another, as at `/admin`). `whoami` gives
 the rights the token has.
 
 ## Bots

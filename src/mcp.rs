@@ -202,6 +202,18 @@ fn write_tools() -> Value {
             "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": true },
         },
         {
+            "name": "edit_tag",
+            "title": "Edit a WarRaft tag",
+            "description": "A tag's names and spellings, as /admin edits them (the right tags: whoami's rights). `names` by language (two letters: en, ru, uk, zh), over those it has; `also` other spellings, added to those it has. Or `into`: the tag merged into another (its id or a spelling), its posts moved. Gives the tag as kept after.",
+            "inputSchema": { "type": "object", "properties": {
+                "id": { "type": "string", "description": "The tag's id (list_tags; /t/<id>)" },
+                "names": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Names by language, e.g. {\"en\": \"Herodef\"}" },
+                "also": { "type": "array", "items": { "type": "string" } },
+                "into": { "type": "string" }
+            }, "required": ["id"] },
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": true },
+        },
+        {
             "name": "take_edit",
             "title": "Take a proposed edit into a WarRaft post",
             "description": "An edit proposed to a post (its writers', or with the right edits) taken into it: `changes` its changes' numbers (proposals' changes' n; none: all), put into the post as it is now and saved as the user's edit, which says what it took. A change whose lines the post changed since: a conflict, nothing saved (the states said).",
@@ -777,6 +789,25 @@ async fn call(name: &str, args: &Value, site: &str, who: As<'_>) -> Result<Value
             let r = send(hyper::Method::PUT, &format!("proposals/{id}"), &json!({ "accept": accept }), who).await?;
             let state = r["state"].clone();
             Ok(json!({ "id": id, "state": state, "note": if state == "open" { "voted: deciding it isn't the user's (the post's writers, or the right; whoami gives this connection's rights)" } else { "" } }))
+        }
+        "edit_tag" => {
+            let urlencoding = |s: &str| form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>().replace('+', "%20");
+            let id = args["id"].as_str().map(str::trim).filter(|s| !s.is_empty()).ok_or("id: the tag's")?;
+            let path = format!("tags/{}/edit", urlencoding(id));
+            let was = ask(&path, &[], who).await?;
+            if let Some(into) = args["into"].as_str().filter(|s| !s.trim().is_empty()) {
+                let r = send(hyper::Method::PUT, &format!("tags/{}", urlencoding(id)), &json!({ "names": {}, "into": into }), who).await?;
+                return Ok(json!({ "merged into": r["id"] }));
+            }
+            let mut names = was["names"].as_object().cloned().unwrap_or_default();
+            if let Some(n) = args["names"].as_object() {
+                names.extend(n.clone());
+            }
+            let mut also: Vec<Value> = was["keys"].as_array().cloned().unwrap_or_default();
+            also.extend(args["also"].as_array().cloned().unwrap_or_default());
+            send(hyper::Method::PUT, &format!("tags/{}", urlencoding(id)), &json!({ "names": names, "also": also }), who).await?;
+            let now = ask(&path, &[], who).await?;
+            Ok(json!({ "id": id, "names": now["names"], "spellings": now["keys"] }))
         }
         "take_edit" => {
             let id = post_id("post")?;

@@ -11,6 +11,14 @@ fn elements_read_and_left_out_of_the_body() {
 }
 
 #[test]
+fn a_tags_mark_is_not_its_name() {
+    let m = parse("<tags>#Herodef ##jass # map</tags>\n<tags add>#pve</tags>\n<tags rm>#pvp</tags>\n").unwrap();
+    assert_eq!(m.tags, ["Herodef", "jass", "map"]);
+    assert_eq!(m.tags_add, ["pve"]);
+    assert_eq!(m.tags_rm, ["pvp"]);
+}
+
+#[test]
 fn only_at_a_lines_start_outside_code_and_quotes() {
     let src = "x <title>no</title>\n```\n<title>no</title>\n```\n> <tags>no</tags>\n<foo>x</foo>\n>>> q\n<title>no</title>";
     let m = parse(src).unwrap();

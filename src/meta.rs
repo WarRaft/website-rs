@@ -132,13 +132,15 @@ pub fn parse(src: &str) -> Result<Meta, String> {
             }
         };
         let list = |v: &mut Vec<String>| v.extend(value.split_whitespace().map(String::from));
+        // A tag's `#` is its mark, not its name (`<tags>#map</tags>`).
+        let tags = |v: &mut Vec<String>| v.extend(value.split_whitespace().map(|w| w.trim_start_matches('#')).filter(|w| !w.is_empty()).map(String::from));
         match name {
             "title" => one(&mut m.title)?,
             "preview" => one(&mut m.preview)?,
             "minimap" => one(&mut m.minimap)?,
-            "tags" => list(&mut m.tags),
-            "tags add" => list(&mut m.tags_add),
-            "tags rm" => list(&mut m.tags_rm),
+            "tags" => tags(&mut m.tags),
+            "tags add" => tags(&mut m.tags_add),
+            "tags rm" => tags(&mut m.tags_rm),
             "reply" => list(&mut m.reply),
             "author" => {
                 let name = value.split_whitespace().collect::<Vec<_>>().join(" ");

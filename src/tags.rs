@@ -118,7 +118,8 @@ pub async fn find_or_make(spelling: &str, lang: &str) -> Option<String> {
         return Some(id);
     }
     let key = normalize(spelling)?;
-    let new = doc! { "_id": &key, "names": { lang: spelling.trim() }, "keys": [&key], "lang": lang };
+    // Named without its mark (`#`): pages put it before the name.
+    let new = doc! { "_id": &key, "names": { lang: spelling.trim().trim_start_matches('#') }, "keys": [&key], "lang": lang };
     // Made meanwhile by another post: that one.
     let _ = tags()?.insert_one(new).await;
     Some(key)
