@@ -3,7 +3,8 @@
 // it folds; a group (words, no link): the words and the arrow both fold.
 // The way to the post shown is open, the post marked; what's folded or
 // opened by hand is kept for the book while the site is open. A book in
-// it not loaded yet (`more`: a big one) is asked when opened.
+// it not loaded yet (`more`: a big one) is asked when opened. Its right
+// edge dragged makes it wider or narrower (kept; a double click: as it was).
 
 import {h, api} from './dom.mjs'
 import {icon} from './icons.mjs'
@@ -13,6 +14,45 @@ import {t} from './i18n.mjs'
 const opened = new Map()
 
 const aside = () => document.querySelector('.book')
+
+/** The tree's width (`--book`), dragged by its right edge: kept between these. */
+const narrowest = 200, widest = 560
+const widthKey = 'book-width'
+const widthSet = px => {
+    const w = Math.round(Math.min(widest, Math.max(narrowest, px)))
+    document.documentElement.style.setProperty('--book', `${w}px`)
+    return w
+}
+{
+    const kept = Number(localStorage.getItem(widthKey))
+    if (kept) widthSet(kept)
+}
+
+/** The right edge's handle: dragged, the tree as wide as the pointer. */
+const resizer = box => {
+    const handle = h('div.book-resize', {'aria-hidden': 'true'})
+    handle.addEventListener('pointerdown', e => {
+        if (e.button !== 0) return
+        e.preventDefault()
+        handle.setPointerCapture(e.pointerId)
+        const left = box.getBoundingClientRect().left
+        document.body.classList.add('book-resizing')
+        const move = m => widthSet(m.clientX - left)
+        const up = () => {
+            handle.removeEventListener('pointermove', move)
+            document.body.classList.remove('book-resizing')
+            localStorage.setItem(widthKey, String(widthSet(box.getBoundingClientRect().width)))
+        }
+        handle.addEventListener('pointermove', move)
+        handle.addEventListener('pointerup', up, {once: true})
+        handle.addEventListener('pointercancel', up, {once: true})
+    })
+    handle.addEventListener('dblclick', () => {
+        document.documentElement.style.removeProperty('--book')
+        localStorage.removeItem(widthKey)
+    })
+    return handle
+}
 
 /** No book on this page. */
 export function bookHidden() {
@@ -68,7 +108,8 @@ export function bookShown(series, current) {
         h('div.book-head', {},
             h('a.book-title', {href: `/post/${book}`, 'aria-current': book === current ? 'page' : null}, series.of.title),
             h('button.icon-button.close-book', {type: 'button', 'data-tip': t('Закрыть'), 'aria-label': t('Закрыть')}, icon('close'))),
-        h('nav.book-tree', {}, list(series.sidebar, '')))
+        h('nav.book-tree', {}, list(series.sidebar, '')),
+        resizer(box))
     document.body.classList.add('has-book')
     box.querySelector('[aria-current="page"]')?.scrollIntoView({block: 'nearest'})
 }

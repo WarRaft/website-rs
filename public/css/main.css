@@ -593,10 +593,37 @@ body:not(.has-book) .book {
 /* A book's tree: its title, then its items, each a row: the arrow that
    folds (or its place), the link or the group's name. */
 .book {
-    overflow-y: auto;
+    overflow: hidden;
     padding: 12px 8px;
     gap: 8px;
     border-left: 1px solid color-mix(in oklch, var(--muted) 20%, transparent);
+}
+
+.book-tree {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+/* The tree's right edge: dragged, the tree as wide as asked (book.mjs). */
+.book-resize {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 6px;
+    cursor: col-resize;
+    touch-action: none;
+}
+
+.book-resize:hover,
+.book-resizing .book-resize {
+    background-color: color-mix(in oklch, var(--muted) 35%, transparent);
+}
+
+.book-resizing {
+    cursor: col-resize;
+    user-select: none;
 }
 
 .book-head {

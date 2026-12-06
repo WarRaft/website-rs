@@ -381,7 +381,8 @@ posts (`contents`) are folded to their titles in the thread, shown there
 on asking. A long post (and answer) has its reply button at its end too.
 
 **Layout with a book** (`main.css`): the menu, the tree, the page, the
-chat. Under 1500px the menu its icons only (names in tooltips); under
+chat. The tree's right edge dragged sets its width (`--book`, 200–560px,
+kept in the browser's `localStorage`; a double click: back to 264px). Under 1500px the menu its icons only (names in tooltips); under
 1200px the chat a drawer; under 1024px the tree a drawer too (**Contents**
 in the menu, the bar's book on phones).
 
