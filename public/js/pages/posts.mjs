@@ -9,6 +9,7 @@ import {t as tr, locale} from '../i18n.mjs'
 import {render, editor} from '../md-dom.mjs'
 import {parse, plain} from '../md.mjs'
 import {diffView} from './history.mjs'
+import {bookShown, bookHidden} from '../book.mjs'
 
 const when = ms => new Date(ms).toLocaleString(locale(), {dateStyle: 'medium', timeStyle: 'short'})
 
@@ -468,12 +469,15 @@ export async function post(main, id) {
         v = await api(`posts/${id}?langs=${encodeURIComponent(readerLangs())}`)
     } catch (e) {
         document.title = `${tr('Не найдено')} · WarRaft`
+        bookHidden()
         main.append(h('h1', {}, tr('Нет такого поста')), h('p', {}, h('a', {href: '/'}, tr('На главную'))))
         return
     }
     const p = v.post
     const title = p.shown?.title ?? p.title
     document.title = `${title ?? tr('Пост')} · WarRaft`
+    // A book's (its sidebar): its tree beside the page.
+    bookShown(v.series, p.id)
     // A map's: its room in the chat.
     if (p.tags.some(t => t.id === 'map')) chatMap(p.id, title ?? '')
     const user = await me()
@@ -532,8 +536,9 @@ export async function post(main, id) {
     const openEdit = id => document.querySelector(`form.editing[data-post="${id}"]`) ?? openers.get(id)?.()
 
     // A series' post (its place in the contents of the post it answers):
-    // ← the one before · the contents · the one after →.
-    const series = () => v.series && h('nav.series', {},
+    // ← the one before · the contents · the one after →. Not on the
+    // book's own page (`n` none).
+    const series = () => v.series?.n && h('nav.series', {},
         v.series.prev ? h('a.prev', {href: `/post/${v.series.prev.id}`}, '← ', v.series.prev.title) : h('span'),
         h('a.of', {href: `/post/${v.series.of.id}`}, v.series.of.title, h('span.text-muted', {}, ` · ${v.series.n} / ${v.series.count}`)),
         v.series.next ? h('a.next', {href: `/post/${v.series.next.id}`}, v.series.next.title, ' →') : h('span'))
@@ -558,9 +563,9 @@ export async function post(main, id) {
         usedIn(p),
         (p.text?.length ?? 0) > LONG ? replyFoot(user, () => replyUnder(head, p.id, 0)) : null)
     if (user && hasDraft(p.id)) replyUnder(head, p.id, 0, false)
-    if (v.series) main.append(series())
+    if (v.series?.n) main.append(series())
     main.append(head)
-    if (v.series) main.append(series())
+    if (v.series?.n) main.append(series())
 
     // The tree: each post under the first post it answers that's here.
     const here = new Set([p.id, ...v.thread.map(t => t.id)])

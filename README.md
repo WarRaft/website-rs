@@ -54,7 +54,9 @@ and the rest, and the games hosted for wc3-launcher's lobby.
   OKLCH), so the pages are plain structure. Three columns, as the
   launcher's window: on the left the menu: at its top the user (their
   page, the unread count on their picture; no site logo: the tab's icon
-  says the site), the sections, New post, at its foot the switches. What
+  says the site), the sections, VS Code, the launcher, Support (the
+  monobank jar, as the READMEs' button), New post, at its foot the
+  switches; a book's page its tree after it ([Series](#series)). What
   is one's own (notifications, files, management, rights, sign out) is
   buttons on one's page (`/u/<name>`), the rights a section shown by its
   button, then one's posts narrowed by a chain of tags (`?tags=a,b`;
@@ -348,15 +350,34 @@ At start the posts' `native`, `native_decl` of before were moved there.
 
 ### Series
 
-Posts read in an order (a book, a documentation): their order is a
-numbered list of links in the post they answer, its contents (`1.
-[[Title]]` or a link to `/post/<id>`, an item's first). Nothing else is
-written: a post there gets its place (`src/series.rs`; `GET
-/api/posts/<id>`'s `series`: `{of, n, count, prev, next}`) and its page a
-bar above and below it, ← the one before, the contents, the one after →
-(the contents' card not shown again). On the contents' page its posts
-(`contents`) are folded to their titles in the thread, shown there on
-asking. A long post (and answer) has its reply button at its end too.
+Posts read in an order (a book, a documentation). The order is the
+book's post's (`src/series.rs`), one of two; nothing else is written:
+
+- **`<sidebar>`** (a post element, md-rs `META`): a list inside (`- `,
+  two spaces a level), each item a link to a post (`[[Title]]` or a link
+  to `/post/<id>`: its first) or a group (words only, its children under
+  it). Shown beside the book's post and every post in it as a tree
+  (`public/js/book.mjs`): a link with children opens its post, the arrow
+  beside it folds; a group's words and arrow both fold; the way to the
+  post shown open, the post marked; folding by hand kept for the book
+  while the site is open. ← → go through its links top to bottom.
+- **Books in books:** a link to a post that has a `<sidebar>` of its own,
+  given no children here, has that book's tree under it (4 deep at most,
+  a book once: no loops). A book that answers a book whose sidebar has
+  it is shown in the outer one: the outermost's tree, its order.
+- **Else a numbered list** of links in the post's text (`1. [[Title]]`,
+  an item's first): the ← → bar only.
+
+A post is in a book it answers that has it. `GET /api/posts/<id>`'s
+`series`: `{of, n, count, prev, next, sidebar}` (`n` none on the book's
+own page: no bar there; `of` the outermost book). On the book's page its
+posts (`contents`) are folded to their titles in the thread, shown there
+on asking. A long post (and answer) has its reply button at its end too.
+
+**Layout with a book** (`main.css`): the menu, the tree, the page, the
+chat. Under 1500px the menu its icons only (names in tooltips); under
+1200px the chat a drawer; under 1024px the tree a drawer too (**Contents**
+in the menu, the bar's book on phones).
 
 ### Code checked
 

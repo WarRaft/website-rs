@@ -4,7 +4,8 @@
 //! post it answers: `ru → en`; translations.rs), `<native>` (the
 //! declaration it describes; natives.rs), `<map></map>` (the post is a
 //! map's: what the map is, its file says; maps.rs), `<edit>` (a post's new text
-//! proposed: `<id> <rev>`; edits.rs) (HTML-like, as GitHub's
+//! proposed: `<id> <rev>`; edits.rs), `<sidebar>` (a book's tree: a
+//! list of links and groups; series.rs) (HTML-like, as GitHub's
 //! markdown takes HTML: a post is one text, a file's too, a map's
 //! README.md); and in an answer, proposals to the post it answers:
 //! `<tags add>`, `<tags rm>`, `<author add>`, `<author rm>` (closed by
@@ -41,6 +42,8 @@ pub struct Meta {
     pub native: Option<String>,
     /// `<edit>`: its text is proposed as a post's (`<id> <rev>`).
     pub edit: Option<String>,
+    /// `<sidebar>`: a book's tree, its list as written (series.rs).
+    pub sidebar: Option<String>,
     /// `<map></map>`: the post is a map's (its file's, one).
     pub map: bool,
     /// The text without them (whether there's any is what counts).
@@ -48,7 +51,7 @@ pub struct Meta {
 }
 
 /// The elements: each as it opens (`<tags add>`) and the name it closes with (`</tags>`).
-const NAMES: [(&str, &str); 16] = [
+const NAMES: [(&str, &str); 17] = [
     ("title", "title"),
     ("tags", "tags"),
     ("tags add", "tags"),
@@ -65,6 +68,7 @@ const NAMES: [(&str, &str); 16] = [
     ("native", "native"),
     ("map", "map"),
     ("edit", "edit"),
+    ("sidebar", "sidebar"),
 ];
 
 /// An element in a text: its name, where it starts, its content's
@@ -154,6 +158,8 @@ pub fn parse(src: &str) -> Result<Meta, String> {
             "translation" => one(&mut m.translation)?,
             "native" => one(&mut m.native)?,
             "edit" => one(&mut m.edit)?,
+            "sidebar" if m.sidebar.is_some() => return Err("one <sidebar>".into()),
+            "sidebar" => m.sidebar = Some(src[e.open..e.close].to_string()),
             // Nothing in it: what the map is its file says (kept apart, maps.rs).
             "map" if !value.is_empty() => return Err("<map></map>: nothing in it (what the map is, its file says)".into()),
             "map" if m.map => return Err("one <map>".into()),

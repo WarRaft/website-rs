@@ -35,6 +35,8 @@
     --gap: 16px;
     --side: 232px;
     --chat: 340px;
+    /* A book's tree (book.mjs), after the menu. */
+    --book: 264px;
     --width: 960px;
     --radius: 6px;
     font-family: system-ui, sans-serif;
@@ -298,6 +300,11 @@ body {
     min-height: 100vh;
 }
 
+/* A book's page: its tree after the menu. */
+body.has-book {
+    grid-template-columns: var(--side) var(--book) minmax(0, 1fr) var(--chat);
+}
+
 #page {
     width: 100%;
     max-width: var(--width);
@@ -307,7 +314,8 @@ body {
 }
 
 .side,
-.chat {
+.chat,
+.book {
     position: sticky;
     top: 0;
     height: 100vh;
@@ -570,18 +578,174 @@ body {
     right: -2px;
 }
 
-/* The phone's bar, the chat's button in the menu, the shade: where
-   there are drawers only. */
+/* The phone's bar, the chat's and the book's buttons in the menu, the
+   shade: where there are drawers only. A book's tree: on a book's page. */
 .bar,
 .nav .open-chat,
-.shade {
+.open-book,
+.nav .open-book,
+.close-book,
+.shade,
+body:not(.has-book) .book {
     display: none;
+}
+
+/* A book's tree: its title, then its items, each a row: the arrow that
+   folds (or its place), the link or the group's name. */
+.book {
+    overflow-y: auto;
+    padding: 12px 8px;
+    gap: 8px;
+    border-left: 1px solid color-mix(in oklch, var(--muted) 20%, transparent);
+}
+
+.book-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.book-title {
+    flex: 1;
+    min-width: 0;
+    padding: 4px 8px;
+    font-weight: 700;
+    color: var(--color);
+}
+
+.book-tree ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.book-tree ul ul {
+    padding-left: 14px;
+}
+
+.book-tree .book-row {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.book-tree .twisty {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--muted);
+}
+
+.book-tree button.twisty svg {
+    width: 14px;
+    height: 14px;
+    transition: transform 0.15s ease;
+}
+
+.book-tree button.twisty[aria-expanded="true"] svg {
+    transform: rotate(90deg);
+}
+
+.book-tree .book-row > a,
+.book-tree .group {
+    display: block;
+    flex: 1;
+    min-width: 0;
+    padding: 4px 6px;
+    border: none;
+    border-radius: var(--radius);
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+
+/* A group's name: what's in it, not a page. */
+.book-tree .group {
+    color: var(--color);
+    font-weight: 600;
+}
+
+.book-tree .book-row > a:hover,
+.book-tree .group:hover,
+.book-title:hover {
+    text-decoration: none;
+    color: var(--color);
+    background-color: var(--background);
+}
+
+.book-tree a.inner-book {
+    font-weight: 600;
+}
+
+.book-tree a[aria-current],
+.book-title[aria-current] {
+    color: var(--link);
+    background-color: var(--background);
+    font-weight: 600;
+}
+
+/* A book beside a page and not much room: the menu its icons only (their
+   names in tooltips). */
+@media (min-width: 861px) and (max-width: 1499px) {
+    body.has-book {
+        --side: 64px;
+    }
+
+    .has-book .side {
+        padding: 12px 8px;
+        align-items: center;
+    }
+
+    .has-book .side :is(.nav, .side-foot) {
+        width: 100%;
+    }
+
+    .has-book .side .label,
+    .has-book .side .account .name,
+    .has-book .nav .badge {
+        display: none;
+    }
+
+    .has-book .side .nav :is(a, button),
+    .has-book .side .new-post,
+    .has-book .side .account > .button {
+        justify-content: center;
+        padding-inline: 0;
+    }
+
+    .has-book .side .new-post,
+    .has-book .side .account > .button {
+        width: 100%;
+    }
+
+    .has-book .side .account .me {
+        justify-content: center;
+        flex: none;
+    }
+
+    .has-book .switches {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+    }
 }
 
 /* Narrower: the chat a drawer from the right, opened from the menu. */
 @media (max-width: 1199px) {
     body {
         grid-template-columns: var(--side) minmax(0, 1fr);
+    }
+
+    body.has-book {
+        grid-template-columns: var(--side) var(--book) minmax(0, 1fr);
     }
 
     .nav .open-chat {
@@ -619,9 +783,42 @@ body {
         transition: opacity 0.2s ease;
     }
 
-    :is(.side-open, .chat-open) .shade {
+    :is(.side-open, .chat-open, .book-open) .shade {
         opacity: 1;
         pointer-events: auto;
+    }
+}
+
+/* Narrower still: a book's tree a drawer from the left too, opened from
+   the menu (the bar on phones). */
+@media (max-width: 1023px) {
+    body.has-book {
+        grid-template-columns: var(--side) minmax(0, 1fr);
+    }
+
+    .has-book .open-book {
+        display: flex;
+    }
+
+    .has-book .close-book {
+        display: inline-flex;
+    }
+
+    .book {
+        position: fixed;
+        z-index: 30;
+        top: 0;
+        bottom: 0;
+        --drawer: min(var(--book) + 40px, 100vw);
+        left: calc(-1 * var(--drawer) - 24px);
+        width: var(--drawer);
+        border-left: none;
+        box-shadow: 8px 0 24px oklch(0 0 0 / 0.3);
+        transition: left 0.2s ease;
+    }
+
+    .book-open .book {
+        left: 0;
     }
 }
 
@@ -663,8 +860,12 @@ body {
         left: 0;
     }
 
-    .nav .open-chat {
+    .nav :is(.open-chat, .open-book) {
         display: none;
+    }
+
+    .has-book .bar .open-book {
+        display: inline-flex;
     }
 
     .chat {
@@ -675,6 +876,7 @@ body {
 @media (prefers-reduced-motion: reduce) {
     .side,
     .chat,
+    .book,
     .shade {
         transition: none;
     }
@@ -1818,6 +2020,22 @@ button.danger:hover {
 .nav a.vscode:hover {
     color: var(--color);
     background-color: color-mix(in oklch, oklch(0.62 0.15 245) 22%, transparent);
+}
+
+/* Supporting the site: its own warm colour. */
+.nav a.donate {
+    color: oklch(0.68 0.17 15);
+    box-shadow: inset 0 0 0 1px color-mix(in oklch, oklch(0.68 0.17 15) 55%, transparent);
+}
+
+.nav a.donate:hover {
+    color: var(--color);
+    background-color: color-mix(in oklch, oklch(0.68 0.17 15) 22%, transparent);
+}
+
+.bar-end {
+    display: flex;
+    gap: 4px;
 }
 
 /* An author's page: their profiles a row of buttons. */

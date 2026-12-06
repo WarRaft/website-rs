@@ -23,31 +23,40 @@
 </head>
 <body>
 <!-- Three columns (desktop): the menu and the user on the left, the page,
-     the chat on the right. Narrower: the chat a drawer from the right;
+     the chat on the right; a book's page (book.mjs) its tree after the
+     menu. Narrower: the menu its icons only beside a book; the chat a
+     drawer from the right; then the book's tree one from the left;
      phones: the menu one from the left too, opened from the bar. -->
 <header class="bar">
     <button class="icon-button open-side" type="button" data-icon="menu" data-t-tip="Меню" aria-label="Меню"></button>
     <a class="logo" href="/"><img src="/0/icon.svg" alt="" width="26" height="26"><span class="label">WarRaft</span></a>
-    <button class="icon-button open-chat" type="button" data-icon="chat" data-t-tip="Чат" aria-label="Чат"><span class="badge" hidden></span></button>
+    <span class="bar-end">
+        <button class="icon-button open-book" type="button" data-icon="book" data-t-tip="Содержание" aria-label="Содержание"></button>
+        <button class="icon-button open-chat" type="button" data-icon="chat" data-t-tip="Чат" aria-label="Чат"><span class="badge" hidden></span></button>
+    </span>
 </header>
 <aside class="side">
     <!-- The user (their page: notifications, files, rights ... there), or signing in. -->
     <span class="account"></span>
     <!-- Icons from icons.mjs (main.mjs). -->
     <nav class="nav">
-        <a href="/" data-icon="history"><span class="label" data-t="Новое">Новое</span></a>
-        <a href="/games" data-icon="games"><span class="label" data-t="Игры">Игры</span></a>
-        <a href="/maps" data-icon="map"><span class="label" data-t="Карты">Карты</span></a>
-        <a href="/models" data-icon="model"><span class="label" data-t="Модели">Модели</span></a>
-        <a href="/textures" data-icon="image"><span class="label" data-t="Текстуры">Текстуры</span></a>
-        <a href="/tags" data-icon="tag"><span class="label" data-t="Теги">Теги</span></a>
-        <a href="/authors" data-icon="user"><span class="label" data-t="Авторы">Авторы</span></a>
-        <a href="/users" data-icon="users"><span class="label" data-t="Пользователи">Пользователи</span></a>
-        <a href="/natives" data-icon="code"><span class="label" data-t="Нативы">Нативы</span></a>
+        <a href="/" data-icon="history" data-t-tip="Новое"><span class="label" data-t="Новое">Новое</span></a>
+        <a href="/games" data-icon="games" data-t-tip="Игры"><span class="label" data-t="Игры">Игры</span></a>
+        <a href="/maps" data-icon="map" data-t-tip="Карты"><span class="label" data-t="Карты">Карты</span></a>
+        <a href="/models" data-icon="model" data-t-tip="Модели"><span class="label" data-t="Модели">Модели</span></a>
+        <a href="/textures" data-icon="image" data-t-tip="Текстуры"><span class="label" data-t="Текстуры">Текстуры</span></a>
+        <a href="/tags" data-icon="tag" data-t-tip="Теги"><span class="label" data-t="Теги">Теги</span></a>
+        <a href="/authors" data-icon="user" data-t-tip="Авторы"><span class="label" data-t="Авторы">Авторы</span></a>
+        <a href="/users" data-icon="users" data-t-tip="Пользователи"><span class="label" data-t="Пользователи">Пользователи</span></a>
+        <a href="/natives" data-icon="code" data-t-tip="Нативы"><span class="label" data-t="Нативы">Нативы</span></a>
         <!-- The editor's extension: maps made and published from it. -->
         <a class="vscode" href="https://marketplace.visualstudio.com/items?itemName=WarRaft.wc3" target="_blank" rel="noopener" data-icon="code" data-t-tip="Расширение WarRaft для VS Code: карты, публикация"><span class="label">VS Code</span></a>
         <!-- The launcher: the site's games played (lobby, chat, the game), its installers on GitHub. -->
         <a class="vscode" href="https://github.com/WarRaft/wc3-launcher/releases/latest" target="_blank" rel="noopener" data-icon="download" data-t-tip="Лаунчер WarRaft: игры сайта, лобби, чат — macOS, Windows, Linux"><span class="label" data-t="Лаунчер">Лаунчер</span></a>
+        <!-- Supporting the site (the monobank jar, as the READMEs' button). -->
+        <a class="donate" href="https://send.monobank.ua/jar/7uKvD6jK8T" target="_blank" rel="noopener" data-icon="heart" data-t-tip="Поддержать WarRaft: банка monobank"><span class="label" data-t="Поддержать">Поддержать</span></a>
+        <!-- A book's tree, where it's a drawer and the bar isn't there. -->
+        <button class="open-book" type="button" data-icon="book" data-t-tip="Содержание"><span class="label" data-t="Содержание">Содержание</span></button>
         <!-- Where the chat is a drawer and the bar isn't there. -->
         <button class="open-chat" type="button" data-icon="chat"><span class="label" data-t="Чат">Чат</span><span class="badge" hidden></span></button>
     </nav>
@@ -61,6 +70,7 @@
         </div>
     </div>
 </aside>
+<aside class="book"></aside>
 <main id="page"></main>
 <aside class="chat"></aside>
 <div class="shade"></div>

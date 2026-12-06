@@ -11,6 +11,7 @@ import {settings} from './pages/settings.mjs'
 import {notFound} from './pages/stub.mjs'
 import {tagged, byTags, post, newPost, allTags, newList} from './pages/posts.mjs'
 import {h} from './dom.mjs'
+import {bookHidden} from './book.mjs'
 import {admin} from './pages/admin.mjs'
 import {files, link, authorize} from './pages/files.mjs'
 import {postHistory} from './pages/history.mjs'
@@ -67,6 +68,9 @@ function show() {
     // A page followed: the drawers closed; a map's room only on its post.
     drawer(null)
     chatMap(null)
+    // A book's tree: a post's page says (posts.mjs), kept till then (from
+    // a post to the next, the page doesn't move).
+    if (!path.startsWith('/post/') || path.endsWith('/history')) bookHidden()
     // A list's page gives it its tags (posts.mjs tagged).
     document.querySelector('.new-post').href = '/new'
     // Kept long by folding (posts.mjs keepInPlace): a new page its own length.
@@ -130,11 +134,14 @@ addEventListener('scroll', () => {
 }, {passive: true})
 /**
  * The drawers (narrower windows): the menu's (`side`), the chat's
- * (`chat`), none; one at a time, the page shaded under it.
+ * (`chat`), a book's tree (`book`), none; one at a time, the page
+ * shaded under it.
  */
 function drawer(which) {
     document.body.classList.toggle('side-open', which === 'side')
     document.body.classList.toggle('chat-open', which === 'chat')
+    document.body.classList.toggle('book-open', which === 'book')
+    for (const b of document.querySelectorAll('.open-book')) b.setAttribute('aria-expanded', String(which === 'book'))
     for (const b of document.querySelectorAll('.open-side')) b.setAttribute('aria-expanded', String(which === 'side'))
     for (const b of document.querySelectorAll('.open-chat')) b.setAttribute('aria-expanded', String(which === 'chat'))
     if (which === 'chat') chatSeen()
@@ -142,7 +149,8 @@ function drawer(which) {
 addEventListener('click', e => {
     if (e.target.closest('.open-side')) drawer(document.body.classList.contains('side-open') ? null : 'side')
     else if (e.target.closest('.open-chat')) drawer(document.body.classList.contains('chat-open') ? null : 'chat')
-    else if (e.target.closest('.shade, .close-chat')) drawer(null)
+    else if (e.target.closest('.open-book')) drawer(document.body.classList.contains('book-open') ? null : 'book')
+    else if (e.target.closest('.shade, .close-chat, .close-book')) drawer(null)
 })
 addEventListener('keydown', e => { if (e.key === 'Escape') drawer(null) })
 

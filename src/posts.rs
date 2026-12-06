@@ -300,7 +300,7 @@ pub async fn one(req: &Req, id: &str) -> Reply {
         }
     }
     thread.sort_by_key(|p| p.get_object_id("_id").ok());
-    let series = crate::series::of(id, &to).await;
+    let series = crate::series::of(&post, &to).await;
     // Its contents' posts (folded in its thread).
     let contents: Vec<String> = crate::series::items(&post).await.into_iter().flatten().map(|i| i.to_hex()).collect();
     let shown = shown(&post, req).await;
