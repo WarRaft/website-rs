@@ -26,3 +26,12 @@ fn code_names() {
     assert_eq!(idents(t), ["CreateUnit", "call", "KillUnit", "set"]);
     assert_eq!(idents("> [!NOTE]\n> ```jass\n> call KillUnit(u)\n> ```"), ["call", "KillUnit"]);
 }
+
+#[test]
+fn a_version_says_whose_and_an_effect_is_known() {
+    let r = bad_callout("> [!PATCH] Blizzard 1.29.2.9231\n\n> [!PATCH] UjAPI 1.0.1.9 or earlier\n\n> [!EFFECT] read");
+    assert!(r.is_ok(), "{r:?}");
+    assert!(bad_callout("> [!PATCH] 1.00").unwrap_err().contains("whose version"));
+    assert!(bad_callout("> [!PATCH] UjAPI").is_err());
+    assert!(bad_callout("> [!EFFECT] reads").unwrap_err().contains("one of"));
+}

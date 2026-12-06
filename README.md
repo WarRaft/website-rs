@@ -330,8 +330,10 @@ gone, proposals) and moved.
 - `GET /api/declarations?q=<part>&from=<n>`: names containing it (any case), those
   starting with it first, 50 from the `from`th (lists load more as they are scrolled: dom.mjs `moreButton`).
 - Its doc comment's tags are callouts (`@` is a user here): `> [!PARAM]
-  x` (checked against its arguments), `[!BUG]`, `[!PATCH] 1.00`,
-  `[!EVENT]`, `[!ASYNC]`, `[!PURE]`, `[!EFFECT] read` (what a call does
+  x` (checked against its arguments), `[!BUG]`, `[!PATCH] Blizzard 1.00`
+  (whose version first, then it, a note after: `UjAPI 1.0.12.57`,
+  `jass-vm 0.1`; one a version it came with there; checked),
+  `[!EVENT]`, `[!ASYNC]`, `[!PURE]`, `[!EFFECT] read` (checked; what a call does
   besides its value: `read`, `create`, `write`, `wait`; none and no
   `[!PURE]`: `write`), `[!COMMONAI]`, with GitHub's
   `[!NOTE]` …: translated as any text, read back by the editor.

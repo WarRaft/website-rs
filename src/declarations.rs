@@ -93,6 +93,39 @@ pub fn unknown_param(d: &Decl, body: &str) -> Option<String> {
     out
 }
 
+/// What a call does besides its value (jass-rs `effect`): `[!EFFECT]`'s word.
+pub const EFFECTS: [&str; 4] = ["read", "create", "write", "wait"];
+
+/// `[!PATCH]` and `[!EFFECT]` as they're read: a version is whose it is
+/// first (`Blizzard 1.29.2`, `UjAPI 1.0.12.57`, `jass-vm 0.1`: the
+/// declaration came with it there; the rest a note), an effect one of
+/// [`EFFECTS`].
+pub fn bad_callout(body: &str) -> Result<(), String> {
+    let doc = md::Doc::new(body);
+    let mut out = Ok(());
+    doc.root.each(&mut |n, _| {
+        let md::Kind::CalloutTitle { kind } = &n.kind else { return };
+        if out.is_err() {
+            return;
+        }
+        let words = doc.words(n);
+        let mut w = words.split_whitespace();
+        match kind.as_str() {
+            "patch" => match (w.next(), w.next()) {
+                (Some(who), Some(_)) if !who.starts_with(|c: char| c.is_ascii_digit()) => {}
+                _ => out = Err(format!("[!PATCH] {words}: whose version, then it (`[!PATCH] Blizzard 1.29`, `[!PATCH] UjAPI 1.0.12.57`)")),
+            },
+            "effect" => {
+                if !w.next().is_some_and(|e| EFFECTS.contains(&e)) {
+                    out = Err(format!("[!EFFECT] {words}: one of {}", EFFECTS.join(", ")));
+                }
+            }
+            _ => {}
+        }
+    });
+    out
+}
+
 /// A post's native read from its text: (its name, the declaration as
 /// written, one line), checked; none without `<native>`.
 pub fn of(m: &crate::meta::Meta) -> Result<Option<(String, String)>, String> {
@@ -101,6 +134,7 @@ pub fn of(m: &crate::meta::Meta) -> Result<Option<(String, String)>, String> {
     if let Some(p) = unknown_param(&d, &m.body) {
         return Err(format!("[!PARAM] {p}: {} takes no {p}", d.name));
     }
+    bad_callout(&m.body)?;
     Ok(Some((d.name, line.split_whitespace().collect::<Vec<_>>().join(" "))))
 }
 

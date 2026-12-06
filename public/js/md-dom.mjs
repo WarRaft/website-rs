@@ -31,6 +31,7 @@ const CALLOUT = {
     event: ['bell', 'Событие'],
     async: ['warning', 'Асинхронно'],
     pure: ['check', 'Чистая функция'],
+    effect: ['code', 'Эффект'],
     commonai: ['games', 'Только common.ai'],
 }
 

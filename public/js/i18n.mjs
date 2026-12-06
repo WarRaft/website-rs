@@ -261,6 +261,7 @@ const STRINGS = {
     'Событие': ['Event', '事件'],
     'Асинхронно': ['Async', '异步'],
     'Чистая функция': ['Pure', '纯函数'],
+    'Эффект': ['Effect', '副作用'],
     'Только common.ai': ['common.ai only', '仅限 common.ai'],
     'Где используется': ['Where it is used', '使用位置'],
     'ответ в ': ['an answer in ', '回复于 '],

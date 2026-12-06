@@ -1449,7 +1449,7 @@ button.tag {
     --hue: 25;
 }
 
-/* A doc comment's tags: a parameter, a patch, an event, async, pure. */
+/* A doc comment's tags: a parameter, a patch, an event, async, pure, an effect. */
 .md .callout-param {
     --hue: 200;
 }
@@ -1467,7 +1467,8 @@ button.tag {
     --hue: 75;
 }
 
-.md .callout-pure {
+.md .callout-pure,
+.md .callout-effect {
     --hue: 150;
 }
 

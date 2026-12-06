@@ -332,9 +332,9 @@ function tableAt(src, a, to) {
  * rest of the first line, else the kind's name. And a doc comment's
  * tags (jassdoc's `@param x`, `@bug` …: `@` is a user here): `> [!PARAM]
  * x` (its title the argument), `[!BUG]`, `[!PATCH] 1.00`, `[!EVENT]`,
- * `[!ASYNC]`, `[!PURE]`, `[!COMMONAI]`: what the editor's tips are made of.
+ * `[!ASYNC]`, `[!PURE]`, `[!EFFECT] read`, `[!COMMONAI]`: what the editor's tips are made of.
  */
-export const CALLOUTS = ['note', 'tip', 'important', 'warning', 'caution', 'param', 'bug', 'patch', 'event', 'async', 'pure', 'commonai']
+export const CALLOUTS = ['note', 'tip', 'important', 'warning', 'caution', 'param', 'bug', 'patch', 'event', 'async', 'pure', 'effect', 'commonai']
 
 /** The blocks of `src` from `from` to `to` (`quotes`: whether `>` quotes here). */
 /**
