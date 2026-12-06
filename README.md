@@ -363,12 +363,16 @@ book's post's (`src/series.rs`), one of two; nothing else is written:
   while the site is open. ← → go through its links top to bottom.
 - **Books in books:** a link to a post that has a `<sidebar>` of its own,
   given no children here, has that book's tree under it (4 deep at most,
-  a book once: no loops). A book that answers a book whose sidebar has
-  it is shown in the outer one: the outermost's tree, its order.
+  a book once: no loops). A book in another's sidebar is shown in the
+  outer one: the outermost's tree, its order. A big tree is loaded
+  within 600 items, the books on the way to the post always; the rest
+  are asked when opened (`GET /api/books/<id>`).
 - **Else a numbered list** of links in the post's text (`1. [[Title]]`,
   an item's first): the ← → bar only.
 
-A post is in a book it answers that has it. `GET /api/posts/<id>`'s
+A post is in a book whose sidebar links it, any post (each book's links
+kept on it, `book_links`, indexed: on every write and at start); else in
+a numbered contents of a post it answers. `GET /api/posts/<id>`'s
 `series`: `{of, n, count, prev, next, sidebar}` (`n` none on the book's
 own page: no bar there; `of` the outermost book). On the book's page its
 posts (`contents`) are folded to their titles in the thread, shown there
