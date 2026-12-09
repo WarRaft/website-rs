@@ -571,15 +571,20 @@ where
     Reply::json(201, json(&f).to_string())
 }
 
+/// The owner of what isn't anyone's: the site's technical files (made by
+/// it or a tool: `technical`): the bot "File bot", made at start
+/// (`indexes`), no token (it never signs in), its page listing them.
+pub const FILE_BOT: &str = "bFileBot0000";
+
 /// A file the site made of another's (a map's preview out of the map):
-/// `owner`'s, kept as pixels, taking none of their room (`charged` 0),
-/// marked `technical` (what it is: not content). Kept as an upload is
-/// (`insert`, `finish`). Its id.
-pub async fn keep_made(owner: &str, name: &str, technical: &str, k: crate::pixels::Kept) -> Option<String> {
+/// the site's (`FILE_BOT`: not the uploader's, who didn't make it), kept as
+/// pixels, taking no one's room (`charged` 0), marked `technical` (what
+/// it is: not content). Kept as an upload is (`insert`, `finish`). Its id.
+pub async fn keep_made(name: &str, technical: &str, k: crate::pixels::Kept) -> Option<String> {
     let c = files()?;
     let len = k.bytes.len() as i64;
     let mut f = doc! {
-        "owner": owner, "name": name, "original": name, "size": len, "sha256": &k.key, "as": "pixels",
+        "owner": FILE_BOT, "name": name, "original": name, "size": len, "sha256": &k.key, "as": "pixels",
         "type": k.kind, "image": true, "exempt": false, "charged": 0_i64, "technical": technical,
         "created": mongodb::bson::DateTime::now(), "uploading": true,
     };
@@ -867,7 +872,8 @@ pub async fn for_post(ids: &[String], user: &crate::roles::User) -> Result<Vec<S
         return Err(Reply::error(400, "up to 10 files"));
     }
     let found = by_ids(&list).await;
-    let ok = found.len() == list.len() && (user.can(Right::Files) || found.iter().all(|f| f.get_str("owner") == Ok(user.id.as_str())));
+    // Theirs, or the site's technical ones (their map's pictures it made).
+    let ok = found.len() == list.len() && (user.can(Right::Files) || found.iter().all(|f| f.get_str("owner") == Ok(user.id.as_str()) || (f.get_str("owner") == Ok(FILE_BOT) && f.contains_key("technical"))));
     if !ok {
         return Err(Reply::error(400, "a file isn't there or isn't yours"));
     }
@@ -875,7 +881,7 @@ pub async fn for_post(ids: &[String], user: &crate::roles::User) -> Result<Vec<S
 }
 
 /// A post's picture (a map's preview or minimap): one image of the
-/// poster's (an admin's: anyone's).
+/// poster's or a technical one of the site's (an admin's: anyone's).
 pub async fn picture(id: &str, user: &crate::roles::User) -> Result<String, Reply> {
     let ids = for_post(&[id.to_string()], user).await?;
     let found = by_ids(&ids).await;
@@ -1019,6 +1025,9 @@ pub async fn indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
     }
     let unique = mongodb::options::IndexOptions::builder().unique(true).sparse(true).build();
     db.collection::<Document>("blob").create_index(mongodb::IndexModel::builder().keys(doc! { "short": 1 }).options(unique).build()).await?;
+    // The technical files' owner (`FILE_BOT`), there.
+    let bot = doc! { "username": "file-bot", "global_name": "File bot", "bot": true, "joined": mongodb::bson::DateTime::now() };
+    db.collection::<Document>("user").update_one(doc! { "_id": FILE_BOT }, doc! { "$setOnInsert": bot }).upsert(true).await?;
     Ok(())
 }
 

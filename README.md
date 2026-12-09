@@ -793,8 +793,11 @@ Every file is one `file` record and its bytes one blob's (`blob`,
 model, a texture, a model's preview) and a file the site makes of
 another (`keep_made`: a map's preview and minimap). What isn't content,
 made by the site or a tool, is marked `technical` (what it is: `map
-picture`, `model preview`); `/admin` shows the files by it (content and
-each technical kind: how many, their bytes; GET /api/limits `kinds`).
+picture`, `model preview`) and is the site's, not its uploader's: owned
+by the bot "File bot" (`files::FILE_BOT`, made at start, no token), its
+page listing them; a post may name them (a map post its pictures).
+`/admin` shows the files by it (content and each technical kind: how
+many, their bytes; GET /api/limits `kinds`).
 
 How it's kept, the uploader says (`X-As`): `file` (the default: its
 bytes as they are, known by their SHA-256: a map, a model, a BLP) or

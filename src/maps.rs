@@ -44,7 +44,7 @@ pub async fn one_file(files: &[String], none_ok: bool) -> Result<(), String> {
 /// pixels: `[("preview", id), ("minimap", id)]`, those the map has.
 pub async fn pictures_of(file: &str) -> Vec<(&'static str, String)> {
     let Some(f) = crate::files::by_ids(&[file.to_string()]).await.into_iter().next() else { return Vec::new() };
-    let (Ok(sha), Ok(owner)) = (f.get_str("sha256"), f.get_str("owner")) else { return Vec::new() };
+    let Ok(sha) = f.get_str("sha256") else { return Vec::new() };
     let stem = f.get_str("name").ok().and_then(|n| n.rsplit_once('.')).map(|(s, _)| s.to_string()).unwrap_or_default();
     let path = crate::files::path_of(sha);
     let mut out = Vec::new();
@@ -59,7 +59,7 @@ pub async fn pictures_of(file: &str) -> Vec<(&'static str, String)> {
         .ok()
         .flatten();
         let Some(k) = made else { continue };
-        if let Some(id) = crate::files::keep_made(owner, &format!("{stem} {label}.webp"), "map picture", k).await {
+        if let Some(id) = crate::files::keep_made(&format!("{stem} {label}.webp"), "map picture", k).await {
             out.push((key, id));
         }
     }
@@ -395,6 +395,11 @@ pub async fn start(db: &mongodb::Database) -> mongodb::error::Result<()> {
         .await?;
     if marked.modified_count > 0 {
         println!("[maps] {} map pictures marked technical", marked.modified_count);
+    }
+    // Technical files the site's (not their uploader's, who didn't make them).
+    let moved = db.collection::<Document>("file").update_many(doc! { "technical": { "$exists": true }, "owner": { "$ne": crate::files::FILE_BOT } }, doc! { "$set": { "owner": crate::files::FILE_BOT } }).await?;
+    if moved.modified_count > 0 {
+        println!("[files] {} technical files made the site's", moved.modified_count);
     }
     Ok(())
 }

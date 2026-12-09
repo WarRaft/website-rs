@@ -115,9 +115,9 @@ pub async fn put(req: &Req, key: &str) -> Reply {
         Ok(r) if r.matched_count == 1 => {}
         _ => return Reply::error(404, "no such model"),
     }
-    // The site's, as the pictures a map's file gives: no one's room, and
-    // not content (`technical`: what it is).
-    let _ = files.update_many(doc! { "_id": { "$in": &ids } }, doc! { "$set": { "exempt": true, "charged": 0_i64, "technical": "model preview" } }).await;
+    // The site's, as the pictures a map's file gives (who made them:
+    // `preview_by`): no one's room, and not content (`technical`).
+    let _ = files.update_many(doc! { "_id": { "$in": &ids } }, doc! { "$set": { "owner": crate::files::FILE_BOT, "exempt": true, "charged": 0_i64, "technical": "model preview" } }).await;
     Reply::json(200, "null".into())
 }
 
