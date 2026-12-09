@@ -30,9 +30,9 @@ const routes = {
         await newList(main)
     },
     '/games': games,
-    '/maps': main => tagged(main, t('Карты'), ['map']),
-    '/models': main => tagged(main, t('Модели'), ['model']),
-    '/textures': main => tagged(main, t('Текстуры'), ['texture']),
+    '/maps': main => tagged(main, t('Карты'), ['map'], undefined, 'map'),
+    '/models': main => tagged(main, t('Модели'), ['model'], undefined, 'model'),
+    '/textures': main => tagged(main, t('Текстуры'), ['texture'], undefined, 'texture'),
     '/tags': allTags,
     '/authors': authorsPage,
     '/users': usersPage,

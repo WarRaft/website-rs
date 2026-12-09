@@ -944,7 +944,17 @@ editor, World Editor), the assets layer the launcher's and wc3-run's.
    given (`/files/...` 403). Complaints of any post (reports.rs: `POST
    /api/posts/<id>/report {why}`, one open a user's a post); the right
    `reports` sees and closes them ("Administration"), gone with the post.
-5. 1.26a's models and textures put in (a script, author Blizzard).
+5. 1.26a's unit and doodad models and the textures they name put in
+   (`import-game.sh`, examples/import_game.rs: a bot with `game_files`
+   and `files`; each the game's, exempt, a post with `<model></model>` or
+   `<texture></texture>`, author Blizzard, `<gamepath>`; resumable by its
+   state file). Written and tried locally; not run on the site yet.
+
+A post is a model's or a texture's by `<model></model>`,
+`<texture></texture>` (as a map's by `<map></map>`: `kind`, its tag
+with it, a file of that kind needed): Models, Textures (and Maps) list
+by `kind` (`/api/posts?kind=`), so an article tagged #model isn't among
+them.
 6. The extension: the viewer's variants of each texture, the model
    picker (the game's or the store's).
 7. `assets.bni`, the launcher's layer (checked), the compatible build.

@@ -68,7 +68,7 @@ pub fn all() -> Vec<(&'static str, &'static str, Document)> {
             ("credits", list(&["string"], "the authors its <author>s name, as written")),
             ("credit_keys", list(&["string"], "credits' keys: trimmed, spaces one, lowercase")),
             ("lang", f(&["string", "null"], "the language it's written in (<lang>), none: null")),
-            ("kind", f(&["string", "null"], "map, declaration, or null")),
+            ("kind", f(&["string", "null"], "map, model, texture, declaration, or null")),
             ("idents", list(&["string"], "the names its code has (declarations.rs)")),
             ("gamepaths", list(&["string"], "the game's paths its asset replaces (<gamepath>), as keys: t:/m: and the path without case or extension (assets.rs)")),
             ("preview", f(&["string"], "a map's preview: a file's id")),

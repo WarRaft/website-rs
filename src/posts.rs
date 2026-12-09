@@ -239,6 +239,11 @@ pub async fn list(req: &Req) -> Reply {
         }
         filter.insert("$or", any);
     }
+    // A kind's posts (`map`, `model`, `texture`: Maps, Models, Textures;
+    // a post tagged so but not one, an article, not among them).
+    if let Some(k) = req.query("kind").filter(|k| matches!(k.as_str(), "map" | "model" | "texture" | "declaration")) {
+        filter.insert("kind", k);
+    }
     // A game path's variants (`<gamepath>`: a path, or its key), newest first.
     if let Some(p) = req.query("gamepath").filter(|p| !p.trim().is_empty()) {
         let key = if p.starts_with("t:") || p.starts_with("m:") { p.to_ascii_lowercase().replace('/', "\\") } else {
@@ -629,6 +634,19 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
     {
         return Err(Reply::error(409, &format!("{name} is described by the post {}: an edit is proposed there", o.get_object_id("_id").map(|i| i.to_hex()).unwrap_or_default())));
     }
+    // One kind (map, model, texture, a declaration's).
+    if [m.map, m.model, m.texture, native.is_some()].iter().filter(|k| **k).count() > 1 {
+        return Err(Reply::error(400, "one of <map>, <model>, <texture>, <declaration>"));
+    }
+    // A model's, a texture's (assets.rs): a file of it among its files.
+    if m.model || m.texture {
+        let exts: &[&str] = if m.model { &["mdx", "mdl"] } else { &["blp", "tga", "dds"] };
+        let has = crate::files::by_ids(&files).await.iter().any(|f| f.get_str("name").ok().and_then(|n| n.rsplit_once('.')).is_some_and(|(_, e)| exts.contains(&e.to_ascii_lowercase().as_str())));
+        if !has {
+            let name = if m.model { "<model></model>: a model (.mdx .mdl)" } else { "<texture></texture>: a texture (.blp .tga .dds)" };
+            return Err(Reply::error(400, &format!("{name} in <files>")));
+        }
+    }
     // A map's (maps.rs): its one map file; the tag `map` its.
     if m.map {
         let was_map = was.is_some_and(|w| w.get_str("kind") == Ok("map"));
@@ -653,8 +671,11 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
     for t in &m.tags {
         tags.extend(crate::tags::find_or_make(t, lang).await);
     }
-    if m.map {
-        tags.push("map".to_string());
+    // A kind's tag its (map, model, texture).
+    for (yes, tag) in [(m.map, "map"), (m.model, "model"), (m.texture, "texture")] {
+        if yes {
+            tags.push(tag.to_string());
+        }
     }
     tags.sort();
     tags.dedup();
@@ -709,7 +730,17 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
     // An edit without it: none (`$unset` by store's whole set).
     post.insert("lang", written_in.map_or(Bson::Null, Bson::String));
     // Its kind (indexed; each kind's table: maps.rs, declarations.rs).
-    let kind = if m.map { Bson::String("map".into()) } else if native.is_some() { Bson::String("declaration".into()) } else { Bson::Null };
+    let kind = if m.map {
+        Bson::String("map".into())
+    } else if m.model {
+        Bson::String("model".into())
+    } else if m.texture {
+        Bson::String("texture".into())
+    } else if native.is_some() {
+        Bson::String("declaration".into())
+    } else {
+        Bson::Null
+    };
     post.insert("kind", kind);
     post.insert("idents", idents);
     // The game's paths it replaces (`<gamepath>`): their keys.

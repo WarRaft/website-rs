@@ -114,7 +114,7 @@ export function card(p) {
  * `hidden` without the user's hidden sets of tags (the New list's).
  * @param {{tags?: string[], author?: string, credit?: string, hidden?: boolean}} o
  */
-export async function postList(box, {tags = [], author, credit, hidden} = {}) {
+export async function postList(box, {tags = [], author, credit, hidden, kind} = {}) {
     const list = h('div.cards')
     box.append(list)
     let last = null
@@ -122,6 +122,7 @@ export async function postList(box, {tags = [], author, credit, hidden} = {}) {
     const load = async () => {
         const q = new URLSearchParams()
         if (tags.length) q.set('tags', tags.join(','))
+        if (kind) q.set('kind', kind)
         if (author) q.set('author', author)
         if (credit) q.set('credit', credit)
         if (hidden) q.set('hidden', '1')
@@ -147,21 +148,24 @@ export async function postList(box, {tags = [], author, credit, hidden} = {}) {
  * many posts it'd find), the posts.
  * @param {string[]} ids the tags (canonical ids)
  */
-export async function tagged(main, title, ids, about) {
+export async function tagged(main, title, ids, about, kind) {
     const tags = await tagsOf(ids)
     title ??= '#' + tags.map(t => t.name).join(' #')
     document.title = `${title} · WarRaft`
     main.append(h('h1', {}, title))
     // The top's "new post" starts one with these tags (main.mjs puts it
     // back to /new on the next page).
-    document.querySelector('.new-post').href = `/new?tags=${tags.map(t => encodeURIComponent(t.name)).join(',')}`
+    // A kind's page: one of that kind (`<model></model>` ...: its tag comes with it).
+    document.querySelector('.new-post').href = kind ? `/new?kind=${kind}` : `/new?tags=${tags.map(t => encodeURIComponent(t.name)).join(',')}`
     if (about) main.append(h('p.text-muted', {}, about))
     const more = tags.length ? await api(`tags?with=${tags.map(t => encodeURIComponent(t.id)).join(',')}`).catch(() => []) : []
     if (more.length) {
         main.append(h('p.text-muted.narrow-hint', {}, tr('Сузить поиск: добавьте тег.')))
         main.append(h('div.tags.narrow', {}, ...more.map(t => h('a.tag', {href: `/t/${[...tags, t].map(x => encodeURIComponent(x.id)).join('+')}`, 'data-tip': tr('#{a} и #{b}: {n}', {a: tags.map(x => x.name).join(' #'), b: t.name, n: t.count})}, '#' + t.name, h('span.tag-count', {}, String(t.count))))))
     }
-    await postList(main, {tags: tags.map(t => t.id)})
+    // A kind's page (Maps, Models, Textures): its posts only, not every
+    // one tagged so (an article about models isn't a model).
+    await postList(main, kind ? {kind} : {tags: tags.map(t => t.id)})
 }
 
 /**
@@ -700,6 +704,7 @@ export async function newPost(main) {
     main.append(composer({
         answers: q.get('answers')?.split(',').filter(Boolean),
         tags: (q.get('tags') ?? '').split(',').filter(Boolean),
+        kind: ['map', 'model', 'texture'].includes(q.get('kind')) ? q.get('kind') : null,
         onDone: id => {
             history.replaceState(null, '', `/post/${id}`)
             dispatchEvent(new PopStateEvent('popstate'))
@@ -734,6 +739,7 @@ function composer(o) {
     const start = o.start ?? (o.edit ? o.edit.text
         : o.reply ? ''
         : o.answers?.length ? `<reply>${o.answers.join(' ')}</reply>\n\n`
+        : o.kind ? `<title></title>\n<${o.kind}></${o.kind}>\n<tags></tags>\n\n`
         : `<title></title>\n<tags>${(o.tags ?? []).join(' ')}</tags>\n\n`)
     /** `word` added to the element `name` (made at the start if there's none). */
     const addTo = (name, word) => {

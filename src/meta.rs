@@ -46,6 +46,10 @@ pub struct Meta {
     pub sidebar: Option<String>,
     /// `<map></map>`: the post is a map's (its file's, one).
     pub map: bool,
+    /// `<model></model>`, `<texture></texture>`: the post is a model's, a
+    /// texture's (its files'; assets.rs): only those in Models, Textures.
+    pub model: bool,
+    pub texture: bool,
     /// `<gamepath>`s: the game's paths its asset replaces, one an element
     /// (a path may have spaces), as written (assets.rs).
     pub gamepaths: Vec<String>,
@@ -54,7 +58,7 @@ pub struct Meta {
 }
 
 /// The elements: each as it opens (`<tags add>`) and the name it closes with (`</tags>`).
-const NAMES: [(&str, &str); 18] = [
+const NAMES: [(&str, &str); 20] = [
     ("title", "title"),
     ("tags", "tags"),
     ("tags add", "tags"),
@@ -73,6 +77,8 @@ const NAMES: [(&str, &str); 18] = [
     ("edit", "edit"),
     ("sidebar", "sidebar"),
     ("gamepath", "gamepath"),
+    ("model", "model"),
+    ("texture", "texture"),
 ];
 
 /// An element in a text: its name, where it starts, its content's
@@ -168,6 +174,11 @@ pub fn parse(src: &str) -> Result<Meta, String> {
             "map" if !value.is_empty() => return Err("<map></map>: nothing in it (what the map is, its file says)".into()),
             "map" if m.map => return Err("one <map>".into()),
             "map" => m.map = true,
+            "model" | "texture" if !value.is_empty() => return Err(format!("<{name}></{name}>: nothing in it (what it is, its files say)")),
+            "model" if m.model => return Err("one <model>".into()),
+            "model" => m.model = true,
+            "texture" if m.texture => return Err("one <texture>".into()),
+            "texture" => m.texture = true,
             "gamepath" if !value.is_empty() && !m.gamepaths.iter().any(|p| p == value) => m.gamepaths.push(value.to_string()),
             "gamepath" => {}
             _ => list(&mut m.files),

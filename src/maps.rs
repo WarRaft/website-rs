@@ -8,8 +8,8 @@
 //! author's (a new version never rewrites it). `GET /api/maps` (the site's
 //! Games page, the launcher's list) finds and filters there.
 //!
-//! The kinds of posts (`kind`, indexed): `map`, `declaration` (declarations.rs);
-//! models, textures next, each with a table of its own.
+//! The kinds of posts (`kind`, indexed): `map`, `declaration` (declarations.rs),
+//! `model`, `texture` (`<model></model>`, `<texture></texture>`: assets.rs).
 
 use crate::http::{Reply, Req};
 use futures_util::TryStreamExt;
