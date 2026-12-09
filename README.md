@@ -871,6 +871,10 @@ editor, World Editor), the assets layer the launcher's and wc3-run's.
   mods, anything), and says strictly what is 1.26a's and what fits
   1.26a: the server checks it (MDX 800, BLP/TGA, what 1.26a reads) and
   marks it.
+- **A compatible build copies the model for every skin:** a game model
+  with files replaced goes in the map as a copy with its paths
+  rewritten (the replacements at `<hash>.ext`), never a file put at the
+  game's own path (that would change every model using it).
 - **Compatible builds:** without the launcher (the plain 1.26a) a map
   needs its files in it: a build that puts there what `assets.bni`
   says (each model as made, its files at `<hash>.ext`). So the store
@@ -898,33 +902,27 @@ are its own.
 
 ### Open
 
-1. **A compatible build and the game's models:** a game model is never
-   put in a map (the game has it). But two skins of one game model in a
-   map (A for one unit, B for another) need two models: the first's
-   texture can go at the game texture's own path, the second needs the
-   model copied (its texture's path changed). Which does it, and what
-   if A at the game's path changes other models using that texture?
-2. **What a compatible build can't hold:** 1.26a's map size limit
+1. **What a compatible build can't hold:** 1.26a's map size limit
    (8 MB to host on Battle.net), names' lengths: what the store and the
    picker refuse, warn of.
-3. **Posts:** a model of the store a post (its page, comments,
+2. **Posts:** a model of the store a post (its page, comments,
    versions) or an entry of a catalogue? 1.26a's thousands as posts?
    Uploads from the site and from VS Code ("Publish to WarRaft"), the
    limits as now (bytes the site has counted at nothing).
-4. **Safety:** a broken model crashes the game: parsed and sanity
+3. **Safety:** a broken model crashes the game: parsed and sanity
    tested on upload (the viewer's checks), again by the launcher before
    the layer. Caps: texture sides (at most?), polygons?
-5. **Gone:** a hash never changes; a deleted post's files kept while a
+4. **Gone:** a hash never changes; a deleted post's files kept while a
    published map's `assets.bni` names them?
-6. **A game:** every player needs the files before it starts (the
+5. **A game:** every player needs the files before it starts (the
    lobby downloads them, as the map); they're outside the map, so its
    checksum doesn't change. Pictures only, no desync.
-7. **Credits:** every hash has its author; a map's credits made of its
+6. **Credits:** every hash has its author; a map's credits made of its
    `assets.bni` (the lobby, the map's page).
-8. **Search:** names (a 1.26a model's from the units using it), tags,
+7. **Search:** names (a 1.26a model's from the units using it), tags,
    "like this", "replaces this".
-9. **Sounds** and other files: later.
-10. **Ratings** for a path's variants (newest first till then).
+8. **Sounds** and other files: later.
+9. **Ratings** for a path's variants (newest first till then).
 
 ## Links
 
