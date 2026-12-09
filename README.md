@@ -861,6 +861,16 @@ editor, World Editor), the assets layer the launcher's and wc3-run's.
   The game's files get no download button: a preview only.
 - **Complaints:** a button on every post and file; the right
   `reports` sees them all and decides.
+- **The game's files' bytes are the store's, never given out:** a
+  preview only (taken off if a complaint asks), no download. The
+  launcher, a compatible build and wc3-rs fill a game file's hash from
+  the user's own 1.26a (an index of its files' hashes made locally).
+- **A path's variants newest first** (ratings later).
+- **`<gamepath>` is the user's word, trusted:** only the game's own mark
+  needs a right. The store is tolerant (Reforged's textures, custom
+  mods, anything), and says strictly what is 1.26a's and what fits
+  1.26a: the server checks it (MDX 800, BLP/TGA, what 1.26a reads) and
+  marks it.
 - **Compatible builds:** without the launcher (the plain 1.26a) a map
   needs its files in it: a build that puts there what `assets.bni`
   says (each model as made, its files at `<hash>.ext`). So the store
@@ -888,19 +898,12 @@ are its own.
 
 ### Open
 
-1. **The game's files' bytes:** kept by the store (Hive has 1.26a's own
-   models up, author Blizzard), shown as a preview, no download;
-   complaints decided by `reports`. With no download, the launcher, a
-   compatible build and wc3-rs fill a game file's hash from the user's
-   own 1.26a (an index of its files' hashes made locally); a takedown
-   costs the store nothing but previews. Open: a preview in the browser
-   (WebGL) needs the bytes there anyway — so a preview is pictures made
-   of them (an animated one, the uploader's client's), not the model
-   itself?
-10. **`<gamepath>`'s details:** one key a path, many files a key (every
-   retexture of a path): the order shown (votes, newest)? Is a
-   `<gamepath>` checked (the path is the game's: the store's index of
-   1.26a's paths) or free (a map's own imported paths too)?
+1. **A compatible build and the game's models:** a game model is never
+   put in a map (the game has it). But two skins of one game model in a
+   map (A for one unit, B for another) need two models: the first's
+   texture can go at the game texture's own path, the second needs the
+   model copied (its texture's path changed). Which does it, and what
+   if A at the game's path changes other models using that texture?
 2. **What a compatible build can't hold:** 1.26a's map size limit
    (8 MB to host on Battle.net), names' lengths: what the store and the
    picker refuse, warn of.
@@ -921,6 +924,7 @@ are its own.
 8. **Search:** names (a 1.26a model's from the units using it), tags,
    "like this", "replaces this".
 9. **Sounds** and other files: later.
+10. **Ratings** for a path's variants (newest first till then).
 
 ## Links
 
