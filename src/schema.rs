@@ -165,6 +165,7 @@ pub fn all() -> Vec<(&'static str, &'static str, Document)> {
                     ("created", f(&["date"], "")),
                     ("uploading", f(&["bool"], "not finished")),
                     ("charged", f(&NUM, "what it took of its owner's room")),
+                    ("technical", f(&["string"], "made by the site or a tool, not content: what (\"map picture\", \"model preview\")")),
                     ("version", f(&["string"], "a semantic version")),
                     ("map", f(&["string"], "a map's version: the map's post")),
                     ("settle", f(&["string"], "a map whose versions are to be settled")),

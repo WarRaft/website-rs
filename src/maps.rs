@@ -59,7 +59,7 @@ pub async fn pictures_of(file: &str) -> Vec<(&'static str, String)> {
         .ok()
         .flatten();
         let Some(k) = made else { continue };
-        if let Some(id) = crate::files::keep_made(owner, &format!("{stem} {label}.webp"), k).await {
+        if let Some(id) = crate::files::keep_made(owner, &format!("{stem} {label}.webp"), "map picture", k).await {
             out.push((key, id));
         }
     }
@@ -385,5 +385,16 @@ pub async fn start(db: &mongodb::Database) -> mongodb::error::Result<()> {
     // Rows of posts no longer maps'.
     let ids: Vec<ObjectId> = all.iter().filter_map(|d| d.get_object_id("_id").ok()).collect();
     c.delete_many(doc! { "_id": { "$nin": ids } }).await?;
+    // The pictures taken out of maps before they were marked: technical
+    // (a map post's picture the site made: as pixels, no room taken, named
+    // as `pictures_of` names it).
+    let shown: Vec<Bson> = p.find(doc! { "kind": "map" }).projection(doc! { "preview": 1, "minimap": 1 }).await?.try_collect::<Vec<Document>>().await?.iter().flat_map(|d| [d.get_str("preview").ok(), d.get_str("minimap").ok()]).flatten().map(|s| Bson::String(s.to_string())).collect();
+    let marked = db
+        .collection::<Document>("file")
+        .update_many(doc! { "_id": { "$in": shown }, "technical": { "$exists": false }, "as": "pixels", "charged": 0_i64, "name": { "$regex": " (preview|minimap)\\.webp$" } }, doc! { "$set": { "technical": "map picture" } })
+        .await?;
+    if marked.modified_count > 0 {
+        println!("[maps] {} map pictures marked technical", marked.modified_count);
+    }
     Ok(())
 }

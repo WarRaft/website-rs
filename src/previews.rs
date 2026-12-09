@@ -24,15 +24,16 @@ fn assets() -> Option<mongodb::Collection<Document>> {
 }
 
 /// GET /api/previews/claim?n=1..8 (`previews`): models without a preview,
-/// each marked taken by the asker: `[{key, post, gamepath}]` (none left:
-/// empty).
+/// each marked taken by the asker, and how many are left without one
+/// (those taken too): `{models: [{key, post, gamepath}], left}` (none
+/// left: no models).
 pub async fn claim(req: &Req) -> Reply {
     let me = match crate::roles::need(req, Right::Previews).await {
         Ok(u) => u,
         Err(r) => return r,
     };
     let n: usize = req.query("n").and_then(|s| s.parse().ok()).unwrap_or(1).clamp(1, 8);
-    let (Some(db), Some(a)) = (crate::db(), assets()) else { return Reply::json(200, "[]".into()) };
+    let (Some(db), Some(a)) = (crate::db(), assets()) else { return Reply::json(200, r#"{"models":[],"left":0}"#.into()) };
     // The game's models: their keys (a file of the game's kept as an asset: its blob's).
     let game: Vec<Bson> = db.collection::<Document>("file").distinct("sha256", doc! { "game": true, "as": "asset", "gone": { "$ne": true } }).await.unwrap_or_default();
     let stale = DateTime::from_millis(DateTime::now().timestamp_millis() - CLAIM_MINUTES * 60_000);
@@ -57,7 +58,8 @@ pub async fn claim(req: &Req) -> Reply {
             }
         }
     }
-    Reply::json(200, serde_json::Value::Array(out).to_string())
+    let left = a.count_documents(doc! { "_id": { "$in": &game }, "kind": "model", "preview": { "$exists": false }, "preview_failed": { "$exists": false } }).await.unwrap_or(0);
+    Reply::json(200, serde_json::json!({ "models": out, "left": left }).to_string())
 }
 
 /// The post of the game's model `key` (its file's), and its `<gamepath>`.
@@ -113,8 +115,9 @@ pub async fn put(req: &Req, key: &str) -> Reply {
         Ok(r) if r.matched_count == 1 => {}
         _ => return Reply::error(404, "no such model"),
     }
-    // The site's, as the pictures a map's file gives: no one's room.
-    let _ = files.update_many(doc! { "_id": { "$in": &ids } }, doc! { "$set": { "exempt": true, "charged": 0_i64 } }).await;
+    // The site's, as the pictures a map's file gives: no one's room, and
+    // not content (`technical`: what it is).
+    let _ = files.update_many(doc! { "_id": { "$in": &ids } }, doc! { "$set": { "exempt": true, "charged": 0_i64, "technical": "model preview" } }).await;
     Reply::json(200, "null".into())
 }
 

@@ -6,7 +6,7 @@ import {ownHeader} from './user.mjs'
 import {icon} from '../icons.mjs'
 import {h, api, me} from '../dom.mjs'
 import {t as tr, locale} from '../i18n.mjs'
-import {meter} from './files.mjs'
+import {meter, size} from './files.mjs'
 
 export async function admin(main) {
     document.title = `${tr('Управление')} · WarRaft`
@@ -195,7 +195,11 @@ async function tagRow(t) {
 async function limits(main) {
     const MB = 1024 * 1024
     const l = await api('limits')
-    const box = h('section', {}, h('h2', {}, tr('Лимиты загрузки')), h('p.text-muted', {}, tr('Сервер занят:')), meter(l.total_used ?? 0, l.total))
+    // The files by what they are: content, and what the site or a tool made (technical).
+    const kind = k => k.technical === null ? tr('Контент') : tr('Технические: {what}', {what: k.technical})
+    const kinds = (l.kinds ?? []).map(k => h('li', {}, kind(k), ' — ', tr('{n} файлов, {size}', {n: k.files, size: size(k.bytes)})))
+    const box = h('section', {}, h('h2', {}, tr('Лимиты загрузки')), h('p.text-muted', {}, tr('Сервер занят:')), meter(l.total_used ?? 0, l.total),
+        kinds.length ? h('ul.text-muted', {}, ...kinds) : null)
     const field = (key, label) => h('label', {}, label, h('input', {name: key, type: 'number', min: 0, step: 1, value: Math.round(l[key] / MB)}))
     const status = h('span.text-muted')
     const form = h('form.tag-edit.block', {},

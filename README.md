@@ -787,6 +787,15 @@ client's never trusted): what an upload takes is known when it's in, so
 the page and the extension check a file's own limit first, and the
 user's room only for what can't be the site's already (a map's file).
 
+Every file is one `file` record and its bytes one blob's (`blob`,
+`FILES_DIR/<2>/<sha>`), kept by one code (files.rs `insert`, then
+`finish`): an upload (`POST /api/files`: a post's picture, a map, a
+model, a texture, a model's preview) and a file the site makes of
+another (`keep_made`: a map's preview and minimap). What isn't content,
+made by the site or a tool, is marked `technical` (what it is: `map
+picture`, `model preview`); `/admin` shows the files by it (content and
+each technical kind: how many, their bytes; GET /api/limits `kinds`).
+
 How it's kept, the uploader says (`X-As`): `file` (the default: its
 bytes as they are, known by their SHA-256: a map, a model, a BLP) or
 `pixels` (an image whose worth is what it shows: a post's picture, a
@@ -975,10 +984,12 @@ editor, World Editor), the assets layer the launcher's and wc3-run's.
    `previews` on their own machines (the extension's "WarRaft: Make model
    previews", the command palette's: the model viewer draws each from
    their game, a 256 px square still and `Stand` round as an animated
-   WebP); the site hands models out a few at a time (`GET
-   /api/previews/claim?n=`), each marked taken (`claimed`, free again
-   after 10 minutes), and keeps what's sent (`PUT /api/previews/<key>
-   {still, animation}` or `{failed}`) on the asset: every post of the
+   WebP, libwebp's: a frame only what changed; none for a model that
+   doesn't move); the site hands models out a few at a time (`GET
+   /api/previews/claim?n=`: `{models, left}`), each marked taken
+   (`claimed`, free again after 10 minutes), and keeps what's sent (`PUT
+   /api/previews/<key> {still, animation}` or `{failed}`; the files
+   `technical`, no one's room) on the asset: every post of the
    model shows them (a card's thumbnail goes round while hovered). The
    game's models only for now.
 

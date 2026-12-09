@@ -242,6 +242,18 @@ async fn used(owner: Option<&str>) -> i64 {
     list.first().and_then(|d| d.get_i64("n").ok().or_else(|| d.get_i32("n").ok().map(i64::from))).unwrap_or(0)
 }
 
+/// The site's files by what they are (for whoever sets limits): content
+/// (uploads), and each `technical` kind (what the site or a tool made:
+/// a map's pictures, models' previews): how many and their bytes (a
+/// file's own, shared bytes counted with each).
+async fn kinds() -> Vec<Value> {
+    let Some(c) = files() else { return Vec::new() };
+    let group = doc! { "$group": { "_id": { "$ifNull": ["$technical", null] }, "files": { "$sum": 1 }, "bytes": { "$sum": "$size" } } };
+    let Ok(cur) = c.aggregate([doc! { "$match": { "gone": { "$ne": true }, "uploading": { "$ne": true } } }, group, doc! { "$sort": { "bytes": -1 } }]).await else { return Vec::new() };
+    let n = |d: &Document, k: &str| d.get_i64(k).ok().or_else(|| d.get_i32(k).ok().map(i64::from)).unwrap_or(0);
+    cur.try_collect::<Vec<Document>>().await.unwrap_or_default().iter().map(|d| json!({ "technical": d.get_str("_id").ok(), "files": n(d, "files"), "bytes": n(d, "bytes") })).collect()
+}
+
 /// An image's type by its first bytes (no SVG: it's a page).
 fn image_type(head: &[u8]) -> Option<&'static str> {
     if head.starts_with(b"\x89PNG\r\n\x1a\n") {
@@ -542,61 +554,14 @@ where
         let _ = tokio::fs::remove_file(&tmp).await;
         return r;
     }
-    // A new id (again if it were taken).
-    let mut id = None;
-    for _ in 0..4 {
-        f.insert("_id", new_id());
-        match c.insert_one(&f).await {
-            Ok(_) => {
-                id = f.get_str("_id").ok().map(String::from);
-                break;
-            }
-            Err(e) if matches!(*e.kind, mongodb::error::ErrorKind::Write(mongodb::error::WriteFailure::WriteError(ref w)) if w.code == 11000) => continue,
-            Err(_) => break,
-        }
-    }
+    let id = insert(&c, &mut f).await;
     drop(ledger_lock);
     let Some(id) = id else {
         let _ = tokio::fs::remove_file(&tmp).await;
         return Reply::error(500, "the database");
     };
-    let undo = async |why: &str| {
-        let _ = tokio::fs::remove_file(&tmp).await;
-        let _ = c.delete_one(doc! { "_id": &id }).await;
-        release(&id, &sha).await;
-        Reply::error(500, why)
-    };
-    let Some(b) = blobs() else { return undo("no database").await };
-    {
-        let _lock = disk().lock().await;
-        // A texture's key is its pixels: other bytes of them (another
-        // file of the same picture) find the first ones kept.
-        let dest = path_of(&sha);
-        let kept = asset && tokio::fs::metadata(&dest).await.is_ok();
-        let new = doc! { "$addToSet": { "files": &id }, "$set": { "size": len }, "$setOnInsert": { "short": new_id() } };
-        let new = if kept { doc! { "$addToSet": { "files": &id }, "$setOnInsert": { "short": new_id(), "size": len } } } else { new };
-        if b.update_one(doc! { "_id": &sha }, new).upsert(true).await.is_err() {
-            drop(_lock);
-            return undo("the database").await;
-        }
-        if kept {
-            let _ = tokio::fs::remove_file(&tmp).await;
-        } else {
-            let _ = tokio::fs::create_dir_all(dest.parent().unwrap()).await;
-            if tokio::fs::rename(&tmp, &dest).await.is_err() {
-                drop(_lock);
-                return undo("the disk").await;
-            }
-        }
-        if let Some(r) = asset_record.take()
-            && !crate::assets::keep(r).await
-        {
-            drop(_lock);
-            return undo("the database").await;
-        }
-    }
-    if c.update_one(doc! { "_id": &id }, doc! { "$unset": { "uploading": "" } }).await.is_err() {
-        return undo("the database").await;
+    if let Err(why) = finish(&c, &id, &sha, len, Bytes::Aside(&tmp), asset_record.take()).await {
+        return Reply::error(500, why);
     }
     f.remove("uploading");
     if let Some(m) = &map {
@@ -607,45 +572,98 @@ where
 }
 
 /// A file the site made of another's (a map's preview out of the map):
-/// `owner`'s, kept as pixels, taking none of their room (`charged` 0).
-/// The steps an upload's (its record `uploading`, the blob, the bytes,
-/// done): `repair` undoes one broken off. Its id.
-pub async fn keep_made(owner: &str, name: &str, k: crate::pixels::Kept) -> Option<String> {
-    let (c, b) = (files()?, blobs()?);
+/// `owner`'s, kept as pixels, taking none of their room (`charged` 0),
+/// marked `technical` (what it is: not content). Kept as an upload is
+/// (`insert`, `finish`). Its id.
+pub async fn keep_made(owner: &str, name: &str, technical: &str, k: crate::pixels::Kept) -> Option<String> {
+    let c = files()?;
     let len = k.bytes.len() as i64;
     let mut f = doc! {
         "owner": owner, "name": name, "original": name, "size": len, "sha256": &k.key, "as": "pixels",
-        "type": k.kind, "image": true, "exempt": false, "charged": 0_i64,
+        "type": k.kind, "image": true, "exempt": false, "charged": 0_i64, "technical": technical,
         "created": mongodb::bson::DateTime::now(), "uploading": true,
     };
-    let mut id = None;
+    let id = insert(&c, &mut f).await?;
+    finish(&c, &id, &k.key, len, Bytes::Here(&k.bytes), None).await.ok()?;
+    Some(id)
+}
+
+/// A file's record written (not finished: `uploading`), with a new id
+/// (again if it were taken): its id. Every file's (`upload`, `keep_made`).
+async fn insert(c: &mongodb::Collection<Document>, f: &mut Document) -> Option<String> {
     for _ in 0..4 {
         f.insert("_id", new_id());
-        match c.insert_one(&f).await {
-            Ok(_) => {
-                id = f.get_str("_id").ok().map(String::from);
-                break;
-            }
+        match c.insert_one(&*f).await {
+            Ok(_) => return f.get_str("_id").ok().map(String::from),
             Err(e) if matches!(*e.kind, mongodb::error::ErrorKind::Write(mongodb::error::WriteFailure::WriteError(ref w)) if w.code == 11000) => continue,
-            Err(_) => break,
+            Err(_) => return None,
         }
     }
-    let id = id?;
-    let done = async {
+    None
+}
+
+/// A file's bytes: written aside (moved to its blob) or here.
+enum Bytes<'a> {
+    Aside(&'a std::path::Path),
+    Here(&'a [u8]),
+}
+
+/// A recorded file (`insert`) finished: its id in its blob's, its bytes
+/// put there (a blob's bytes there already kept: the same bytes, or the
+/// same picture's or texture's, whose key is its pixels), an asset's
+/// record, then `uploading` gone. Anything failing: undone (the record,
+/// its id in the blob's, the bytes aside) and why; a reboot between any
+/// two steps: `repair` undoes it. Every file's (`upload`, `keep_made`).
+async fn finish(c: &mongodb::Collection<Document>, id: &str, sha: &str, len: i64, bytes: Bytes<'_>, asset_record: Option<Document>) -> Result<(), &'static str> {
+    let aside = match bytes {
+        Bytes::Aside(p) => Some(p),
+        Bytes::Here(_) => None,
+    };
+    let undo = async |why: &'static str| {
+        if let Some(p) = aside {
+            let _ = tokio::fs::remove_file(p).await;
+        }
+        let _ = c.delete_one(doc! { "_id": id }).await;
+        release(id, sha).await;
+        Err(why)
+    };
+    let Some(b) = blobs() else { return undo("no database").await };
+    let done: Result<(), &'static str> = async {
         let _lock = disk().lock().await;
-        b.update_one(doc! { "_id": &k.key }, doc! { "$addToSet": { "files": &id }, "$set": { "size": len }, "$setOnInsert": { "short": new_id() } }).upsert(true).await.ok()?;
-        let dest = path_of(&k.key);
-        tokio::fs::create_dir_all(dest.parent()?).await.ok()?;
-        tokio::fs::write(&dest, &k.bytes).await.ok()?;
-        Some(())
+        let dest = path_of(sha);
+        let kept = tokio::fs::metadata(&dest).await.is_ok();
+        let new = if kept {
+            doc! { "$addToSet": { "files": id }, "$setOnInsert": { "short": new_id(), "size": len } }
+        } else {
+            doc! { "$addToSet": { "files": id }, "$set": { "size": len }, "$setOnInsert": { "short": new_id() } }
+        };
+        b.update_one(doc! { "_id": sha }, new).upsert(true).await.map_err(|_| "the database")?;
+        if kept {
+            if let Some(p) = aside {
+                let _ = tokio::fs::remove_file(p).await;
+            }
+        } else {
+            tokio::fs::create_dir_all(dest.parent().ok_or("the disk")?).await.map_err(|_| "the disk")?;
+            match bytes {
+                Bytes::Aside(p) => tokio::fs::rename(p, &dest).await.map_err(|_| "the disk")?,
+                Bytes::Here(b) => tokio::fs::write(&dest, b).await.map_err(|_| "the disk")?,
+            }
+        }
+        if let Some(r) = asset_record
+            && !crate::assets::keep(r).await
+        {
+            return Err("the database");
+        }
+        Ok(())
     }
     .await;
-    if done.is_none() || c.update_one(doc! { "_id": &id }, doc! { "$unset": { "uploading": "" } }).await.is_err() {
-        let _ = c.delete_one(doc! { "_id": &id }).await;
-        release(&id, &k.key).await;
-        return None;
+    if let Err(why) = done {
+        return undo(why).await;
     }
-    Some(id)
+    if c.update_one(doc! { "_id": id }, doc! { "$unset": { "uploading": "" } }).await.is_err() {
+        return undo("the database").await;
+    }
+    Ok(())
 }
 
 /// Whether the site has these bytes: a file of them not gone (one being
@@ -783,11 +801,12 @@ pub async fn set_flags(req: &Req, id: &str) -> Reply {
 }
 
 /// GET /api/limits: the limits (and for whoever sets them, the server's
-/// use); PUT (the right `Limits`; JSON, in bytes): them changed.
+/// use, and its files by what they are: `kinds`); PUT (the right `Limits`; JSON, in bytes): them changed.
 pub async fn get_limits(req: &Req) -> Reply {
     let mut v = json!(limits().await);
     if crate::roles::user(req).await.is_some_and(|u| u.can(Right::Limits)) {
         v["total_used"] = json!(used(None).await);
+        v["kinds"] = json!(kinds().await);
     }
     Reply::json(200, v.to_string())
 }
