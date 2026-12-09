@@ -237,6 +237,14 @@ pub fn map_added(src: &str) -> String {
     format!("{}{gap}<map></map>\n{}", &src[..at], &src[at..])
 }
 
+/// `src` with `<name>value</name>` added after its title's line (a map's
+/// `<preview>`, `<minimap>`).
+pub fn element_added(src: &str, name: &str, value: &str) -> String {
+    let at = insert_at(src);
+    let gap = if at == src.len() && !src.is_empty() && !src.ends_with('\n') { "\n" } else { "" };
+    format!("{}{gap}<{name}>{value}</{name}>\n{}", &src[..at], &src[at..])
+}
+
 /// `src` with `<author>name</author>` added: after its last `<author>`'s
 /// line, else after the title's.
 pub fn author_added(src: &str, name: &str) -> String {

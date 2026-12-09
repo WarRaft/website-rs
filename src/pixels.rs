@@ -65,6 +65,20 @@ pub fn keep(bytes: &[u8]) -> Result<Kept, String> {
     Ok(best)
 }
 
+/// A picture made here (a map's preview out of its file ...): known by its
+/// pixels, kept as lossless WebP.
+pub fn keep_rgba(rgba: &image::RgbaImage) -> Result<Kept, String> {
+    let mut hash = Sha256::new();
+    hash.update(b"pixels1");
+    hash.update(rgba.width().to_le_bytes());
+    hash.update(rgba.height().to_le_bytes());
+    hash.update(rgba.as_raw());
+    let key: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    let mut webp = Vec::new();
+    image::codecs::webp::WebPEncoder::new_lossless(&mut webp).encode(rgba.as_raw(), rgba.width(), rgba.height(), image::ExtendedColorType::Rgba8).map_err(|e| e.to_string())?;
+    Ok(Kept { key, bytes: webp, kind: "image/webp", ext: "webp" })
+}
+
 /// A JPEG's segments but those of nothing seen: APP0 (JFIF), APP2's ICC
 /// profile and APP14 (Adobe: how its colours are read) kept; EXIF and XMP
 /// (APP1), IPTC (APP13), the other APPs and comments gone. None: not read.

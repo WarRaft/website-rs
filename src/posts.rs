@@ -614,6 +614,38 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
     }
     let fresh: Vec<String> = files.iter().filter(|f| !had.contains(f)).cloned().collect();
     crate::files::for_post(&fresh, user).await?;
+    // A map uploaded without `<map></map>` (from the site, not the
+    // editor): a post answering none, of no other kind, with one map
+    // file is a map's; the element put in its text (it says what it is).
+    let (text, m) = if !m.map && !m.model && !m.texture && m.declaration.is_none() && m.reply.is_empty() && crate::maps::one_file(&files, false).await.is_ok() {
+        let text = crate::meta::map_added(&text);
+        let m = crate::meta::parse(&text).map_err(|e| Reply::error(400, &e))?;
+        (text, m)
+    } else {
+        (text, m)
+    };
+    // A map's post without pictures: its map's (maps.rs), made here, put in.
+    let mut had = had;
+    let (text, m) = match m.map {
+        true => match crate::maps::with_pictures(&text, &m, &files).await {
+            Some(text) => {
+                let m = crate::meta::parse(&text).map_err(|e| Reply::error(400, &e))?;
+                had.extend(m.preview.iter().chain(&m.minimap).cloned());
+                (text, m)
+            }
+            None => (text, m),
+        },
+        false => (text, m),
+    };
+    // A map's or a version's post without a title: its name (maps.rs).
+    let (text, m) = match crate::maps::title_for(&m, &files).await {
+        Some(t) => {
+            let text = format!("<title>{}</title>\n{text}", t.replace('<', "‹"));
+            let m = crate::meta::parse(&text).map_err(|e| Reply::error(400, &e))?;
+            (text, m)
+        }
+        None => (text, m),
+    };
     let mut pictures = Document::new();
     for (key, id) in [("preview", &m.preview), ("minimap", &m.minimap)] {
         if let Some(id) = id {
@@ -634,16 +666,6 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
     {
         return Err(Reply::error(409, &format!("{name} is described by the post {}: an edit is proposed there", o.get_object_id("_id").map(|i| i.to_hex()).unwrap_or_default())));
     }
-    // A map uploaded without `<map></map>` (from the site, not the
-    // editor): a post answering none, of no other kind, with one map
-    // file is a map's; the element put in its text (it says what it is).
-    let (text, m) = if !m.map && !m.model && !m.texture && native.is_none() && m.reply.is_empty() && crate::maps::one_file(&files, false).await.is_ok() {
-        let text = crate::meta::map_added(&text);
-        let m = crate::meta::parse(&text).map_err(|e| Reply::error(400, &e))?;
-        (text, m)
-    } else {
-        (text, m)
-    };
     // One kind (map, model, texture, a declaration's).
     if [m.map, m.model, m.texture, native.is_some()].iter().filter(|k| **k).count() > 1 {
         return Err(Reply::error(400, "one of <map>, <model>, <texture>, <declaration>"));

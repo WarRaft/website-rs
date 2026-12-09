@@ -606,6 +606,48 @@ where
     Reply::json(201, json(&f).to_string())
 }
 
+/// A file the site made of another's (a map's preview out of the map):
+/// `owner`'s, kept as pixels, taking none of their room (`charged` 0).
+/// The steps an upload's (its record `uploading`, the blob, the bytes,
+/// done): `repair` undoes one broken off. Its id.
+pub async fn keep_made(owner: &str, name: &str, k: crate::pixels::Kept) -> Option<String> {
+    let (c, b) = (files()?, blobs()?);
+    let len = k.bytes.len() as i64;
+    let mut f = doc! {
+        "owner": owner, "name": name, "original": name, "size": len, "sha256": &k.key, "as": "pixels",
+        "type": k.kind, "image": true, "exempt": false, "charged": 0_i64,
+        "created": mongodb::bson::DateTime::now(), "uploading": true,
+    };
+    let mut id = None;
+    for _ in 0..4 {
+        f.insert("_id", new_id());
+        match c.insert_one(&f).await {
+            Ok(_) => {
+                id = f.get_str("_id").ok().map(String::from);
+                break;
+            }
+            Err(e) if matches!(*e.kind, mongodb::error::ErrorKind::Write(mongodb::error::WriteFailure::WriteError(ref w)) if w.code == 11000) => continue,
+            Err(_) => break,
+        }
+    }
+    let id = id?;
+    let done = async {
+        let _lock = disk().lock().await;
+        b.update_one(doc! { "_id": &k.key }, doc! { "$addToSet": { "files": &id }, "$set": { "size": len }, "$setOnInsert": { "short": new_id() } }).upsert(true).await.ok()?;
+        let dest = path_of(&k.key);
+        tokio::fs::create_dir_all(dest.parent()?).await.ok()?;
+        tokio::fs::write(&dest, &k.bytes).await.ok()?;
+        Some(())
+    }
+    .await;
+    if done.is_none() || c.update_one(doc! { "_id": &id }, doc! { "$unset": { "uploading": "" } }).await.is_err() {
+        let _ = c.delete_one(doc! { "_id": &id }).await;
+        release(&id, &k.key).await;
+        return None;
+    }
+    Some(id)
+}
+
 /// Whether the site has these bytes: a file of them not gone (one being
 /// uploaded too).
 async fn have(sha: &str) -> bool {

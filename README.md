@@ -301,7 +301,14 @@ only if it was a map's already, its first file's bytes gone, replaced
 by its versions). A map uploaded from the site, without it: a post
 answering none (no `<reply>`), of no other kind, with one map file is a
 map's, `<map></map>` put in its text as it's posted or edited (the text
-says what it is). The post gets the tag `map` and its kind.
+says what it is). The post gets the tag `map` and its kind. One way for
+both, the editor's and the site's: the site makes the rest of a map's
+post of its file, put in its text: no `<title>`, the map's name (its
+header's, else its file's); neither `<preview>` nor `<minimap>`, the
+map's own (`war3mapPreview`, `war3mapMap`: made files of the map's
+owner, as pixels, `charged` 0). A version (an answer to a map post with
+a map file) without a title: the map's and its version. The editor
+sends only the file and the README.
 
 Kinds of posts: `kind` (indexed): `map`, `declaration` (Declarations, below: its
 table `declarations`), `model`, `texture` (Asset store). Each kind a table of its own beside the posts, of what

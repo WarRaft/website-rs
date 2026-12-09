@@ -39,6 +39,93 @@ pub async fn one_file(files: &[String], none_ok: bool) -> Result<(), String> {
     if n == 1 || n == 0 && none_ok { Ok(()) } else { Err("<map></map>: one map file (.w3x, .w3m) in <files>".into()) }
 }
 
+/// The pictures of the map file `file` (its id; the game's
+/// `war3mapPreview`, `war3mapMap`), made the files of its owner, as
+/// pixels: `[("preview", id), ("minimap", id)]`, those the map has.
+pub async fn pictures_of(file: &str) -> Vec<(&'static str, String)> {
+    let Some(f) = crate::files::by_ids(&[file.to_string()]).await.into_iter().next() else { return Vec::new() };
+    let (Ok(sha), Ok(owner)) = (f.get_str("sha256"), f.get_str("owner")) else { return Vec::new() };
+    let stem = f.get_str("name").ok().and_then(|n| n.rsplit_once('.')).map(|(s, _)| s.to_string()).unwrap_or_default();
+    let path = crate::files::path_of(sha);
+    let mut out = Vec::new();
+    for (key, inner, label) in [("preview", "war3mapPreview", "preview"), ("minimap", "war3mapMap", "minimap")] {
+        let p = path.clone();
+        let made = tokio::task::spawn_blocking(move || -> Option<crate::pixels::Kept> {
+            let (_, bytes) = wc3_host::map::picture(&p, inner)?;
+            let img = blp::key::first_mip(&bytes).ok()?;
+            crate::pixels::keep_rgba(&img).ok()
+        })
+        .await
+        .ok()
+        .flatten();
+        let Some(k) = made else { continue };
+        if let Some(id) = crate::files::keep_made(owner, &format!("{stem} {label}.webp"), k).await {
+            out.push((key, id));
+        }
+    }
+    out
+}
+
+/// A map's post's or a version's title, when it has none: a map's its
+/// name (the header's, else its file's), a version's (an answer to a map
+/// post with a map file) the map post's title and the version.
+pub async fn title_for(m: &crate::meta::Meta, files: &[String]) -> Option<String> {
+    if m.title.is_some() {
+        return None;
+    }
+    let all = crate::files::by_ids(files).await;
+    let file = all.iter().find(|f| f.get_str("name").is_ok_and(is_map))?;
+    if m.map {
+        let path = crate::files::path_of(file.get_str("sha256").ok()?);
+        let name = tokio::task::spawn_blocking(move || wc3_host::map::header_name(&path)).await.unwrap_or_default();
+        let name = if name.is_empty() { file.get_str("name").ok()?.rsplit_once('.').map(|(s, _)| s.to_string())? } else { name };
+        return Some(name);
+    }
+    let version = file.get_str("version").ok()?;
+    for r in &m.reply {
+        let Ok(id) = ObjectId::parse_str(r) else { continue };
+        if let Some(p) = posts()?.find_one(doc! { "_id": id, "kind": "map" }).await.ok().flatten()
+            && let Ok(t) = p.get_str("title")
+        {
+            return Some(format!("{t} {version}"));
+        }
+    }
+    None
+}
+
+/// A map post's text with its map's pictures (`<preview>`,
+/// `<minimap>`) when it has neither: those its file has, put in.
+pub async fn with_pictures(text: &str, m: &crate::meta::Meta, files: &[String]) -> Option<String> {
+    if m.preview.is_some() || m.minimap.is_some() {
+        return None;
+    }
+    let all = crate::files::by_ids(files).await;
+    let map = all.iter().find(|f| f.get_str("name").is_ok_and(is_map))?.get_str("_id").ok()?.to_string();
+    let found = pictures_of(&map).await;
+    if found.is_empty() {
+        return None;
+    }
+    // Minimap first: each goes after the title, the preview on top.
+    let mut text = text.to_string();
+    for (key, id) in found.iter().rev() {
+        text = crate::meta::element_added(&text, key, id);
+    }
+    Some(text)
+}
+
+/// A post's `preview`, `minimap` fields as its text names them.
+fn pictures_set(text: &str) -> Document {
+    let mut set = doc! {};
+    if let Ok(m) = crate::meta::parse(text) {
+        for (key, v) in [("preview", m.preview), ("minimap", m.minimap)] {
+            if let Some(v) = v {
+                set.insert(key, v);
+            }
+        }
+    }
+    set
+}
+
 /// The row of the map post `id` made anew (taken away: not a map's, gone,
 /// no map file).
 pub async fn refresh(id: ObjectId) {
@@ -258,11 +345,35 @@ pub async fn start(db: &mongodb::Database) -> mongodb::error::Result<()> {
             continue;
         }
         let new = if is { text.to_string() } else { crate::meta::map_added(text) };
+        let parsed = crate::meta::parse(&new).ok();
+        let new = match &parsed {
+            Some(m) => with_pictures(&new, m, &files).await.unwrap_or(new),
+            None => new,
+        };
         let rev = post.get_i64("rev").or_else(|_| post.get_i32("rev").map(i64::from)).unwrap_or(0);
-        let r = p.update_one(doc! { "_id": id, "text": text }, doc! { "$set": { "text": &new, "kind": "map" }, "$inc": { "rev": 1_i64 } }).await?;
+        let mut set = pictures_set(&new);
+        set.insert("text", &new);
+        set.insert("kind", "map");
+        let r = p.update_one(doc! { "_id": id, "text": text }, doc! { "$set": set, "$inc": { "rev": 1_i64 } }).await?;
         if r.modified_count == 1 && new != text {
             crate::history::wrote(id, Some(post), &new, "", crate::history::How::Site).await;
             println!("[maps] {id}: <map></map> put in (rev {})", rev + 1);
+        }
+    }
+    // A map post without pictures (made before they were taken out of
+    // the map): its map's, if it has them.
+    let bare: Vec<Document> = p.find(doc! { "kind": "map" }).await?.try_collect().await?;
+    for post in &bare {
+        let (Ok(id), Ok(text)) = (post.get_object_id("_id"), post.get_str("text")) else { continue };
+        let Ok(m) = crate::meta::parse(text) else { continue };
+        let files: Vec<String> = post.get_array("files").map(|a| a.iter().filter_map(Bson::as_str).map(String::from).collect()).unwrap_or_default();
+        let Some(new) = with_pictures(text, &m, &files).await else { continue };
+        let mut set = pictures_set(&new);
+        set.insert("text", &new);
+        let r = p.update_one(doc! { "_id": id, "text": text }, doc! { "$set": set, "$inc": { "rev": 1_i64 } }).await?;
+        if r.modified_count == 1 {
+            crate::history::wrote(id, Some(post), &new, "", crate::history::How::Site).await;
+            println!("[maps] {id}: its map's pictures put in");
         }
     }
     let all: Vec<Document> = p.find(doc! { "kind": "map" }).projection(doc! { "_id": 1 }).await?.try_collect().await?;
