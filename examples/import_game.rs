@@ -79,34 +79,46 @@ async fn main() {
     }
     eprintln!("{} models", names.len());
 
+    // A request sent, kept under the site's rate (nginx: 10 a second):
+    // one each 150 ms, and on 429 again after a pause.
+    async fn send(make: impl Fn() -> reqwest::RequestBuilder) -> Result<reqwest::Response, String> {
+        for wait in [0u64, 2, 5, 10, 30, 60] {
+            tokio::time::sleep(std::time::Duration::from_millis(150 + wait * 1000)).await;
+            let r = make().send().await.map_err(|e| e.to_string())?;
+            if r.status() != reqwest::StatusCode::TOO_MANY_REQUESTS {
+                return Ok(r);
+            }
+        }
+        Err("429 Too Many Requests, again and again".into())
+    }
+
     // An upload (the game's, exempt) and its post: kept in the state.
     async fn put(http: &reqwest::Client, site: &str, token: &str, path: &str, bytes: Vec<u8>, kind: &str, text: &str) -> Result<(String, String), String> {
         let name = path.rsplit('\\').next().unwrap_or(path).to_string();
         let enc: String = form_urlencoded::byte_serialize(name.as_bytes()).collect();
-        let r = http
-            .post(format!("{site}/api/files"))
-            .bearer_auth(token)
-            .header("X-Name", enc)
-            .header("X-As", "asset")
-            .header("X-Game", "1")
-            .header("Content-Length", bytes.len())
-            .body(bytes)
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
+        let r = send(|| {
+            http.post(format!("{site}/api/files"))
+                .bearer_auth(token)
+                .header("X-Name", &enc)
+                .header("X-As", "asset")
+                .header("X-Game", "1")
+                .header("Content-Length", bytes.len())
+                .body(bytes.clone())
+        })
+        .await?;
         let ok = r.status().is_success();
         let v: Value = r.json().await.map_err(|e| e.to_string())?;
         if !ok {
             return Err(format!("{path}: {}", v["error"]));
         }
         let file = v["id"].as_str().unwrap_or("").to_string();
-        let r = http.put(format!("{site}/api/files/{file}")).bearer_auth(token).json(&json!({"exempt": true})).send().await.map_err(|e| e.to_string())?;
+        let r = send(|| http.put(format!("{site}/api/files/{file}")).bearer_auth(token).json(&json!({"exempt": true}))).await?;
         if !r.status().is_success() {
             return Err(format!("{path}: exempt: {}", r.text().await.unwrap_or_default()));
         }
         let head = format!("<title>{path}</title>\n<{kind}></{kind}>\n<author>Blizzard</author>\n<gamepath>{path}</gamepath>\n<files>{file}</files>");
         let body = if text.is_empty() { head } else { format!("{head}\n\n{text}") };
-        let r = http.post(format!("{site}/api/posts")).bearer_auth(token).json(&json!({"text": body})).send().await.map_err(|e| e.to_string())?;
+        let r = send(|| http.post(format!("{site}/api/posts")).bearer_auth(token).json(&json!({"text": &body}))).await?;
         let ok = r.status().is_success();
         let v: Value = r.json().await.map_err(|e| e.to_string())?;
         if !ok {
