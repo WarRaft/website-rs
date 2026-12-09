@@ -794,100 +794,115 @@ user's tokens are at `/files`, when each was last used (revoked there).
 
 ## Asset store (planned)
 
-Not built yet: what's decided and what's still open, to be talked over
-before any code. The store is the site's; the model picker is wc3-rs's
-(object editor, World Editor), the assets layer the launcher's and
-wc3-run's.
+Not built yet: what's decided and what's still open, talked over before
+any code. The store is the site's; the model picker is wc3-rs's (object
+editor, World Editor), the assets layer the launcher's and wc3-run's.
+1.26a only.
 
 ### Decided
 
-- **Models and textures first.** The game's own 1.26 models are in it
-  too, author Blizzard: what a retexture is made for.
-- **A texture is known by its pixels:** the hash of what it shows
-  (`pixels1`, as `src/pixels.rs`), not of its file, so the same picture
-  in another BLP (other compression, other mipmaps) is the same texture.
-- **A model names its textures by hash**, the path in the model just the
-  hash (`<hash>.blp`), from the root: no folder, no prefix (the game has
-  no such names). An upload's model is rewritten so; replaceable
-  textures (team colour, glow, trees: no path) left as they are.
-- **A model is cut into its parts, each hashed and kept apart**, to find
-  models like it.
-- **A retexture is a texture said to fit a model** (its slot): anyone
-  making one finds the model's texture and marks theirs compatible; the
-  model viewer shows every texture that fits each slot, to look at the
-  model in it.
+- **Models and textures first.** 1.26a's own models in it too, author
+  Blizzard: what a retexture is made for.
+- **The law: the same hash is the same content.** Every hash SHA-256,
+  made by the server only (a client's never trusted; a client may give
+  a model's animated preview, nothing it's known by). The first file
+  with a hash is the one served.
+- **A texture is known by its pixels:** its first mipmap's (`pixels1`,
+  as `src/pixels.rs`), so the same picture in another BLP (other
+  compression, other mipmaps) is the same texture. blp-rs's pixels
+  checked against the game's (1.26a decodes JPEG BLP by ijl15, not
+  libjpeg: compared in wc3-run), or blp-rs made to read as the game's
+  code does.
+- **A model names a file by its hash, from the root, with its
+  extension:** `<hash>.blp`, `<hash>.mdx` (no folder, no prefix: the game
+  has no such names). An upload's model is rewritten so (textures, an
+  emitter's model, ribbons'); replaceable textures (team colour, glow,
+  trees: no path) left as they are. A model's own hash is of its bytes
+  after the rewrite.
+- **Lookup follows the extension strictly:** in the assets, `x.blp` is
+  `x.blp`, never `x.dds` or `x.tga` (trying every extension in every
+  layer is pointless).
+- **The assets on disk: one folder, two levels** — `aa/bb/aabbcc….ext`.
+- **A model's parts hashed apart, canonical, by the server:** each
+  geoset, material, sequence, the bone tree, every texture, made one
+  form first (vertices rounded, every order that means nothing sorted),
+  so models alike share most parts and how many is how alike. A model
+  that's 1.26a's but for one geoset (remade to fit a new texture) is
+  found as like it at once. A coarser hash too (a geoset's vertex count
+  and size, sequences' names and lengths) for edits.
+- **A texture's perceptual hash** for textures alike: BLP sides are
+  powers of two (DDS multiples of 4), so a level (or the picture made
+  32×32) gives it straight (a DCT's, 64 bits), and its alpha apart.
+- **A retexture says what it replaces:** in a model (its hash), the
+  texture `<hash>` is replaced by mine `<hash>` (the Blademaster's skin:
+  his model found on the site, the post with the texture, the
+  replacement said). The model viewer shows every replacement each of
+  its textures has.
 - **Picking a model anywhere one is named** (object editor, triggers,
   World Editor) opens one window: the game's files or the store.
-- **`assets.bni` in a map** says what models it uses with which
-  textures, so one model is read with different sets of textures (the
+- **`assets.bni` in a map** says which models it uses with which files
+  replaced, so one model is read with different textures (the
   Blademaster with texture A for one unit, B for another) and the user
-  does nothing by hand. The launcher, finding it, adds a layer to where
-  the game's files are looked up.
-- **A portrait is a model said to be another's portrait** (the portrait
-  camera mostly does without them now).
+  does nothing by hand. The launcher, finding it, adds the assets folder
+  as a layer of the game's files, reading those models made as it says.
+- **A portrait is a model said to be another's portrait.**
+- **Compatible builds:** without the launcher (the plain 1.26a) a map
+  needs its files in it: a build that puts there what `assets.bni`
+  says (each model as made, its files at `<hash>.ext`). So the store
+  takes only what such a build can make: what 1.26a reads (MDX 800, BLP,
+  TGA), names that fit, no feature only wc3-run has.
+
+### `assets.bni` (proposed)
+
+```
+; A model the map names (object data, triggers): its path is the
+; section's, chosen in the picker.
+[Units\Orc\BladeMasterB.mdx]
+model = 3f9a…c1                  ; the model's hash: aa/bb/3f9a…c1.mdx
+; Any file the model names, replaced: its hash = the new one's.
+7d20…aa = e41b…09                ; the skin's texture
+portrait = 51c0…7e               ; its portrait (Units\Orc\BladeMasterB_Portrait.mdx)
+```
+
+A section a path; `model` its model; every other key a hash the model
+names and the hash that replaces it (textures, an emitter's model: one
+rule for all); `portrait` optional. The same model under two sections
+with different replacements is two models to the game, one file in the
+assets. A replaced file's own files (a replacement model's textures)
+are its own.
 
 ### Open
 
-1. **The game's files on a public site.** Hosting Blizzard's models and
-   textures is redistributing them. The other way: the store keeps only
-   their hashes, parts and what fits them; the bytes come from the
-   user's own 1.26 (the launcher, wc3-rs know where it is). The site's
-   own viewer then shows pictures made of them (renders), not the
-   files.
-2. **The texture's hash exactly:** of the first mipmap only? The same
-   pixels must give the same hash on the server and every client: a
-   JPEG BLP decoded by one decoder (libjpeg-turbo, a version kept), or
-   hashes differ.
-3. **Which file a hash serves:** several BLPs may show the same pixels.
-   One served (the first, the smallest?), the rest's uploads pointing at
-   it?
-4. **The extension in the path:** the game loads a texture by its path's
-   extension (`.blp`, `.tga`), so `<hash>.blp`; a TGA upload made a BLP
-   or kept `<hash>.tga`? Reforged's DDS: later, or now too?
-5. **A model's own hash:** of its bytes after the rewrite? MDL uploads
-   made MDX (one form, one hash)? Version 800 only (1.26), or 900+
-   (Reforged) kept apart?
-6. **The parts and "like it":** a top-level chunk's hash (`GEOS` holds
-   every geoset) finds only copies. Hash each geoset, material,
-   sequence, the bone tree, made canonical (vertices rounded, order
-   that means nothing sorted): models alike share most parts, and how
-   many they share is how alike. A coarser hash too (a geoset's vertex
-   count and size, sequences' names and lengths) for edits.
-7. **What "fits" is:** a slot (a model's texture index) or a set (a
-   skin: a retexture often changes several textures together)? Who may
-   say it (anyone; the model's or the texture's author; proposals as
-   for tags)? Checked by nothing but a picture of the model in it?
-8. **`assets.bni`'s form:** a section a model the map uses, by the path
-   object data names (`[Units\Orc\BladeMasterB.mdx] model=<hash>
-   texture3=<hash> portrait=<hash>`)? Who names that path (the picker:
-   the model's name and the skin's?) Where in a project (a root's file)
-   and in the map (its root).
-9. **The layer at run time:** wc3-run reads archives as Storm does but
-   has no files of its own yet: a virtual archive over the game's (a
-   model made with its textures' paths when it's read), or the launcher
-   writing a patch MPQ before the game starts?
-10. **Without the launcher** (the plain 1.26, other clients) the map
-   has no such files: a build that puts what `assets.bni` says into the
-   map (the models rewritten, the textures in), to publish anywhere.
-11. **A game:** every player needs the files before it starts (the
-   lobby downloads them, as the map); they're outside the map, so its
-   checksum doesn't change. Pictures only, no desync.
-12. **Files a model names besides textures:** emitters' models and
-   textures, ribbons'; rewritten by hash too? Sounds (SLK, not the
-   model): later.
-13. **Posts:** a model of the store a post (its page, comments,
-   versions) or entries of a catalogue? The game's thousands as posts?
+1. **Rights.** 1.26a's models are Blizzard's; the store hosting them is
+   redistributing them. What's known: Hive hosts edited and ported
+   Blizzard models (credited to Blizzard) but not raw rips; Blizzard
+   credited Hive members in its own Reforged news and sought modders
+   out to hire; Reforged's custom game policy (2020) makes maps made
+   with Reforged's tools Blizzard's. Since a file is known by its hash,
+   the store can keep Blizzard's bytes or not with nothing else
+   changing: the launcher and wc3-rs can fill any 1.26a hash from the
+   user's own game (an index of its files' hashes made locally). A
+   takedown then costs the store nothing but the site's previews.
+2. **What a compatible build can't hold:** 1.26a's map size limit
+   (8 MB to host on Battle.net), names' lengths: what the store and the
+   picker refuse, warn of.
+3. **Posts:** a model of the store a post (its page, comments,
+   versions) or an entry of a catalogue? 1.26a's thousands as posts?
    Uploads from the site and from VS Code ("Publish to WarRaft"), the
    limits as now (bytes the site has counted at nothing).
-14. **Safety:** a broken model crashes the game: parsed and sanity
+4. **Safety:** a broken model crashes the game: parsed and sanity
    tested on upload (the viewer's checks), again by the launcher before
-   the layer. Caps: texture sizes (powers of two, at most?), polygons?
-15. **Gone:** a hash never changes; a deleted post's files kept while a
+   the layer. Caps: texture sides (at most?), polygons?
+5. **Gone:** a hash never changes; a deleted post's files kept while a
    published map's `assets.bni` names them?
-16. **Credits:** every hash has its author; a map's credits made of its
+6. **A game:** every player needs the files before it starts (the
+   lobby downloads them, as the map); they're outside the map, so its
+   checksum doesn't change. Pictures only, no desync.
+7. **Credits:** every hash has its author; a map's credits made of its
    `assets.bni` (the lobby, the map's page).
-17. **Search:** names (a game model's from the units using it), tags,
-   "like this", "fits this".
+8. **Search:** names (a 1.26a model's from the units using it), tags,
+   "like this", "replaces this".
+9. **Sounds** and other files: later.
 
 ## Links
 
