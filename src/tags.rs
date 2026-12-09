@@ -148,28 +148,50 @@ pub fn json(id: &str, names: &HashMap<String, String>) -> Value {
 /// first), and the site's own (tags.json's, the admins') with none yet.
 /// `?with=a,b` (canonical ids): the tags the posts with all those have
 /// beside them, how many such posts each (a list's page narrowed by one
-/// more: only what finds something). `&author=<id>`: of that user's
-/// posts only (their page's chain).
+/// more: only what finds something). `&not=c`: of the posts without
+/// those. `&author=<id>`: of that user's posts only (their page's
+/// chain); `&credit=<name>`: an author's works; `&kind=`: a kind's
+/// posts (Models ...: posts.rs `kind`).
 pub async fn list(req: &Req) -> crate::http::Reply {
     use crate::http::Reply;
     let (Some(db), Some(c)) = (crate::db(), tags()) else { return Reply::json(200, "[]".into()) };
     let with: Vec<String> = req.query("with").unwrap_or_default().split(',').map(str::trim).filter(|t| !t.is_empty()).take(10).map(String::from).collect();
     // A user's posts only (their page): as posts.rs's `author`.
     let author = req.query("author").filter(|a| (!a.is_empty() && a.bytes().all(|b| b.is_ascii_digit())) || a.strip_prefix('b').is_some_and(crate::files::is_id));
+    let not: Vec<String> = req.query("not").unwrap_or_default().split(',').map(str::trim).filter(|t| !t.is_empty()).take(10).map(String::from).collect();
+    let kind = req.query("kind").filter(|k| matches!(k.as_str(), "map" | "model" | "texture" | "declaration"));
+    let credit = req.query("credit").filter(|n| !n.trim().is_empty());
     let mut pipeline = Vec::new();
     let mut first = Document::new();
+    let mut on = Document::new();
     if !with.is_empty() {
-        first.insert("tags", doc! { "$all": &with });
+        on.insert("$all", &with);
+    }
+    if !not.is_empty() {
+        on.insert("$nin", &not);
+    }
+    if !on.is_empty() {
+        first.insert("tags", on);
     }
     if let Some(a) = &author {
         first.insert("author", a.as_str());
     }
+    if let Some(k) = &kind {
+        first.insert("kind", k.as_str());
+    }
+    if let Some(name) = &credit {
+        first.insert("credit_keys", doc! { "$in": crate::authors::keys_of(name).await });
+    }
+    let narrowing = !first.is_empty();
     if !first.is_empty() {
         pipeline.push(doc! { "$match": first });
     }
     pipeline.extend([doc! { "$unwind": "$tags" }]);
-    if !with.is_empty() {
-        pipeline.push(doc! { "$match": { "tags": { "$nin": &with } } });
+    // Not those chosen (nor the kind's own tag).
+    let mut chosen = with.clone();
+    chosen.extend(kind.clone());
+    if !chosen.is_empty() {
+        pipeline.push(doc! { "$match": { "tags": { "$nin": &chosen } } });
     }
     pipeline.extend([doc! { "$group": { "_id": "$tags", "n": { "$sum": 1 } } }, doc! { "$sort": { "n": -1, "_id": 1 } }, doc! { "$limit": 500 }]);
     let used: Vec<Document> = match db.collection::<Document>("post").aggregate(pipeline).await {
@@ -179,7 +201,7 @@ pub async fn list(req: &Req) -> crate::http::Reply {
     let mut counts: Vec<(String, i64)> = used.iter().filter_map(|t| Some((t.get_str("_id").ok()?.to_string(), t.get_i32("n").ok()? as i64))).collect();
     // The site's own with none yet: not when narrowing (they'd find nothing).
     let canonical: Vec<Document> = match c.find(doc! { "lang": { "$exists": false } }).await {
-        Ok(_) if !with.is_empty() || author.is_some() => Vec::new(),
+        Ok(_) if narrowing => Vec::new(),
         Ok(cur) => cur.try_collect().await.unwrap_or_default(),
         Err(_) => Vec::new(),
     };

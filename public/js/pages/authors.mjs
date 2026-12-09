@@ -5,7 +5,7 @@
 // author themselves) links the names and profiles there.
 import {h, api} from '../dom.mjs'
 import {icon} from '../icons.mjs'
-import {postList} from './posts.mjs'
+import {postList, tagFilter} from './posts.mjs'
 import {t} from '../i18n.mjs'
 
 const href = name => `/authors/${encodeURIComponent(name)}`
@@ -114,5 +114,10 @@ export async function author(main, key) {
         }))
     })
     main.append(h('h2', {}, t('Работы')))
-    await postList(main, {credit: asked})
+    const list = h('div')
+    await tagFilter(main, {scope: {credit: asked}, show: async ({on, off}) => {
+        list.replaceChildren()
+        await postList(list, {credit: asked, tags: on.map(x => x.id), not: off.map(x => x.id)})
+    }})
+    main.append(list)
 }

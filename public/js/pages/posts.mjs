@@ -141,7 +141,7 @@ export function tile(p) {
  * `hidden` without the user's hidden sets of tags (the New list's).
  * @param {{tags?: string[], author?: string, credit?: string, hidden?: boolean}} o
  */
-export async function postList(box, {tags = [], author, credit, hidden, kind, tiles} = {}) {
+export async function postList(box, {tags = [], not = [], author, credit, hidden, kind, tiles} = {}) {
     const list = h(tiles ? 'div.tiles' : 'div.cards')
     box.append(list)
     let last = null
@@ -149,6 +149,7 @@ export async function postList(box, {tags = [], author, credit, hidden, kind, ti
     const load = async () => {
         const q = new URLSearchParams()
         if (tags.length) q.set('tags', tags.join(','))
+        if (not.length) q.set('not', not.join(','))
         if (kind) q.set('kind', kind)
         if (author) q.set('author', author)
         if (credit) q.set('credit', credit)
@@ -170,52 +171,82 @@ export async function postList(box, {tags = [], author, credit, hidden, kind, ti
 }
 
 /**
- * A list page: a title (the top's "new post" with those tags), the tags
- * its posts have beside them (each narrows it: added to the search; how
- * many posts it'd find), the posts.
- * @param {string[]} ids the tags (canonical ids)
+ * Tags narrowing a list, the same everywhere (Models, Textures, Maps,
+ * /t/, a user's posts, an author's works): the chosen ones chips with ×
+ * (those in filled, those left out struck through), then the tags the
+ * posts left have, each with how many it'd leave: clicked, it's in; its
+ * − leaves its posts out. Kept in the address (`?tags=a,b&not=c`; a page
+ * whose tags are its path, /t/a+b: `path(in)`), drawn again in place.
+ * `scope` what's counted (`{kind, author, credit}`, as /api/tags has
+ * them); `show({on, off})` the list drawn again (the tags chosen).
  */
+export async function tagFilter(box, {scope = {}, tags: start, path, show}) {
+    const q = new URLSearchParams(location.search)
+    const ids = k => (q.get(k) ?? '').split(',').filter(Boolean)
+    let on = await tagsOf(start ?? ids('tags'))
+    let off = await tagsOf(ids('not'))
+    const chips = h('div.chips')
+    box.append(chips)
+    let asked = 0
+    const draw = async () => {
+        const n = ++asked
+        const s = new URLSearchParams(location.search)
+        const set = (k, list) => list.length ? s.set(k, list.map(t => t.id).join(',')) : s.delete(k)
+        if (!path) set('tags', on)
+        set('not', off)
+        const base = path ? path(on) : location.pathname
+        history.replaceState(history.state, '', s.size ? `${base}?${s}` : base)
+        const ask = new URLSearchParams(Object.entries(scope).filter(([, v]) => v))
+        if (on.length) ask.set('with', on.map(t => t.id).join(','))
+        if (off.length) ask.set('not', off.map(t => t.id).join(','))
+        const shown = show({on, off})
+        const more = await api(`tags?${ask}`).catch(() => [])
+        if (n !== asked) return
+        const offered = more.filter(t => t.count && !on.some(x => x.id === t.id) && !off.some(x => x.id === t.id))
+        const go = f => () => { f(); draw() }
+        chips.replaceChildren(
+            ...on.map(t => h('button.chip.chosen', {type: 'button', 'data-tip': tr('Убрать'), onclick: go(() => { on = on.filter(x => x !== t) })}, t.name, icon('close'))),
+            ...off.map(t => h('button.chip.excluded', {type: 'button', 'data-tip': tr('Показывать снова'), onclick: go(() => { off = off.filter(x => x !== t) })}, h('s', {}, t.name), icon('close'))),
+            ...offered.map(t => h('span.chip.offered', {},
+                h('button.chip-in', {type: 'button', onclick: go(() => { on = [...on, t] })}, t.name, h('span.chip-count', {}, String(t.count))),
+                h('button.chip-out', {type: 'button', 'data-tip': tr('Исключить'), 'aria-label': tr('Исключить {tag}', {tag: t.name}), onclick: go(() => { off = [...off, t] })}, '−'))))
+        await shown
+    }
+    await draw()
+}
+
 /**
- * A kind's page of tiles (Models, Textures): its posts, narrowed by a
- * chain of tags (`?tags=a,b`: all of them), each taken off by its ×;
- * the tags its posts have beside them added to the chain (how many
- * it'd find).
+ * A kind's page (Models, Textures: tiles; Maps: cards): its posts (not
+ * every one tagged so: an article about models isn't a model), narrowed
+ * by tags (`tagFilter`).
  */
-export async function kindTiles(main, title, kind) {
-    const chain = (new URLSearchParams(location.search).get('tags') ?? '').split(',').filter(Boolean)
-    const tags = chain.length ? await tagsOf(chain) : []
+export async function kindTiles(main, title, kind, {tiles = true} = {}) {
     document.title = `${title} · WarRaft`
     main.append(h('h1', {}, title))
     document.querySelector('.new-post').href = `/new?kind=${kind}`
-    const href = list => list.length ? `${location.pathname}?tags=${list.map(t => encodeURIComponent(t.id)).join(',')}` : location.pathname
-    // Chips: the chosen ones filled (× takes one off), the others each
-    // with how many it'd leave.
-    const more = await api(`tags?with=${[kind, ...tags.map(t => t.id)].map(encodeURIComponent).join(',')}`).catch(() => [])
-    const offered = more.filter(t => t.id !== kind && !tags.some(x => x.id === t.id))
-    if (tags.length || offered.length) main.append(h('div.chips', {},
-        ...tags.map(t => h('a.chip.chosen', {href: href(tags.filter(x => x !== t)), 'data-tip': tr('Убрать')}, t.name, icon('close'))),
-        ...offered.map(t => h('a.chip', {href: href([...tags, t])}, t.name, h('span.chip-count', {}, String(t.count))))))
-    await postList(main, {kind, tags: tags.map(t => t.id), tiles: true})
+    const list = h('div')
+    await tagFilter(main, {scope: {kind}, show: async ({on, off}) => {
+        list.replaceChildren()
+        await postList(list, {kind, tiles, tags: on.map(t => t.id), not: off.map(t => t.id)})
+    }})
+    main.append(list)
 }
 
-export async function tagged(main, title, ids, about, kind) {
-    const tags = await tagsOf(ids)
-    title ??= '#' + tags.map(t => t.name).join(' #')
-    document.title = `${title} · WarRaft`
-    main.append(h('h1', {}, title))
-    // The top's "new post" starts one with these tags (main.mjs puts it
-    // back to /new on the next page).
-    // A kind's page: one of that kind (`<model></model>` ...: its tag comes with it).
-    document.querySelector('.new-post').href = kind ? `/new?kind=${kind}` : `/new?tags=${tags.map(t => encodeURIComponent(t.name)).join(',')}`
-    if (about) main.append(h('p.text-muted', {}, about))
-    const more = tags.length ? await api(`tags?with=${tags.map(t => encodeURIComponent(t.id)).join(',')}`).catch(() => []) : []
-    if (more.length) {
-        main.append(h('p.text-muted.narrow-hint', {}, tr('Сузить поиск: добавьте тег.')))
-        main.append(h('div.tags.narrow', {}, ...more.map(t => h('a.tag', {href: `/t/${[...tags, t].map(x => encodeURIComponent(x.id)).join('+')}`, 'data-tip': tr('#{a} и #{b}: {n}', {a: tags.map(x => x.name).join(' #'), b: t.name, n: t.count})}, '#' + t.name, h('span.tag-count', {}, String(t.count))))))
-    }
-    // A kind's page (Maps, Models, Textures): its posts only, not every
-    // one tagged so (an article about models isn't a model).
-    await postList(main, kind ? {kind} : {tags: tags.map(t => t.id)})
+/** /t/a+b: the posts with all those tags (`tagFilter`, its path the tags). */
+export async function tagged(main, ids) {
+    const head = h('h1')
+    main.append(head)
+    const list = h('div')
+    await tagFilter(main, {tags: ids, path: on => `/t/${on.map(t => encodeURIComponent(t.id)).join('+')}`, show: async ({on, off}) => {
+        const title = on.length ? '#' + on.map(t => t.name).join(' #') : tr('Посты')
+        head.textContent = title
+        document.title = `${title} · WarRaft`
+        // The top's "new post" starts one with these tags.
+        document.querySelector('.new-post').href = `/new?tags=${on.map(t => encodeURIComponent(t.name)).join(',')}`
+        list.replaceChildren()
+        await postList(list, {tags: on.map(t => t.id), not: off.map(t => t.id)})
+    }})
+    main.append(list)
 }
 
 /**
@@ -308,7 +339,7 @@ export async function newList(main) {
 
 /** /t/a+b: posts with all those tags. */
 export function byTags(main, rest) {
-    return tagged(main, null, rest.split('+').map(decodeURIComponent).filter(Boolean))
+    return tagged(main, rest.split('+').map(decodeURIComponent).filter(Boolean))
 }
 
 /**

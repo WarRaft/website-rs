@@ -9,7 +9,7 @@ import {account} from './account.mjs'
 import {games, gamesLeft} from './pages/games.mjs'
 import {settings} from './pages/settings.mjs'
 import {notFound} from './pages/stub.mjs'
-import {tagged, kindTiles, byTags, post, newPost, allTags, newList} from './pages/posts.mjs'
+import {kindTiles, byTags, post, newPost, allTags, newList} from './pages/posts.mjs'
 import {h} from './dom.mjs'
 import {bookHidden} from './book.mjs'
 import {admin} from './pages/admin.mjs'
@@ -30,7 +30,7 @@ const routes = {
         await newList(main)
     },
     '/games': games,
-    '/maps': main => tagged(main, t('Карты'), ['map'], undefined, 'map'),
+    '/maps': main => kindTiles(main, t('Карты'), 'map', {tiles: false}),
     '/models': main => kindTiles(main, t('Модели'), 'model'),
     '/textures': main => kindTiles(main, t('Текстуры'), 'texture'),
     '/tags': allTags,

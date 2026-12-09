@@ -2989,6 +2989,53 @@ a.tile:hover {
     color: var(--background);
 }
 
+button.chip {
+    font: inherit;
+    font-size: 0.9em;
+    cursor: pointer;
+}
+
+/* Left out: struck through, its × takes it back. */
+.chip.excluded {
+    padding-right: 8px;
+    border-color: var(--muted);
+    background: transparent;
+    color: var(--muted);
+}
+
+/* One offered: its name (in), its − (out). */
+.chip.offered {
+    padding: 0;
+    gap: 0;
+    overflow: hidden;
+}
+
+.chip.offered button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    cursor: pointer;
+}
+
+.chip-in {
+    padding: 4px 6px 4px 12px;
+}
+
+.chip-out {
+    padding: 4px 10px 4px 6px;
+    color: var(--muted) !important;
+}
+
+.chip-out:hover {
+    color: var(--color) !important;
+    background: color-mix(in oklch, var(--color) 10%, transparent) !important;
+}
+
+.chip.excluded .icon,
 .chip.chosen .icon {
     width: 12px;
     height: 12px;

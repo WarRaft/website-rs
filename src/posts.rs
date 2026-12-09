@@ -222,8 +222,8 @@ pub async fn links(req: &Req) -> Reply {
     Reply::json(200, serde_json::to_string(&found).unwrap_or_else(|_| "{}".into()))
 }
 
-/// GET /api/posts?tags=a,b&q=<words>&author=<id>&credit=<name>&before=<id>:
-/// the newest posts with all those tags (the words in the title, text or
+/// GET /api/posts?tags=a,b&not=c&q=<words>&author=<id>&credit=<name>&before=<id>:
+/// the newest posts with all those tags and none of `not`'s (the words in the title, text or
 /// author; posted by that user; made by that author, by any of their
 /// names; 50 a page; `before` the last one seen).
 pub async fn list(req: &Req) -> Reply {
@@ -234,8 +234,20 @@ pub async fn list(req: &Req) -> Reply {
         let Some(id) = crate::tags::find(spelling).await else { return Reply::json(200, "[]".into()) };
         tags.push(id);
     }
+    // None of these (a tag nobody has: no post's left out by it).
+    let mut not = Vec::new();
+    for spelling in req.query("not").unwrap_or_default().split(',').filter(|t| !t.trim().is_empty()) {
+        not.extend(crate::tags::find(spelling).await);
+    }
+    let mut on = Document::new();
     if !tags.is_empty() {
-        filter.insert("tags", doc! { "$all": tags });
+        on.insert("$all", tags);
+    }
+    if !not.is_empty() {
+        on.insert("$nin", not);
+    }
+    if !on.is_empty() {
+        filter.insert("tags", on);
     }
     // A user's posts (their page): a Discord id, or a bot's `b…`.
     if let Some(author) = req.query("author").filter(|a| (!a.is_empty() && a.bytes().all(|b| b.is_ascii_digit())) || a.strip_prefix('b').is_some_and(crate::files::is_id)) {

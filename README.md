@@ -995,8 +995,12 @@ editor, World Editor), the assets layer the launcher's and wc3-run's.
    their corners. A texture: its models' tags. `--update` writes the
    posts done again as they'd be now (only those that differ).
    Models and Textures are tiles (`kindTiles`: a square picture, a
-   texture's its first mip, derived.rs `texture`), narrowed by a chain
-   of tags (`?tags=a,b`, the next offered by `tags?with=`). A model's
+   texture's its first mip, derived.rs `texture`). Every list narrowed
+   by tags does it the one way (posts.mjs `tagFilter`: Models,
+   Textures, Maps, /t/, a user's posts, an author's works): tags in
+   (`?tags=a,b`, `/api/posts?tags=`) and left out (`?not=c`,
+   `/api/posts?not=`), the next offered with how many they'd leave
+   (`/api/tags?with=&not=` and the list's `kind`, `author`, `credit`). A model's
    post shows its textures (`textures`: the game's paths it names to
    their posts by `<gamepath>`, those uploaded with it by key); a
    texture's the models using it (`used_by`, the asset's `path_keys`
