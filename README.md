@@ -846,6 +846,21 @@ editor, World Editor), the assets layer the launcher's and wc3-run's.
   does nothing by hand. The launcher, finding it, adds the assets folder
   as a layer of the game's files, reading those models made as it says.
 - **A portrait is a model said to be another's portrait.**
+- **`<gamepath>`: which of the game's paths a texture or model
+  replaces**, in its post as a declaration is
+  (`<gamepath>Units\Orc\HeroBladeMaster\HeroBladeMaster.blp</gamepath>`;
+  more than one if it may stand for several). Kept as a key without
+  case or extension, its kind before it: `a.blp` is `t:a` (`t:`
+  textures: .blp .tga .dds; `m:` models: .mdx .mdl; later `s:` sounds),
+  `\` and `/` one. So everything for a path is found by the path alone:
+  the extension's views, looking at the game's files, ask for a path's
+  variants. (The key is for finding; the assets layer still reads
+  extensions strictly.)
+- **A hidden mark: the game's own** (this file is 1.26a's, at its
+  `<gamepath>`). Set and taken off only with a right (`game_files`).
+  The game's files get no download button: a preview only.
+- **Complaints:** a button on every post and file; the right
+  `reports` sees them all and decides.
 - **Compatible builds:** without the launcher (the plain 1.26a) a map
   needs its files in it: a build that puts there what `assets.bni`
   says (each model as made, its files at `<hash>.ext`). So the store
@@ -873,16 +888,19 @@ are its own.
 
 ### Open
 
-1. **Rights.** 1.26a's models are Blizzard's; the store hosting them is
-   redistributing them. What's known: Hive hosts edited and ported
-   Blizzard models (credited to Blizzard) but not raw rips; Blizzard
-   credited Hive members in its own Reforged news and sought modders
-   out to hire; Reforged's custom game policy (2020) makes maps made
-   with Reforged's tools Blizzard's. Since a file is known by its hash,
-   the store can keep Blizzard's bytes or not with nothing else
-   changing: the launcher and wc3-rs can fill any 1.26a hash from the
-   user's own game (an index of its files' hashes made locally). A
-   takedown then costs the store nothing but the site's previews.
+1. **The game's files' bytes:** kept by the store (Hive has 1.26a's own
+   models up, author Blizzard), shown as a preview, no download;
+   complaints decided by `reports`. With no download, the launcher, a
+   compatible build and wc3-rs fill a game file's hash from the user's
+   own 1.26a (an index of its files' hashes made locally); a takedown
+   costs the store nothing but previews. Open: a preview in the browser
+   (WebGL) needs the bytes there anyway — so a preview is pictures made
+   of them (an animated one, the uploader's client's), not the model
+   itself?
+10. **`<gamepath>`'s details:** one key a path, many files a key (every
+   retexture of a path): the order shown (votes, newest)? Is a
+   `<gamepath>` checked (the path is the game's: the store's index of
+   1.26a's paths) or free (a map's own imported paths too)?
 2. **What a compatible build can't hold:** 1.26a's map size limit
    (8 MB to host on Battle.net), names' lengths: what the store and the
    picker refuse, warn of.
