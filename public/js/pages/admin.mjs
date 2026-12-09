@@ -17,6 +17,7 @@ export async function admin(main) {
         main.append(h('p.text-muted', {}, tr('Здесь ничего нет для вас.')))
         return
     }
+    if (rights.includes('reports')) await reports(main)
     if (rights.includes('limits')) await limits(main)
     if (rights.includes('rights')) {
         await bots(main)
@@ -112,6 +113,51 @@ async function rightsLog(main) {
 }
 
 /** Proposals decided: what, to which post, who proposed, who decided. */
+/** Complaints of posts (src/reports.rs): the open ones closed saying
+ *  what was done; the closed ones beside. */
+async function reports(main) {
+    const list = h('div')
+    let state = 'open'
+    const tab = (s, label) => h('button.small', {type: 'button', 'aria-pressed': String(s === state), onclick: e => {
+        state = s
+        for (const b of e.target.parentElement.children) b.setAttribute('aria-pressed', String(b === e.target))
+        load()
+    }}, tr(label))
+    const box = h('section', {}, h('h2', {}, tr('Жалобы')), h('div.row', {}, tab('open', 'Открытые'), tab('closed', 'Закрытые')), list)
+    main.append(box)
+    const when = ms => new Date(ms).toLocaleString(locale(), {dateStyle: 'medium', timeStyle: 'short'})
+    const load = async () => {
+        const got = await api(`reports?state=${state}`)
+        list.replaceChildren()
+        if (!got.length) return list.append(h('p.text-muted', {}, tr('Пока пусто.')))
+        for (const r of got) {
+            const post = r.of ? h('a', {href: `/post/${r.post}`}, r.of.title || r.post, r.of.deleted ? h('span.text-muted', {}, ` (${tr('удалён')})`) : '') : h('span.text-muted', {}, tr('удалён навсегда'))
+            const row = h('div.report.block', {},
+                h('div.text-muted', {}, when(r.at), ' · ', h('b', {}, r.by?.name ?? '?'), ' → ', post),
+                h('p', {}, r.why))
+            if (r.state === 'open') {
+                const answer = h('input', {type: 'text', placeholder: tr('Что сделано'), maxlength: 2000})
+                const status = h('span.text-muted')
+                const form = h('form.row', {}, answer, h('button', {type: 'submit'}, icon('check'), h('span.label', {}, tr('Закрыть'))), status)
+                form.addEventListener('submit', async e => {
+                    e.preventDefault()
+                    try {
+                        await api(`reports/${r.id}`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({answer: answer.value})})
+                        row.remove()
+                    } catch (err) {
+                        status.textContent = err.message
+                    }
+                })
+                row.append(form)
+            } else {
+                row.append(h('p.text-muted', {}, tr('закрыл {name}', {name: r.decided_by?.name ?? '?'}), ` · ${when(r.decided)}`, r.answer ? `: ${r.answer}` : ''))
+            }
+            list.append(row)
+        }
+    }
+    await load()
+}
+
 async function changesLog(main) {
     const box = h('section', {}, h('h2', {}, tr('Журнал правок')))
     main.append(box)

@@ -281,6 +281,8 @@ pub fn json(f: &Document) -> Value {
         "replaced_by": f.get_str("replaced_by").ok(),
         "removes": f.get_datetime("replaced").ok().map(|d| d.timestamp_millis() + KEEP_DAYS * 86_400_000),
         "gone": f.get_bool("gone").unwrap_or(false),
+        // The game's: shown, never given (no download).
+        "game": f.get_bool("game").unwrap_or(false),
         // Uploaded as an asset: its key (assets.rs).
         "asset": (f.get_str("as").ok() == Some("asset")).then(|| f.get_str("sha256").ok()).flatten(),
     })
@@ -347,6 +349,11 @@ where
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default();
     if !EXTENSIONS.contains(&ext.as_str()) {
         return Reply::error(415, &format!("files taken: {}", EXTENSIONS.join(", ")));
+    }
+    // The game's file (`X-Game: 1`: the right `GameFiles`).
+    let game = req.header("x-game") == Some("1");
+    if game && !crate::roles::user(req).await.is_some_and(|u| u.can(Right::GameFiles)) {
+        return Reply::error(403, "X-Game: the right game_files");
     }
     let version = header_text(req, "x-version");
     if version.as_ref().is_some_and(|v| v.chars().count() > VERSION_MAX || semver::Version::parse(v).is_err()) {
@@ -516,6 +523,9 @@ where
         "type": kind.unwrap_or("application/octet-stream"), "image": kind.is_some(), "exempt": false,
         "created": mongodb::bson::DateTime::now(), "uploading": true,
     };
+    if game {
+        f.insert("game", true);
+    }
     if let Some(v) = version {
         f.insert("version", v);
     }
@@ -701,19 +711,30 @@ pub async fn delete(req: &Req, id: &str) -> Reply {
     Reply::json(200, "null".into())
 }
 
-/// PUT /api/files/<id> (the right `Files`; JSON `{exempt}`): counted in
-/// its owner's limit or not.
-pub async fn set_exempt(req: &Req, id: &str) -> Reply {
-    if let Err(r) = crate::roles::need(req, Right::Files).await {
-        return r;
-    }
+/// PUT /api/files/<id> (JSON `{exempt}`, the right `Files`: counted in
+/// its owner's limit or not; `{game}`, the right `GameFiles`: the game's
+/// file, shown and never given, or not).
+pub async fn set_flags(req: &Req, id: &str) -> Reply {
     #[derive(Deserialize)]
     struct Set {
-        exempt: bool,
+        exempt: Option<bool>,
+        game: Option<bool>,
     }
-    let Ok(s) = serde_json::from_slice::<Set>(&req.body) else { return Reply::error(400, "{exempt}") };
+    let Ok(s) = serde_json::from_slice::<Set>(&req.body) else { return Reply::error(400, "{exempt} or {game}") };
+    let mut set = doc! {};
+    for (value, key, right) in [(s.exempt, "exempt", Right::Files), (s.game, "game", Right::GameFiles)] {
+        if let Some(v) = value {
+            if let Err(r) = crate::roles::need(req, right).await {
+                return r;
+            }
+            set.insert(key, v);
+        }
+    }
+    if set.is_empty() {
+        return Reply::error(400, "{exempt} or {game}");
+    }
     let Some(c) = files().filter(|_| is_id(id)) else { return Reply::error(404, "no such file") };
-    match c.find_one_and_update(doc! { "_id": id }, doc! { "$set": { "exempt": s.exempt } }).return_document(mongodb::options::ReturnDocument::After).await {
+    match c.find_one_and_update(doc! { "_id": id }, doc! { "$set": set }).return_document(mongodb::options::ReturnDocument::After).await {
         Ok(Some(f)) => Reply::json(200, json(&f).to_string()),
         _ => Reply::error(404, "no such file"),
     }
@@ -756,6 +777,10 @@ pub async fn serve(path: &str) -> Reply {
         let Some(n) = newest(f).await else { return Reply::new(404, "text/plain", "") };
         let name: String = form_urlencoded::byte_serialize(n.get_str("name").unwrap_or("file").as_bytes()).collect::<String>().replace('+', "%20");
         return Reply::redirect(&format!("/files/{}/{name}", n.get_str("_id").unwrap_or("")));
+    }
+    // The game's: never given (each has it in their own game).
+    if f.get_bool("game").unwrap_or(false) {
+        return Reply::new(403, "text/plain", "the game's file: in your own Warcraft III").header("Cache-Control", "no-store".into());
     }
     let (Ok(sha), Ok(kind)) = (f.get_str("sha256"), f.get_str("type")) else { return Reply::new(404, "text/plain", "") };
     let Ok(file) = tokio::fs::File::open(path_of(sha)).await else { return Reply::new(404, "text/plain", "") };

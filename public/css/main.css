@@ -2006,6 +2006,29 @@ lang-switch button {
     color: var(--danger);
 }
 
+.confirm-text {
+    width: 100%;
+    resize: vertical;
+    font: inherit;
+}
+
+.actions .icon-button.done {
+    color: var(--muted);
+}
+
+/* Complaints: which list is shown. */
+section button[aria-pressed="true"] {
+    color: var(--color);
+    background-color: var(--blockBackground);
+    border-color: var(--color);
+}
+
+.report p {
+    margin: 0.4em 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
 .confirm-buttons {
     display: flex;
     gap: 8px;

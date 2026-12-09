@@ -47,7 +47,10 @@ function filesOf(p) {
     return h('div.files', {},
         newest ? h('div.download', {}, h('a', {href: newest.url}, icon('download'), ' ', newest.name), h('span.text-muted', {}, ` ${size(newest.size)} · ${tr('последняя версия {v}', {v: newest.version})}`)) : null,
         images.length ? h('div.images', {}, ...images.map(f => h('a', {href: f.url, target: '_blank'}, h('img', {src: f.url, alt: f.name, loading: 'lazy'})))) : null,
-        ...other.map(f => f.latest
+        ...other.map(f => f.game
+            // The game's: no download (everyone has it in their own game).
+            ? h('div.download', {}, icon('model'), ' ', f.name, h('span.text-muted', {}, ` ${size(f.size)} · ${tr('файл игры — только просмотр')}`))
+            : f.latest
             // A replaced version: its link leads to the newest.
             ? h('div.download', {}, h('a', {href: f.latest.url}, icon('download'), ' ', f.latest.name), h('span.text-muted', {}, ` ${size(f.latest.size)} · ${tr('версия {v}', {v: f.latest.version})} · ${tr('заменила {v}', {v: f.version})}`))
             : h('div.download', {}, h('a', {href: f.url}, icon('download'), ' ', f.name), h('span.text-muted', {}, ` ${size(f.size)}`, f.version ? ` · ${tr('версия {v}', {v: f.version})}` : ''))))
@@ -282,10 +285,22 @@ function actions(p, user, {onReply, onEdit, onPropose, onDeleted}) {
             },
         })
     })
+    const report = button('flag', tr('Пожаловаться'), () => confirmUnder(report.closest('.reply-body, article.post'), {
+        question: tr('Пожаловаться на пост?'),
+        details: [tr('Что не так: нарушены права, правила сайта, другое. Жалобу увидят те, у кого есть право «Жалобы».')],
+        text: tr('Что не так'),
+        button: {icon: 'flag', label: tr('Отправить')},
+        action: async why => {
+            await api(`posts/${p.id}/report`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({why})})
+            report.dataset.tip = tr('Жалоба отправлена.')
+            report.classList.add('done')
+        },
+    }))
     return h('div.actions', {},
         user ? button('reply', tr('Ответить'), onReply) : null,
         p.writers?.includes(user?.id) ? button('edit', tr('Изменить'), onEdit) : user ? button('edit', tr('Предложить правку'), onPropose) : null,
-        user?.id === p.author.id || user?.rights?.includes('delete_posts') ? del : null)
+        user?.id === p.author.id || user?.rights?.includes('delete_posts') ? del : null,
+        user ? report : null)
 }
 
 /** A long post's reply button again at its end (no scrolling up to answer). */

@@ -34,10 +34,14 @@ pub enum Right {
     Translations,
     /// Anyone's posts edited (edits proposed to them taken).
     Edits,
+    /// Files marked the game's (assets.rs: shown, never given; uploaded so).
+    GameFiles,
+    /// Complaints seen and closed (reports.rs).
+    Reports,
 }
 
 /// Every right and its name (the pages', the database's).
-pub const RIGHTS: &[(Right, &str)] = &[(Right::DeletePosts, "delete_posts"), (Right::Tags, "tags"), (Right::Authors, "authors"), (Right::Files, "files"), (Right::Limits, "limits"), (Right::Rights, "rights"), (Right::Translations, "translations"), (Right::Edits, "edits")];
+pub const RIGHTS: &[(Right, &str)] = &[(Right::DeletePosts, "delete_posts"), (Right::Tags, "tags"), (Right::Authors, "authors"), (Right::Files, "files"), (Right::Limits, "limits"), (Right::Rights, "rights"), (Right::Translations, "translations"), (Right::Edits, "edits"), (Right::GameFiles, "game_files"), (Right::Reports, "reports")];
 
 pub struct User {
     pub id: String,

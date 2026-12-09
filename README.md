@@ -939,8 +939,11 @@ editor, World Editor), the assets layer the launcher's and wc3-run's.
    least); a post's page lists the posts with assets alike ("Alike").
    The extension publishes one (wc3-rs `wc3.publishAsset`: a model with
    its own files, the game's left).
-4. The game's mark (`game_files`), no download for them; complaints
-   (`reports`).
+4. Done: a file marked the game's (`game`: `X-Game: 1` on upload or
+   `PUT /api/files/<id> {game}`, the right `game_files`): shown, never
+   given (`/files/...` 403). Complaints of any post (reports.rs: `POST
+   /api/posts/<id>/report {why}`, one open a user's a post); the right
+   `reports` sees and closes them ("Administration"), gone with the post.
 5. 1.26a's models and textures put in (a script, author Blizzard).
 6. The extension: the viewer's variants of each texture, the model
    picker (the game's or the store's).

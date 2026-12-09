@@ -13,9 +13,11 @@ let open = null
 /**
  * A panel under `anchor` asking `question` (`details`: what it is, what
  * follows); `action` run on "Delete" (its error shown in the panel). The
- * same anchor asked again: shut. Escape or "Cancel": shut.
+ * same anchor asked again: shut. Escape or "Cancel": shut. `text`: a
+ * text asked too (its placeholder; `action` gets it, sent only with some);
+ * `button`: another than "Delete" (`{icon, label}`, not the danger look).
  * @param {Element} anchor
- * @param {{question: string, details?: (string | Node)[], action: () => Promise<void>}} o
+ * @param {{question: string, details?: (string | Node)[], text?: string, button?: {icon: string, label: string}, action: (text: string) => Promise<void>}} o
  */
 export function confirmUnder(anchor, o) {
     const again = open?.anchor === anchor
@@ -23,11 +25,17 @@ export function confirmUnder(anchor, o) {
     if (again) return
     const error = h('p.confirm-error', {hidden: true})
     const cancel = h('button', {type: 'button'}, t('Отмена'))
-    const go = h('button.danger', {type: 'button'}, icon('trash'), ' ', t('Удалить'))
+    const go = o.button ? h('button', {type: 'button'}, icon(o.button.icon), ' ', o.button.label) : h('button.danger', {type: 'button'}, icon('trash'), ' ', t('Удалить'))
+    const text = o.text ? h('textarea.confirm-text', {rows: 3, maxlength: 2000, placeholder: o.text}) : null
+    if (text) {
+        go.disabled = true
+        text.addEventListener('input', () => (go.disabled = !text.value.trim()))
+    }
     const panel = h('div.confirm', {role: 'alertdialog', 'aria-label': o.question},
         h('div.confirm-inner', {},
             h('p.confirm-question', {}, o.question),
             ...(o.details ?? []).map(d => h('p.confirm-details', {}, d)),
+            text,
             error,
             h('div.confirm-buttons', {}, go, cancel)))
     const shut = () => {
@@ -45,18 +53,19 @@ export function confirmUnder(anchor, o) {
     go.addEventListener('click', async () => {
         go.disabled = cancel.disabled = true
         try {
-            await o.action()
+            await o.action(text?.value.trim() ?? '')
             shut()
         } catch (e) {
             error.textContent = e.message
             error.hidden = false
             go.disabled = cancel.disabled = false
+            if (text && !text.value.trim()) go.disabled = true
         }
     })
     anchor.after(panel)
     anchor.classList.add('confirming')
     open = {anchor, panel, shut}
     requestAnimationFrame(() => requestAnimationFrame(() => panel.classList.add('shown')))
-    cancel.focus({preventScroll: true})
+    ;(text ?? cancel).focus({preventScroll: true})
     panel.scrollIntoView({block: 'nearest', behavior: 'smooth'})
 }

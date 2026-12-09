@@ -501,8 +501,9 @@ pub async fn sweep() {
             let a = proposals.delete_many(doc! { "post": id }).await;
             let b = proposals.delete_many(doc! { "from": id, "state": "open" }).await;
             let c = r.delete_many(doc! { "post": id }).await;
+            let d = crate::reports::forget(id).await;
             crate::series::linking(id).await;
-            if a.is_err() || b.is_err() || c.is_err() {
+            if a.is_err() || b.is_err() || c.is_err() || !d {
                 continue;
             }
             let _ = g.delete_one(doc! { "_id": id, "sweeping": true }).await;

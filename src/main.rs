@@ -26,6 +26,7 @@ mod pixels;
 mod posts;
 mod proposals;
 mod public;
+mod reports;
 mod roles;
 mod schema;
 mod seo;
@@ -173,7 +174,7 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::GET, "tags/search") => tags::search(req).await,
         (&Method::GET, "files") => files::mine(req).await,
         (&Method::DELETE, p) if p.starts_with("files/") => files::delete(req, &p["files/".len()..]).await,
-        (&Method::PUT, p) if p.starts_with("files/") && json => files::set_exempt(req, &p["files/".len()..]).await,
+        (&Method::PUT, p) if p.starts_with("files/") && json => files::set_flags(req, &p["files/".len()..]).await,
         (&Method::GET, "limits") => files::get_limits(req).await,
         (&Method::PUT, "limits") if json => files::set_limits(req).await,
         (&Method::GET, "tokens") => auth::tokens(req).await,
@@ -199,11 +200,14 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::PUT, p) if p.starts_with("tags/") && json => tags::edit(req, &p["tags/".len()..]).await,
         (&Method::POST, "posts") if json => posts::create(req).await,
         (&Method::GET, "deleted-posts") => history::deleted(req).await,
+        (&Method::GET, "reports") => reports::list(req).await,
+        (&Method::PUT, p) if p.starts_with("reports/") && json => reports::close(req, &p["reports/".len()..]).await,
         (m, p) if p.starts_with("posts/") => match (m, p["posts/".len()..].split_once('/')) {
             (&Method::GET, Some((id, "history"))) => history::list(req, id).await,
             (&Method::GET, Some((id, "source"))) => translations::source(req, id).await,
             (&Method::GET, Some((id, rev))) if rev.starts_with("rev/") => history::one(req, id, &rev["rev/".len()..]).await,
             (&Method::POST, Some((id, "restore"))) if json => history::restore(req, id).await,
+            (&Method::POST, Some((id, "report"))) if json => reports::create(req, id).await,
             (_, Some(_)) => Reply::error(404, "not found"),
             (&Method::GET, None) => posts::one(req, &p["posts/".len()..]).await,
             (&Method::DELETE, None) => posts::delete(req, &p["posts/".len()..]).await,
@@ -250,6 +254,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         said("tags", tags::canonical(&db).await);
         said("files' indexes", files::indexes(&db).await);
         said("assets' indexes", assets::indexes(&db).await);
+        said("reports' indexes", reports::indexes(&db).await);
         said("notifications' indexes", notify::indexes(&db).await);
         said("authors' indexes", authors::indexes(&db).await);
         said("proposals' indexes", proposals::indexes(&db).await);
