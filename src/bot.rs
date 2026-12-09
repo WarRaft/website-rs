@@ -61,6 +61,8 @@ impl Bot for Raft {
 
 /// The bot started (never returns), if DISCORD_BOT_TOKEN is set.
 pub async fn run(db: Database) {
+    // What an older bot kept beside its session: nothing reads it.
+    let _ = db.collection::<Document>(STATE).update_one(doc! { "_id": STATE_ID }, doc! { "$unset": { "bot_user_id": "", "rate_limit": "" } }).await;
     let Ok(token) = std::env::var("DISCORD_BOT_TOKEN") else {
         println!("[bot] off (no DISCORD_BOT_TOKEN)");
         return;
