@@ -460,6 +460,9 @@ pub async fn edit(req: &Req, id: &str) -> Reply {
             _ => None,
         };
         let Some(pr) = pr else { return Reply::error(400, "took: an edit proposed to this post") };
+        if !crate::proposals::from_here(&pr).await {
+            return Reply::error(410, "took: the answer proposing it was deleted");
+        }
         took.push((pr.get_object_id("_id").unwrap_or(id), pr.get_str("by").unwrap_or("").to_string(), t.changes.clone()));
     }
     match store(&c, &was, set, &user.id, how).await {
@@ -771,6 +774,7 @@ pub async fn delete(req: &Req, id: &str) -> Reply {
             crate::proposals::forget(id).await;
             crate::notify::post_gone(id).await;
             crate::declarations::sync(id).await;
+            crate::series::linking(id).await;
             let answers: Vec<ObjectId> = p.get_array("answers").map(|a| a.iter().filter_map(Bson::as_object_id).collect()).unwrap_or_default();
             crate::maps::touched(id, &answers).await;
             Reply::json(200, "null".into())

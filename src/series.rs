@@ -237,6 +237,19 @@ pub async fn sync(id: ObjectId) {
     let _ = c.update_one(doc! { "_id": id }, update).await;
 }
 
+/// The books whose links have `id` (a post deleted or gone for good:
+/// null now) or a null (a post restored: its title found again) kept
+/// again.
+pub async fn linking(id: ObjectId) {
+    let Some(c) = crate::db().map(|d| d.collection::<Document>("post")) else { return };
+    let Ok(cur) = c.find(doc! { "$or": [{ "book_links": id }, { "book_links": mongodb::bson::Bson::Null }] }).projection(doc! { "_id": 1 }).await else { return };
+    for d in cur.try_collect::<Vec<_>>().await.unwrap_or_default() {
+        if let Ok(b) = d.get_object_id("_id") {
+            sync(b).await;
+        }
+    }
+}
+
 /// At start: the indexes of `book_links` and titles, every book's links kept again
 /// (a title linked may be a post made since).
 pub async fn start(db: &mongodb::Database) -> mongodb::error::Result<()> {

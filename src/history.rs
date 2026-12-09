@@ -10,9 +10,12 @@
 //! an old text (`revert`): nothing in it is ever rewritten.
 //!
 //! A deleted post (`post_gone`: the post as it was, who deleted it, when)
-//! is kept [`KEPT_DAYS`] with its history, then both are gone (TTL
-//! indexes); its author or whoever deletes posts restores it till then
-//! (what answers proposed to it and its notifications are not back).
+//! is kept [`KEPT_DAYS`] with its history; its author or whoever deletes
+//! posts restores it till then (its notifications are not back). Then
+//! [`sweep`] (hourly, not exactly at the day) takes it and every tail of
+//! it away: its history, the proposals to it, the open ones from it, the
+//! books' links to it. No TTL: Mongo's would take the post and leave the
+//! tails.
 
 use crate::http::{Reply, Req};
 use futures_util::TryStreamExt;
@@ -36,13 +39,15 @@ fn gone() -> Option<Collection<Document>> {
 }
 
 pub async fn indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
-    let kept = mongodb::options::IndexOptions::builder().expire_after(Duration::from_secs(KEPT_DAYS * 86400)).build();
     let revs = db.collection::<Document>("post_rev");
     revs.create_index(mongodb::IndexModel::builder().keys(doc! { "post": 1, "rev": 1 }).options(mongodb::options::IndexOptions::builder().unique(true).build()).build()).await?;
-    // A deleted post's versions (theirs `gone`: when) go with it.
-    revs.create_index(mongodb::IndexModel::builder().keys(doc! { "gone": 1 }).options(kept.clone()).build()).await?;
     let g = db.collection::<Document>("post_gone");
-    g.create_index(mongodb::IndexModel::builder().keys(doc! { "at": 1 }).options(kept).build()).await?;
+    // The TTL indexes of before (`gone` of the versions, `at` of the
+    // deleted): [`sweep`] does it now, with the tails.
+    let _ = revs.drop_index("gone_1").await;
+    let _ = g.drop_index("at_1").await;
+    revs.create_index(mongodb::IndexModel::builder().keys(doc! { "gone": 1 }).build()).await?;
+    g.create_index(mongodb::IndexModel::builder().keys(doc! { "at": 1 }).build()).await?;
     g.create_index(mongodb::IndexModel::builder().keys(doc! { "post.author": 1 }).build()).await?;
     Ok(())
 }
@@ -421,6 +426,12 @@ pub async fn restore(req: &Req, id: &str) -> Reply {
     if !may(Some(&user), &p) {
         return Reply::error(403, "its author restores it, or whoever deletes posts");
     }
+    // Taken from the sweep first (one write: it or the sweep), so no tail
+    // goes while it's put back. A restore cut short is done again.
+    let claimed = g.update_one(doc! { "_id": id, "sweeping": { "$exists": false } }, doc! { "$set": { "restoring": DateTime::now() } }).await;
+    if !matches!(claimed, Ok(ref u) if u.matched_count == 1) {
+        return Reply::error(410, "gone for good");
+    }
     match db.collection::<Document>("post").insert_one(&p).await {
         Ok(_) => {}
         Err(e) if matches!(*e.kind, mongodb::error::ErrorKind::Write(mongodb::error::WriteFailure::WriteError(ref w)) if w.code == 11000) => {}
@@ -428,6 +439,7 @@ pub async fn restore(req: &Req, id: &str) -> Reply {
     }
     let _ = r.update_many(doc! { "post": id }, doc! { "$unset": { "gone": "" } }).await;
     crate::series::sync(id).await;
+    crate::series::linking(id).await;
     let _ = g.delete_one(doc! { "_id": id }).await;
     let answers: Vec<ObjectId> = p.get_array("answers").map(|a| a.iter().filter_map(mongodb::bson::Bson::as_object_id).collect()).unwrap_or_default();
     crate::maps::touched(id, &answers).await;
@@ -461,6 +473,42 @@ pub async fn deleted(req: &Req) -> Reply {
         })
         .collect();
     Reply::json(200, Value::Array(out).to_string())
+}
+
+/// Hourly: every post deleted [`KEPT_DAYS`] ago gone for good with its
+/// tails, a post at a time. Each claimed first (`sweeping`, one write: a
+/// restore can't take it then), the tails taken, the post's record last:
+/// cut short, the next hour does the rest (each step again the same).
+pub async fn sweep() {
+    let mut tick = tokio::time::interval(Duration::from_secs(3600));
+    loop {
+        tick.tick().await;
+        let (Some(db), Some(g), Some(r)) = (crate::db(), gone(), revs()) else { continue };
+        let now = DateTime::now().timestamp_millis();
+        let before = DateTime::from_millis(now - KEPT_DAYS as i64 * 86400 * 1000);
+        // A restore begun an hour ago and never done: given up.
+        let _ = g.update_many(doc! { "restoring": { "$lt": DateTime::from_millis(now - 3600 * 1000) } }, doc! { "$unset": { "restoring": "" } }).await;
+        let _ = g.update_many(doc! { "at": { "$lt": before }, "restoring": { "$exists": false } }, doc! { "$set": { "sweeping": true } }).await;
+        let ids: Vec<ObjectId> = match g.find(doc! { "sweeping": true }).projection(doc! { "_id": 1 }).await {
+            Ok(cur) => cur.try_collect::<Vec<_>>().await.unwrap_or_default().iter().filter_map(|d| d.get_object_id("_id").ok()).collect(),
+            Err(_) => continue,
+        };
+        let proposals = db.collection::<Document>("proposal");
+        for id in ids {
+            // Proposals to it (nothing to decide them on), the open ones
+            // from it (an answer's: nothing to take); the decided from it
+            // stay, the post they changed's record.
+            let a = proposals.delete_many(doc! { "post": id }).await;
+            let b = proposals.delete_many(doc! { "from": id, "state": "open" }).await;
+            let c = r.delete_many(doc! { "post": id }).await;
+            crate::series::linking(id).await;
+            if a.is_err() || b.is_err() || c.is_err() {
+                continue;
+            }
+            let _ = g.delete_one(doc! { "_id": id, "sweeping": true }).await;
+            println!("[post] {id} gone for good");
+        }
+    }
 }
 
 #[cfg(test)]

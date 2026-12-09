@@ -257,6 +257,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         said("declarations' table", declarations::start(&db).await);
         said("books' links", series::start(&db).await);
         tokio::spawn(files::repair());
+        tokio::spawn(history::sweep());
         tokio::spawn(bot::run(db));
     } else {
         println!("[mongo] off (no MONGO_URL, MONGO_DATABASE): sign-in and the bot too");
@@ -264,7 +265,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     // Only this machine: on the server nginx in front is what's reached
     // from outside.
-    let addr: SocketAddr = ([127, 0, 0, 1], 3000).into();
+    let port = std::env::var("PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(3000);
+    let addr: SocketAddr = ([127, 0, 0, 1], port).into();
     let listener = TcpListener::bind(addr).await?;
     println!("http://{addr}");
 

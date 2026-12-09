@@ -18,7 +18,7 @@ repository is **public**.
   (@Raft by discord-rs), `mcp.rs`, `seo.rs`, `public.rs`, `roles.rs`,
   `import.rs`. Pages: `public/js/*.mjs` (`md.mjs` follows md-rs),
   `public/css/main.css`.
-- **Run here:** `./run.sh` → http://127.0.0.1:3000 (Ctrl+C, run again
+- **Run here:** `./run.sh` → http://127.0.0.1:3000 (`PORT` for another; Ctrl+C, run again
   after a change); the database is `.env`'s (not in git), else this
   machine's MongoDB (`127.0.0.1:27017`, `warraft`); files in
   `target/run/files` (`local.env.sh`). `./new-bot.sh <name>`: a site bot
@@ -443,10 +443,18 @@ and `diff`), `PUT /api/posts/<id>` with `revert: <n>` beside `text`,
 `rev`.
 
 A deleted post is kept 30 days (`post_gone`, the post as it was; its
-versions marked `gone`; both TTL indexes), seen and restored by its
-author or whoever deletes posts (`/files`, "Deleted posts";
-`GET /api/deleted-posts`, `POST /api/posts/<id>/restore`). What answers
-proposed to it and its notifications don't come back.
+versions marked `gone`), seen and restored by its author or whoever
+deletes posts (`/files`, "Deleted posts"; `GET /api/deleted-posts`,
+`POST /api/posts/<id>/restore`). Its notifications don't come back; the
+proposals made by it (an answer) wait, not decided or taken (410) till
+it's back. Then the hourly sweep (`history::sweep`, not Mongo's TTL,
+which would leave the tails) takes it for good with every tail: its
+versions, the proposals to it, the open ones from it (the decided stay,
+the record of the post they changed), the books' links to it
+(`series::linking`, as on deleting and restoring). A post at a time,
+claimed first (`sweeping`; a restore claims it as `restoring`, so the
+two never meet), its record last: cut short, the next hour does the
+rest.
 
 Signing in: `src/auth.rs` (Discord's OAuth2, `identify` only; the
 session a random key in an HttpOnly cookie, only its SHA-256 in
@@ -879,7 +887,8 @@ editor, World Editor), the assets layer the launcher's and wc3-run's.
   checks), again by the launcher before the layer; texture sides powers
   of two, at most 2048 (to be weighed).
 - **Deleting as posts are deleted now** (kept 30 days, restorable,
-  then gone: "History"); a hash's bytes stay while a map names them.
+  then swept with every tail: "History"); a hash's bytes stay while a
+  map names them.
 - **A hash is for ever:** its bytes kept while a published map's
   `assets.bni` names them.
 - **No asset swapped:** every player's files downloaded by the lobby

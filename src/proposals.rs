@@ -238,6 +238,16 @@ pub async fn merge(req: &Req, id: &str) -> Reply {
     Reply::json(200, json!({ "text": text, "states": states.iter().map(|s| s.name()).collect::<Vec<_>>() }).to_string())
 }
 
+/// Whether the answer a proposal was made by (`from`) is there: one
+/// deleted (restorable) proposes nothing till it's back. None: there.
+pub async fn from_here(pr: &Document) -> bool {
+    let Ok(from) = pr.get_object_id("from") else { return true };
+    match posts() {
+        Some(p) => p.find_one(doc! { "_id": from }).projection(doc! { "_id": 1 }).await.ok().flatten().is_some(),
+        None => false,
+    }
+}
+
 /// An edit's changes taken into its post's version `rev` by `by`.
 pub async fn taken(id: ObjectId, rev: i64, changes: &[usize], by: &str) {
     if let Some(c) = proposals() {
@@ -267,6 +277,9 @@ pub async fn put(req: &Req, id: &str) -> Reply {
         Err(_) => None,
     };
     let Some(target) = target else { return Reply::error(404, "the post isn't there") };
+    if !from_here(&pr).await {
+        return Reply::error(410, "the answer proposing it was deleted");
+    }
     // An edit isn't decided: it's taken from, in pieces (merge); voted on.
     if pr.get_str("what") != Ok("edit") && decides(&user, &target, &pr).await {
         return match decide(id, &user, d.accept).await {
