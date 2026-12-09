@@ -17,6 +17,7 @@ export const RIGHT_NAMES = {
     limits: 'Лимиты загрузки',
     game_files: 'Файлы игры',
     reports: 'Жалобы',
+    previews: 'Превью моделей',
 }
 
 /** What each right lets do, in full. */
@@ -30,6 +31,7 @@ export const RIGHT_ABOUT = {
     limits: 'Менять лимиты загрузки файлов на странице «Управление».',
     game_files: 'Отмечать файлы как файлы игры: их показывают, но не дают скачать (у каждого они в своей игре).',
     reports: 'Видеть жалобы на посты и закрывать их на странице «Управление», написав, что сделано.',
+    previews: 'Делать превью моделей у себя: в VS Code командой «WarRaft: Make model previews» (модели игры рисуются из своей игры) — и отправлять их на сайт.',
 }
 
 /** /users' tags beside the rights. */

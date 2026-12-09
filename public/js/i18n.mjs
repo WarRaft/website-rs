@@ -328,6 +328,8 @@ const STRINGS = {
     'выдать до': ['give until', '授予至'],
     'Изменения: выдать {g}, снять {r}': ['Changes: give {g}, take {r}', '更改：授予 {g}，撤下 {r}'],
     'Ваши токены сняты, но эти права у пользователя остались (их выдали и другие): {list}.': ['Your tokens are taken back, but the user keeps these rights (others gave them too): {list}.', '你的令牌已撤销，但该用户仍有这些权限（其他人也授予过）：{list}。'],
+    'Превью моделей': ['Model previews', '模型预览'],
+    'Делать превью моделей у себя: в VS Code командой «WarRaft: Make model previews» (модели игры рисуются из своей игры) — и отправлять их на сайт.': ['Make models’ previews on your own machine: in VS Code by the command “WarRaft: Make model previews” (the game’s models drawn from your own game), and send them to the site.', '在自己的电脑上制作模型预览：在 VS Code 中运行“WarRaft: Make model previews”（游戏模型从你自己的游戏中绘制），并发送到网站。'],
     'Пока ни одного.': ['None yet.', '暂无。'],
     'Права выдаются токенами. Кто их выдал, видно ниже.': ['Rights are given by tokens. Who gave them is shown below.', '权限通过令牌授予。授予者见下方。'],
     'Права выдаёт тот, у кого они есть сами.': ['Rights are given by those who have them.', '权限由拥有它的人授予。'],

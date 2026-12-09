@@ -970,7 +970,17 @@ editor, World Editor), the assets layer the launcher's and wc3-run's.
    (`import-game.sh`, examples/import_game.rs: a bot with `game_files`
    and `files`; each the game's, exempt, a post with `<model></model>` or
    `<texture></texture>`, author Blizzard, `<gamepath>`; resumable by its
-   state file). Written and tried locally; not run on the site yet.
+   state file). Done on the site: 2317 models and their textures.
+   Models' previews (previews.rs): made by those with the right
+   `previews` on their own machines (the extension's "WarRaft: Make model
+   previews", the command palette's: the model viewer draws each from
+   their game, a 256 px square still and `Stand` round as an animated
+   WebP); the site hands models out a few at a time (`GET
+   /api/previews/claim?n=`), each marked taken (`claimed`, free again
+   after 10 minutes), and keeps what's sent (`PUT /api/previews/<key>
+   {still, animation}` or `{failed}`) on the asset: every post of the
+   model shows them (a card's thumbnail goes round while hovered). The
+   game's models only for now.
 
 A post is a model's or a texture's by `<model></model>`,
 `<texture></texture>` (as a map's by `<map></map>`: `kind`, its tag

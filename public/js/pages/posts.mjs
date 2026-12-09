@@ -83,6 +83,11 @@ function alikeOf(p) {
  * the minimap side by side, above the text.
  */
 function pictures(p) {
+    // A model's: its preview going round (previews.rs), else its still.
+    if (p.animation || (p.preview && p.tags.some(t => t.id === 'model'))) {
+        const f = p.animation ?? p.preview
+        return h('div.map-pictures', {}, h('figure.map-picture', {}, h('img', {src: f.url, alt: tr('Превью'), width: 256, height: 256, loading: 'lazy'})))
+    }
     if (!p.preview && !p.minimap) return null
     const one = (f, caption) => f && h('figure.map-picture', {},
         h('a', {href: f.url, target: '_blank'}, h('img', {src: f.url, alt: caption, width: 256, height: 256, loading: 'lazy'})),
@@ -96,8 +101,14 @@ export function card(p) {
     const text = plain(p.text)
     const head = p.title ?? (text.length > 140 ? text.slice(0, 140) + '…' : text)
     const thumb = p.preview ?? p.minimap
-    return h(`article.card.block${thumb ? '.with-thumb' : ''}`, {},
-        thumb ? h('a.card-thumb', {href: `/post/${p.id}`, tabindex: -1}, h('img', {src: thumb.url, alt: '', width: 64, height: 64, loading: 'lazy'})) : null,
+    // A model's goes round while hovered (its animation, previews.rs).
+    const img = thumb ? h('img', {src: thumb.url, alt: '', width: 64, height: 64, loading: 'lazy'}) : null
+    const moving = p.animation && img ? {
+        onpointerenter: () => { img.src = p.animation.url },
+        onpointerleave: () => { img.src = thumb.url },
+    } : {}
+    return h(`article.card.block${thumb ? '.with-thumb' : ''}`, moving,
+        thumb ? h('a.card-thumb', {href: `/post/${p.id}`, tabindex: -1}, img) : null,
         h('div.card-head', {}, h('a.card-title', {href: `/post/${p.id}`}, head), versionBadge(p)),
         h('div.meta.text-muted', {},
             byline(p.author), ' · ', when(p.created),

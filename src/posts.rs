@@ -75,7 +75,19 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
             let at = all.iter().position(|f| id.is_some() && f["id"].as_str() == id.as_deref())?;
             Some(all.remove(at))
         };
-        let (preview, minimap) = (take(&pictures[0]), take(&pictures[1]));
+        let (mut preview, minimap) = (take(&pictures[0]), take(&pictures[1]));
+        // A model's: its asset's (previews.rs), the still and its animation.
+        let mut animation = None;
+        if preview.is_none() && p.get_str("kind") == Ok("model") {
+            let keys: Vec<String> = all.iter().filter_map(|f| f["asset"].as_str().map(String::from)).collect();
+            if let Some((still, anim)) = crate::previews::of(&keys).await.into_values().next() {
+                let ids: Vec<Bson> = std::iter::once(&still).chain(&anim).cloned().map(Bson::String).collect();
+                let got = crate::files::json_of(&ids).await;
+                let find = |id: &str| got.iter().find(|f| f["id"].as_str() == Some(id)).cloned();
+                preview = find(&still);
+                animation = anim.as_deref().and_then(find);
+            }
+        }
         // A map's: its newest version, wherever it is in its thread.
         let map = p.get_array("tags").is_ok_and(|t| t.iter().any(|t| t.as_str() == Some("map")));
         let latest = match (map, p.get_str("author"), p.get_object_id("_id")) {
@@ -91,13 +103,13 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
             (Some((n, _)), Ok(id)) => Some(crate::declarations::used_in(n, id).await),
             _ => None,
         };
-        out.push((all, preview, minimap, latest, crate::authors::writers(p).await, used_in, native.map(|(_, d)| d)));
+        out.push((all, preview, minimap, animation, latest, crate::authors::writers(p).await, used_in, native.map(|(_, d)| d)));
     }
     let mut out = out.into_iter();
     Value::Array(
         list.iter()
             .map(|p| {
-                let (files, preview, minimap, latest, writers, used_in, native) = out.next().unwrap_or_default();
+                let (files, preview, minimap, animation, latest, writers, used_in, native) = out.next().unwrap_or_default();
                 let author = p.get_str("author").unwrap_or("");
                 json!({
                     "id": p.get_object_id("_id").map(|o| o.to_hex()).unwrap_or_default(),
@@ -118,6 +130,8 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
                     "files": files,
                     "preview": preview,
                     "minimap": minimap,
+                    // A model's preview going round (previews.rs).
+                    "animation": animation,
                     // Who made it (its `<author>`s), as written.
                     "credits": p.get_array("credits").map(|a| a.iter().filter_map(Bson::as_str).collect::<Vec<_>>()).unwrap_or_default(),
                     // The game's paths it replaces: their keys (assets.rs).

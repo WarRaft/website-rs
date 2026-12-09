@@ -26,6 +26,7 @@ mod pixels;
 mod posts;
 mod proposals;
 mod public;
+mod previews;
 mod reports;
 mod roles;
 mod schema;
@@ -152,6 +153,8 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::GET, "posts") => posts::list(req).await,
         (&Method::GET, "titles") => posts::titles(req).await,
         (&Method::GET, "links") => posts::links(req).await,
+        (&Method::GET, "previews/claim") => previews::claim(req).await,
+        (&Method::PUT, p) if json && p.starts_with("previews/") => previews::put(req, &p["previews/".len()..]).await,
         (&Method::GET, p) if p.starts_with("assets/") && p.ends_with("/alike") => assets::alike(&p["assets/".len()..p.len() - "/alike".len()]).await,
         (&Method::GET, "declarations") => declarations::list(req).await,
         (&Method::GET, "declarations/all") => declarations::all().await,
