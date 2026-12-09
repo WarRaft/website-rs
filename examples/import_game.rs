@@ -63,6 +63,20 @@ async fn main() {
     let http = reqwest::Client::new();
     let site = site.trim_end_matches('/');
     let save = |s: &State| std::fs::write(state_path, serde_json::to_vec_pretty(s).unwrap()).expect("the state file");
+    // The rights first: nothing uploaded that couldn't be finished.
+    let me: Value = match http.get(format!("{site}/api/me")).bearer_auth(token).send().await {
+        Ok(r) => r.json().await.unwrap_or(Value::Null),
+        Err(e) => {
+            eprintln!("{site}: {e}");
+            std::process::exit(1);
+        }
+    };
+    let rights: Vec<&str> = me["rights"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+    let lacking: Vec<&str> = ["game_files", "files"].into_iter().filter(|r| !rights.contains(r)).collect();
+    if !lacking.is_empty() {
+        eprintln!("{}: the token's user lacks the rights {}", me["name"].as_str().unwrap_or("?"), lacking.join(", "));
+        std::process::exit(1);
+    }
     eprintln!("{} models", names.len());
 
     // An upload (the game's, exempt) and its post: kept in the state.
