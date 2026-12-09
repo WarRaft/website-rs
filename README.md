@@ -935,8 +935,9 @@ editor, World Editor), the assets layer the launcher's and wc3-run's.
    `<key>.<ext>`, the rest (the game's) as written; its record in
    `asset` (parts, `uses`, `paths`, a texture's perceptual hashes), gone
    with its blob. `GET /api/assets/<key>/alike`: models by shared parts,
-   textures by perceptual bits. Next: the page's "like this", the
-   extension's upload.
+   textures by perceptual bits (models: 10% of their parts shared at
+   least); a post's page lists the posts with assets alike ("Alike").
+   Next: the extension's upload.
 4. The game's mark (`game_files`), no download for them; complaints
    (`reports`).
 5. 1.26a's models and textures put in (a script, author Blizzard).

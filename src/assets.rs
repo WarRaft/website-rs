@@ -155,11 +155,16 @@ pub async fn named(given: &str) -> Result<HashMap<String, (String, String)>, Str
 /// The most assets "alike" gives.
 const ALIKE: usize = 50;
 
+/// The least share of parts two models alike have (below: a common
+/// sequence's length, a texture: nothing of the model).
+const MODEL_ALIKE: f64 = 0.1;
+
 /// GET /api/assets/<key>/alike: the assets like it, the likest first:
-/// models by the parts they share (the share of either's parts), textures
+/// models by the parts they share (the share of either's parts, at least
+/// [`MODEL_ALIKE`]), textures
 /// by their perceptual hashes (bits differing, light and alpha: at most
-/// 16). Each `{key, kind, score, files}`: `files` the uploads of it (for
-/// their posts).
+/// 16). Each `{key, kind, score, posts}`: `posts` those with an upload
+/// of it (`{id, title}`, newest first; an asset in none left out).
 pub async fn alike(key: &str) -> crate::http::Reply {
     use crate::http::Reply;
     use futures_util::TryStreamExt;
@@ -184,7 +189,10 @@ pub async fn alike(key: &str) -> crate::http::Reply {
                 let theirs: std::collections::HashSet<String> = d.get_array("parts").map(|a| a.iter().filter_map(Bson::as_str).map(String::from).collect()).unwrap_or_default();
                 let shared = theirs.iter().filter(|p| mine.contains(p)).count();
                 let all = mine.len() + theirs.len() - shared;
-                found.push((d.get_str("_id").unwrap_or("").into(), "model", if all == 0 { 0.0 } else { shared as f64 / all as f64 }));
+                let score = if all == 0 { 0.0 } else { shared as f64 / all as f64 };
+                if score >= MODEL_ALIKE {
+                    found.push((d.get_str("_id").unwrap_or("").into(), "model", score));
+                }
             }
         }
         "texture" => {
@@ -206,11 +214,24 @@ pub async fn alike(key: &str) -> crate::http::Reply {
     found.truncate(ALIKE);
     let keys: Vec<&String> = found.iter().map(|f| &f.0).collect();
     let files = crate::files::of_shas(&keys.iter().map(|k| k.to_string()).collect::<Vec<_>>()).await;
+    let ids: Vec<&str> = files.iter().filter_map(|f| f.get_str("_id").ok()).collect();
+    let posts: Vec<Document> = match crate::db() {
+        Some(db) => match db.collection::<Document>("post").find(doc! { "files": { "$in": &ids } }).projection(doc! { "title": 1, "files": 1 }).sort(doc! { "_id": -1 }).limit(500).await {
+            Ok(cur) => cur.try_collect().await.unwrap_or_default(),
+            Err(_) => Vec::new(),
+        },
+        None => Vec::new(),
+    };
     let out: Vec<serde_json::Value> = found
         .iter()
-        .map(|(k, kind, score)| {
+        .filter_map(|(k, kind, score)| {
             let of: Vec<&str> = files.iter().filter(|f| f.get_str("sha256").ok() == Some(k.as_str())).filter_map(|f| f.get_str("_id").ok()).collect();
-            serde_json::json!({ "key": k, "kind": kind, "score": score, "files": of })
+            let in_posts: Vec<serde_json::Value> = posts
+                .iter()
+                .filter(|p| p.get_array("files").is_ok_and(|a| a.iter().any(|x| x.as_str().is_some_and(|x| of.contains(&x)))))
+                .map(|p| serde_json::json!({ "id": p.get_object_id("_id").map(|o| o.to_hex()).unwrap_or_default(), "title": p.get_str("title").ok() }))
+                .collect();
+            (!in_posts.is_empty()).then(|| serde_json::json!({ "key": k, "kind": kind, "score": score, "posts": in_posts }))
         })
         .collect();
     Reply::json(200, serde_json::Value::Array(out).to_string())

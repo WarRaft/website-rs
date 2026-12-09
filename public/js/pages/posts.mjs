@@ -54,6 +54,28 @@ function filesOf(p) {
 }
 
 /**
+ * The posts with assets like its own (src/assets.rs `alike`: models by
+ * the parts they share, textures by what they show), each with how much:
+ * filled in when they come; nothing if none.
+ */
+function alikeOf(p) {
+    const keys = [...new Set((p.files ?? []).map(f => f.asset).filter(Boolean))]
+    if (!keys.length) return null
+    const box = h('section.alike')
+    Promise.all(keys.map(k => api(`assets/${k}/alike`).catch(() => []))).then(lists => {
+        const seen = new Map()
+        for (const a of lists.flat())
+            for (const q of a.posts)
+                if (q.id !== p.id && !(seen.get(q.id)?.score >= a.score)) seen.set(q.id, {...q, score: a.score})
+        if (!seen.size) return
+        box.append(h('h3.text-muted', {}, tr('Похожие')), h('ul', {},
+            ...[...seen.values()].sort((a, b) => b.score - a.score).map(q =>
+                h('li', {}, h('a', {href: `/post/${q.id}`}, q.title ?? q.id), h('span.text-muted', {}, ` · ${Math.round(q.score * 100)}%`)))))
+    })
+    return box
+}
+
+/**
  * A map's pictures in its post: the preview (a map may have none) and
  * the minimap side by side, above the text.
  */
@@ -559,6 +581,7 @@ export async function post(main, id) {
         pictures(p),
         p.text ? render(p.shown?.text ?? p.text, {post: p.id, by: p.author?.id}) : null,
         filesOf(p),
+        alikeOf(p),
         p.tags.length ? h('div.tags', {}, ...p.tags.map(t => tagLink([t]))) : null,
         usedIn(p),
         (p.text?.length ?? 0) > LONG ? replyFoot(user, () => replyUnder(head, p.id, 0)) : null)

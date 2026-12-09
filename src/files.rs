@@ -281,6 +281,8 @@ pub fn json(f: &Document) -> Value {
         "replaced_by": f.get_str("replaced_by").ok(),
         "removes": f.get_datetime("replaced").ok().map(|d| d.timestamp_millis() + KEEP_DAYS * 86_400_000),
         "gone": f.get_bool("gone").unwrap_or(false),
+        // Uploaded as an asset: its key (assets.rs).
+        "asset": (f.get_str("as").ok() == Some("asset")).then(|| f.get_str("sha256").ok()).flatten(),
     })
 }
 
@@ -297,7 +299,6 @@ async fn newest(f: Document) -> Option<Document> {
     None
 }
 
-/// The files of these ids (the ones there), by id.
 /// Bytes' SHA-256, hex.
 pub fn sha_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
@@ -312,6 +313,7 @@ pub async fn of_shas(shas: &[String]) -> Vec<Document> {
     }
 }
 
+/// The files of these ids (the ones there), by id.
 pub async fn by_ids(ids: &[String]) -> Vec<Document> {
     let Some(c) = files() else { return Vec::new() };
     match c.find(doc! { "_id": { "$in": ids }, "uploading": { "$ne": true } }).await {
