@@ -188,12 +188,13 @@ export async function kindTiles(main, title, kind) {
     main.append(h('h1', {}, title))
     document.querySelector('.new-post').href = `/new?kind=${kind}`
     const href = list => list.length ? `${location.pathname}?tags=${list.map(t => encodeURIComponent(t.id)).join(',')}` : location.pathname
-    if (tags.length) main.append(h('div.tags.chain', {}, ...tags.map(t =>
-        h('a.tag.chosen', {href: href(tags.filter(x => x !== t)), 'data-tip': tr('Убрать')}, '#' + t.name, ' ×'))))
+    // Chips: the chosen ones filled (× takes one off), the others each
+    // with how many it'd leave.
     const more = await api(`tags?with=${[kind, ...tags.map(t => t.id)].map(encodeURIComponent).join(',')}`).catch(() => [])
     const offered = more.filter(t => t.id !== kind && !tags.some(x => x.id === t.id))
-    if (offered.length) main.append(h('div.tags.narrow', {}, ...offered.map(t =>
-        h('a.tag', {href: href([...tags, t]), 'data-tip': tr('{n} с этим тегом', {n: t.count})}, '#' + t.name, h('span.tag-count', {}, String(t.count))))))
+    if (tags.length || offered.length) main.append(h('div.chips', {},
+        ...tags.map(t => h('a.chip.chosen', {href: href(tags.filter(x => x !== t)), 'data-tip': tr('Убрать')}, t.name, icon('close'))),
+        ...offered.map(t => h('a.chip', {href: href([...tags, t])}, t.name, h('span.chip-count', {}, String(t.count))))))
     await postList(main, {kind, tags: tags.map(t => t.id), tiles: true})
 }
 

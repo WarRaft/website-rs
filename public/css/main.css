@@ -2945,12 +2945,54 @@ a.tile:hover {
     white-space: nowrap;
 }
 
-.tags.chain {
-    margin-bottom: 8px;
+/* A kind's tiles narrowed by tags (posts.mjs kindTiles): chips, the
+   chosen ones filled, the others with how many they'd leave. */
+.chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: var(--gap);
 }
 
-.tag.chosen {
-    outline: 1px solid var(--link);
+.chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 6px 4px 12px;
+    border-radius: 999px;
+    background: var(--blockBackground);
+    color: var(--color);
+    font-size: 0.9em;
+    line-height: 1.4;
+    text-decoration: none;
+    border: 1px solid transparent;
+}
+
+.chip:hover {
+    border-color: var(--link);
+    text-decoration: none;
+}
+
+.chip-count {
+    min-width: 1.6em;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: color-mix(in oklch, var(--color) 12%, transparent);
+    color: var(--muted);
+    font-size: 0.85em;
+    text-align: center;
+}
+
+.chip.chosen {
+    padding-right: 8px;
+    background: var(--link);
+    color: var(--background);
+}
+
+.chip.chosen .icon {
+    width: 12px;
+    height: 12px;
+    opacity: 0.8;
 }
 
 .asset-links {
