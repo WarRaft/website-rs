@@ -2242,8 +2242,13 @@ a.credit {
     cursor: default;
 }
 
-.toggle input:disabled + .switch {
-    opacity: .5;
+/* Locked (on or off alike): its colour kept, so what it is reads as
+   ever; a cross on the knob says it can't be switched. */
+.toggle input:disabled + .switch::after {
+    background:
+        linear-gradient(45deg, transparent calc(50% - 1px), var(--muted) calc(50% - 1px), var(--muted) calc(50% + 1px), transparent calc(50% + 1px)) center / 9px 9px no-repeat,
+        linear-gradient(-45deg, transparent calc(50% - 1px), var(--muted) calc(50% - 1px), var(--muted) calc(50% + 1px), transparent calc(50% + 1px)) center / 9px 9px no-repeat,
+        var(--blockBackground);
 }
 
 /* /users: a user a row, their tags under the name. */
