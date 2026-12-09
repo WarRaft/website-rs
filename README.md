@@ -29,6 +29,7 @@ repository is **public**.
   production yet, but **deploy only with the user's OK**.
 - **Related:** md-rs (Markdown rules, the server's truth), wc3-host (the
   host bot, built in), discord-rs, wc3-launcher (the lobby's client).
+- **Planned:** the asset store ("Asset store": decided and open).
 
 ## Rules
 
@@ -790,6 +791,103 @@ only its hash; kept till it's revoked: VS Code signs in once) and sends
 it to `vscode://warraft.wc3/auth`. The extension sends it as
 `Authorization: Bearer`; it does what the user does but make tokens. The
 user's tokens are at `/files`, when each was last used (revoked there).
+
+## Asset store (planned)
+
+Not built yet: what's decided and what's still open, to be talked over
+before any code. The store is the site's; the model picker is wc3-rs's
+(object editor, World Editor), the assets layer the launcher's and
+wc3-run's.
+
+### Decided
+
+- **Models and textures first.** The game's own 1.26 models are in it
+  too, author Blizzard: what a retexture is made for.
+- **A texture is known by its pixels:** the hash of what it shows
+  (`pixels1`, as `src/pixels.rs`), not of its file, so the same picture
+  in another BLP (other compression, other mipmaps) is the same texture.
+- **A model names its textures by hash**, the path in the model just the
+  hash (`<hash>.blp`), from the root: no folder, no prefix (the game has
+  no such names). An upload's model is rewritten so; replaceable
+  textures (team colour, glow, trees: no path) left as they are.
+- **A model is cut into its parts, each hashed and kept apart**, to find
+  models like it.
+- **A retexture is a texture said to fit a model** (its slot): anyone
+  making one finds the model's texture and marks theirs compatible; the
+  model viewer shows every texture that fits each slot, to look at the
+  model in it.
+- **Picking a model anywhere one is named** (object editor, triggers,
+  World Editor) opens one window: the game's files or the store.
+- **`assets.bni` in a map** says what models it uses with which
+  textures, so one model is read with different sets of textures (the
+  Blademaster with texture A for one unit, B for another) and the user
+  does nothing by hand. The launcher, finding it, adds a layer to where
+  the game's files are looked up.
+- **A portrait is a model said to be another's portrait** (the portrait
+  camera mostly does without them now).
+
+### Open
+
+1. **The game's files on a public site.** Hosting Blizzard's models and
+   textures is redistributing them. The other way: the store keeps only
+   their hashes, parts and what fits them; the bytes come from the
+   user's own 1.26 (the launcher, wc3-rs know where it is). The site's
+   own viewer then shows pictures made of them (renders), not the
+   files.
+2. **The texture's hash exactly:** of the first mipmap only? The same
+   pixels must give the same hash on the server and every client: a
+   JPEG BLP decoded by one decoder (libjpeg-turbo, a version kept), or
+   hashes differ.
+3. **Which file a hash serves:** several BLPs may show the same pixels.
+   One served (the first, the smallest?), the rest's uploads pointing at
+   it?
+4. **The extension in the path:** the game loads a texture by its path's
+   extension (`.blp`, `.tga`), so `<hash>.blp`; a TGA upload made a BLP
+   or kept `<hash>.tga`? Reforged's DDS: later, or now too?
+5. **A model's own hash:** of its bytes after the rewrite? MDL uploads
+   made MDX (one form, one hash)? Version 800 only (1.26), or 900+
+   (Reforged) kept apart?
+6. **The parts and "like it":** a top-level chunk's hash (`GEOS` holds
+   every geoset) finds only copies. Hash each geoset, material,
+   sequence, the bone tree, made canonical (vertices rounded, order
+   that means nothing sorted): models alike share most parts, and how
+   many they share is how alike. A coarser hash too (a geoset's vertex
+   count and size, sequences' names and lengths) for edits.
+7. **What "fits" is:** a slot (a model's texture index) or a set (a
+   skin: a retexture often changes several textures together)? Who may
+   say it (anyone; the model's or the texture's author; proposals as
+   for tags)? Checked by nothing but a picture of the model in it?
+8. **`assets.bni`'s form:** a section a model the map uses, by the path
+   object data names (`[Units\Orc\BladeMasterB.mdx] model=<hash>
+   texture3=<hash> portrait=<hash>`)? Who names that path (the picker:
+   the model's name and the skin's?) Where in a project (a root's file)
+   and in the map (its root).
+9. **The layer at run time:** wc3-run reads archives as Storm does but
+   has no files of its own yet: a virtual archive over the game's (a
+   model made with its textures' paths when it's read), or the launcher
+   writing a patch MPQ before the game starts?
+10. **Without the launcher** (the plain 1.26, other clients) the map
+   has no such files: a build that puts what `assets.bni` says into the
+   map (the models rewritten, the textures in), to publish anywhere.
+11. **A game:** every player needs the files before it starts (the
+   lobby downloads them, as the map); they're outside the map, so its
+   checksum doesn't change. Pictures only, no desync.
+12. **Files a model names besides textures:** emitters' models and
+   textures, ribbons'; rewritten by hash too? Sounds (SLK, not the
+   model): later.
+13. **Posts:** a model of the store a post (its page, comments,
+   versions) or entries of a catalogue? The game's thousands as posts?
+   Uploads from the site and from VS Code ("Publish to WarRaft"), the
+   limits as now (bytes the site has counted at nothing).
+14. **Safety:** a broken model crashes the game: parsed and sanity
+   tested on upload (the viewer's checks), again by the launcher before
+   the layer. Caps: texture sizes (powers of two, at most?), polygons?
+15. **Gone:** a hash never changes; a deleted post's files kept while a
+   published map's `assets.bni` names them?
+16. **Credits:** every hash has its author; a map's credits made of its
+   `assets.bni` (the lobby, the map's page).
+17. **Search:** names (a game model's from the units using it), tags,
+   "like this", "fits this".
 
 ## Links
 
