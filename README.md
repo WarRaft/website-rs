@@ -186,9 +186,8 @@ Rights (`src/roles.rs`): each an action, given and taken one by one
 `tags` (names, spellings, merging; tag proposals decided), `authors`
 (the authors' table; author proposals decided), `files` (anyone's
 deleted, marked exempt), `limits` (the upload limits), `rights` (giving
-and taking rights, of those without it: not one's own, not another
-giver's; only the rights the giver has themselves, and one taken from
-the giver later stays with those they gave it to). Anyone signed in
+and taking rights, anyone's: only the rights the giver has themselves,
+and one taken from the giver later stays with those they gave it to). Anyone signed in
 posts, edits and deletes their own posts and proposes changes to
 others'. The one role is superadmin (`superadmin: true`, set only in
 the database by hand): no right by itself, but sure to set its own
