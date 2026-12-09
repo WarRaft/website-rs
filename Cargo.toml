@@ -39,5 +39,7 @@ tokio-tungstenite = { version = "0.28", default-features = false, features = ["h
 similar = "3.2.1"
 
 [dev-dependencies]
-# The game's models read for the asset store (examples/import_game.rs).
+# The game's models read for the asset store (examples/import_game).
 storm-rs = { path = "../storm-rs" }
+# The game's tables read for its models' names and tags (examples/import_game/game_data.rs).
+slk-rs = { path = "../slk-rs" }

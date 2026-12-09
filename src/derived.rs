@@ -47,7 +47,21 @@ impl Recipe {
 /// WebP) at most 1200 px wide.
 pub const LINK: Recipe = Recipe { name: "link", version: 1, ext: "jpg", kind: "image/jpeg", image: true, make: link_jpeg };
 
-const RECIPES: [&Recipe; 1] = [&LINK];
+/// A texture as a picture (its tile on the site): its first mip (what
+/// 1.26a draws: blp-rs `key`), at most 256 px a side, a PNG (its alpha kept).
+pub const TEXTURE: Recipe = Recipe { name: "texture", version: 1, ext: "png", kind: "image/png", image: false, make: texture_png };
+
+const RECIPES: [&Recipe; 2] = [&LINK, &TEXTURE];
+
+fn texture_png(from: &Path) -> Result<Vec<u8>, String> {
+    let bytes = std::fs::read(from).map_err(|e| e.to_string())?;
+    let img = blp::key::first_mip(&bytes).map_err(|e| format!("not a texture: {e:?}"))?;
+    let img = image::DynamicImage::ImageRgba8(img);
+    let img = if img.width() > 256 || img.height() > 256 { img.resize(256, 256, image::imageops::FilterType::Lanczos3) } else { img };
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+    Ok(out.into_inner())
+}
 
 fn link_jpeg(from: &Path) -> Result<Vec<u8>, String> {
     // Kept by its hash (no extension): the type by its bytes.

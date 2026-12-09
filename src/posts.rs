@@ -88,6 +88,13 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
                 animation = anim.as_deref().and_then(find);
             }
         }
+        // A texture's: its picture (derived.rs), as a tile shows it.
+        if preview.is_none() && p.get_str("kind") == Ok("texture")
+            && let Some(k) = all.iter().find_map(|f| f["asset"].as_str())
+            && let Some(url) = crate::assets::texture_url(k).await
+        {
+            preview = Some(json!({ "url": url }));
+        }
         // A map's: its newest version, wherever it is in its thread.
         let map = p.get_array("tags").is_ok_and(|t| t.iter().any(|t| t.as_str() == Some("map")));
         let latest = match (map, p.get_str("author"), p.get_object_id("_id")) {
@@ -336,6 +343,16 @@ pub async fn one(req: &Req, id: &str) -> Reply {
     let contents: Vec<String> = crate::series::items(&post).await.into_iter().flatten().map(|i| i.to_hex()).collect();
     let shown = shown(&post, req).await;
     let mut post = to_json(vec![post], &lang).await[0].clone();
+    // A model's textures, a texture's models (assets.rs): shown under it.
+    let keys: Vec<String> = post["files"].as_array().into_iter().flatten().filter_map(|f| f["asset"].as_str().map(String::from)).collect();
+    match post["tags"].as_array().map(|t| t.iter().any(|t| t["id"] == "model")).zip(post["tags"].as_array().map(|t| t.iter().any(|t| t["id"] == "texture"))) {
+        Some((true, _)) if !keys.is_empty() => post["textures"] = json!(crate::assets::textures_of(&keys[0]).await),
+        Some((_, true)) => {
+            let paths: Vec<String> = post["gamepaths"].as_array().into_iter().flatten().filter_map(|g| g.as_str().map(String::from)).collect();
+            post["used_by"] = json!(crate::assets::models_using(&paths, &keys).await);
+        }
+        _ => {}
+    }
     post["lang"] = shown.0;
     post["shown"] = shown.1;
     post["translations"] = shown.2;

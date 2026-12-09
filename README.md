@@ -983,6 +983,24 @@ editor, World Editor), the assets layer the launcher's and wc3-run's.
    and `files`; each the game's, exempt, a post with `<model></model>` or
    `<texture></texture>`, author Blizzard, `<gamepath>`; resumable by its
    state file). Done on the site: 2317 models and their textures.
+   Their texts from the game's tables (examples/import_game/game_data.rs):
+   a unit's name and tooltip (UnitStrings; a campaign hero "Thrall (Far
+   Seer)"; a model shared, the melee's name, the rest "Also:"), its
+   tags its race, unit/hero/building, portrait, campaign (only if only
+   the campaign has it); a doodad's or a destructable's name, its
+   category's and tilesets' tags (WorldEditData, tags.json names them);
+   variations, dead trees, portraits named after theirs, cliffs by
+   their corners. A texture: its models' tags. `--update` writes the
+   posts done again as they'd be now (only those that differ).
+   Models and Textures are tiles (`kindTiles`: a square picture, a
+   texture's its first mip, derived.rs `texture`), narrowed by a chain
+   of tags (`?tags=a,b`, the next offered by `tags?with=`). A model's
+   post shows its textures (`textures`: the game's paths it names to
+   their posts by `<gamepath>`, those uploaded with it by key); a
+   texture's the models using it (`used_by`, the asset's `path_keys`
+   and `uses`). "Open in VS Code" (`vscode://WarRaft.wc3/open?site=&post=`):
+   the extension opens the game's from a picked project's game, an
+   uploaded one downloaded with its textures.
    Models' previews (previews.rs): made by those with the right
    `previews` on their own machines (the extension's "WarRaft: Make model
    previews", the command palette's: the model viewer draws each from

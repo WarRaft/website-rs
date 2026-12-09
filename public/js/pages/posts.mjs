@@ -118,6 +118,22 @@ export function card(p) {
         p.tags.length ? h('div.tags', {}, ...p.tags.map(t => tagLink([t]))) : null)
 }
 
+/**
+ * A model or a texture in a list: a square tile, its picture (a model's
+ * preview, going round while hovered; a texture's own) over its title.
+ */
+export function tile(p) {
+    const pic = p.preview ?? p.minimap
+    const img = pic ? h('img', {src: pic.url, alt: '', loading: 'lazy'}) : null
+    const moving = p.animation && img ? {
+        onpointerenter: () => { img.src = p.animation.url },
+        onpointerleave: () => { img.src = pic.url },
+    } : {}
+    return h('a.tile', {href: `/post/${p.id}`, ...moving},
+        h('span.tile-pic', {}, img ?? icon(p.tags.some(t => t.id === 'texture') ? 'image' : 'model')),
+        h('span.tile-title', {}, p.title ?? '…'))
+}
+
 /** Posts with all `tags` (none: all; by `author` if given), newest first, more on asking. */
 /**
  * Posts as cards, 50 at a time: `tags` all of them, `author` posted by
@@ -125,8 +141,8 @@ export function card(p) {
  * `hidden` without the user's hidden sets of tags (the New list's).
  * @param {{tags?: string[], author?: string, credit?: string, hidden?: boolean}} o
  */
-export async function postList(box, {tags = [], author, credit, hidden, kind} = {}) {
-    const list = h('div.cards')
+export async function postList(box, {tags = [], author, credit, hidden, kind, tiles} = {}) {
+    const list = h(tiles ? 'div.tiles' : 'div.cards')
     box.append(list)
     let last = null
     /** The next page; whether there may be more. */
@@ -146,7 +162,7 @@ export async function postList(box, {tags = [], author, credit, hidden, kind} = 
             return false
         }
         if (!items.length && !last) list.append(h('p.text-muted', {}, tr('Постов пока нет.')))
-        list.append(...items.map(card))
+        list.append(...items.map(tiles ? tile : card))
         last = items.at(-1)?.id
         return items.length === 50
     }
@@ -159,6 +175,28 @@ export async function postList(box, {tags = [], author, credit, hidden, kind} = 
  * many posts it'd find), the posts.
  * @param {string[]} ids the tags (canonical ids)
  */
+/**
+ * A kind's page of tiles (Models, Textures): its posts, narrowed by a
+ * chain of tags (`?tags=a,b`: all of them), each taken off by its ×;
+ * the tags its posts have beside them added to the chain (how many
+ * it'd find).
+ */
+export async function kindTiles(main, title, kind) {
+    const chain = (new URLSearchParams(location.search).get('tags') ?? '').split(',').filter(Boolean)
+    const tags = chain.length ? await tagsOf(chain) : []
+    document.title = `${title} · WarRaft`
+    main.append(h('h1', {}, title))
+    document.querySelector('.new-post').href = `/new?kind=${kind}`
+    const href = list => list.length ? `${location.pathname}?tags=${list.map(t => encodeURIComponent(t.id)).join(',')}` : location.pathname
+    if (tags.length) main.append(h('div.tags.chain', {}, ...tags.map(t =>
+        h('a.tag.chosen', {href: href(tags.filter(x => x !== t)), 'data-tip': tr('Убрать')}, '#' + t.name, ' ×'))))
+    const more = await api(`tags?with=${[kind, ...tags.map(t => t.id)].map(encodeURIComponent).join(',')}`).catch(() => [])
+    const offered = more.filter(t => t.id !== kind && !tags.some(x => x.id === t.id))
+    if (offered.length) main.append(h('div.tags.narrow', {}, ...offered.map(t =>
+        h('a.tag', {href: href([...tags, t]), 'data-tip': tr('{n} с этим тегом', {n: t.count})}, '#' + t.name, h('span.tag-count', {}, String(t.count))))))
+    await postList(main, {kind, tags: tags.map(t => t.id), tiles: true})
+}
+
 export async function tagged(main, title, ids, about, kind) {
     const tags = await tagsOf(ids)
     title ??= '#' + tags.map(t => t.name).join(' #')
@@ -337,6 +375,37 @@ function keepInPlace(el, top) {
 }
 
 /** A declaration's post: the posts whose code has its name (src/declarations.rs `used_in`). */
+/** A model's textures (assets.rs): each a small tile (its post's, else its path). */
+function texturesOf(p) {
+    if (!p.textures?.length) return null
+    return h('section.asset-links', {}, h('h3.text-muted', {}, tr('Текстуры')),
+        h('div.tiles.small', {}, ...p.textures.map(x => {
+            const body = [h('span.tile-pic', {}, x.picture ? h('img', {src: x.picture, alt: '', loading: 'lazy'}) : icon('image')), h('span.tile-title', {}, x.post?.title ?? x.path ?? '…')]
+            return x.post ? h('a.tile', {href: `/post/${x.post.id}`, 'data-tip': x.path ?? ''}, ...body) : h('span.tile.missing', {'data-tip': tr('Этой текстуры на сайте нет')}, ...body)
+        })))
+}
+
+/** A texture's models (assets.rs): where it's used, each a small tile. */
+function usedBy(p) {
+    if (!p.used_by) return null
+    return h('section.asset-links', {}, h('h3.text-muted', {}, tr('Где используется')),
+        p.used_by.length
+            ? h('div.tiles.small', {}, ...p.used_by.map(m => h('a.tile', {href: `/post/${m.id}`},
+                h('span.tile-pic', {}, m.preview ? h('img', {src: m.preview, alt: '', loading: 'lazy'}) : icon('model')),
+                h('span.tile-title', {}, m.title ?? '…'))))
+            : h('p.text-muted', {}, tr('Ни одна модель на сайте её не использует.')))
+}
+
+/**
+ * Opened in VS Code (the WarRaft extension's `vscode://` link): a model
+ * or a texture in its viewer, the game's from the user's own game.
+ */
+function openInCode(p) {
+    if (!p.tags.some(t => t.id === 'model' || t.id === 'texture')) return null
+    const q = new URLSearchParams({site: location.origin, post: p.id})
+    return h('div.open-code', {}, h('a.button', {href: `vscode://WarRaft.wc3/open?${q}`}, icon('code'), h('span.label', {}, tr('Открыть в VS Code'))))
+}
+
 function usedIn(p) {
     if (!p.used_in?.length) return null
     return h('section.used-in', {}, h('h3.text-muted', {}, tr('Где используется')),
@@ -611,6 +680,9 @@ export async function post(main, id) {
         pictures(p),
         p.text ? render(p.shown?.text ?? p.text, {post: p.id, by: p.author?.id}) : null,
         filesOf(p),
+        openInCode(p),
+        texturesOf(p),
+        usedBy(p),
         alikeOf(p),
         p.tags.length ? h('div.tags', {}, ...p.tags.map(t => tagLink([t]))) : null,
         usedIn(p),

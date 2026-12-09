@@ -79,7 +79,8 @@ pub fn model(bytes: &[u8], ext: &str, named: &HashMap<String, (String, String)>)
     let bytes = m.to_bytes().map_err(|e| format!("not written as MDX: {e}"))?;
     let key = crate::files::sha_hex(&bytes);
     let parts: Vec<String> = mdx_rs::parts::parts(&m).iter().map(|p| p.hex()).collect();
-    let record = doc! { "_id": &key, "kind": "model", "ext": "mdx", "parts": parts, "uses": uses, "paths": left };
+    let path_keys = path_keys(&left);
+    let record = doc! { "_id": &key, "kind": "model", "ext": "mdx", "parts": parts, "uses": uses, "paths": left, "path_keys": path_keys };
     Ok(Made { key, bytes, record })
 }
 
@@ -92,12 +93,143 @@ fn assets() -> Option<mongodb::Collection<Document>> {
     Some(crate::db()?.collection("asset"))
 }
 
+/// The keys of the paths a model names that are a texture's (`path_key`).
+fn path_keys(paths: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = paths.iter().filter_map(|p| path_key(p).ok()).filter(|k| k.starts_with("t:")).collect();
+    out.dedup();
+    out
+}
+
 pub async fn indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
+    use futures_util::TryStreamExt;
     let c = db.collection::<Document>("asset");
-    for keys in [doc! { "parts": 1 }, doc! { "kind": 1 }, doc! { "uses": 1 }] {
+    for keys in [doc! { "parts": 1 }, doc! { "kind": 1 }, doc! { "uses": 1 }, doc! { "path_keys": 1 }] {
         c.create_index(mongodb::IndexModel::builder().keys(keys).build()).await?;
     }
+    // Models kept before their paths' keys were: given them.
+    let old: Vec<Document> = c.find(doc! { "kind": "model", "path_keys": { "$exists": false } }).projection(doc! { "paths": 1 }).await?.try_collect().await?;
+    for m in &old {
+        let paths: Vec<String> = m.get_array("paths").map(|a| a.iter().filter_map(Bson::as_str).map(String::from).collect()).unwrap_or_default();
+        c.update_one(doc! { "_id": m.get_str("_id").unwrap_or("") }, doc! { "$set": { "path_keys": path_keys(&paths) } }).await?;
+    }
+    if !old.is_empty() {
+        println!("[assets] {} models given their paths' keys", old.len());
+    }
     Ok(())
+}
+
+/// The posts of the assets `keys` (a post with a file of one; its first):
+/// key → (post id, title, kind).
+async fn posts_of(keys: &[String]) -> HashMap<String, (String, String, String)> {
+    use futures_util::TryStreamExt;
+    let mut out = HashMap::new();
+    let Some(db) = crate::db() else { return out };
+    if keys.is_empty() {
+        return out;
+    }
+    let Ok(cur) = db.collection::<Document>("file").find(doc! { "sha256": { "$in": keys }, "as": "asset", "gone": { "$ne": true } }).projection(doc! { "sha256": 1 }).await else { return out };
+    let files: Vec<Document> = cur.try_collect().await.unwrap_or_default();
+    let key_of: HashMap<String, String> = files.iter().filter_map(|f| Some((f.get_str("_id").ok()?.to_string(), f.get_str("sha256").ok()?.to_string()))).collect();
+    let ids: Vec<&String> = key_of.keys().collect();
+    let Ok(cur) = db.collection::<Document>("post").find(doc! { "files": { "$in": ids }, "deleted": { "$exists": false }, "kind": { "$in": ["model", "texture"] } }).projection(doc! { "files": 1, "title": 1, "kind": 1 }).sort(doc! { "_id": 1 }).await else { return out };
+    for p in cur.try_collect::<Vec<Document>>().await.unwrap_or_default() {
+        let id = p.get_object_id("_id").map(|o| o.to_hex()).unwrap_or_default();
+        for f in p.get_array("files").into_iter().flatten().filter_map(Bson::as_str) {
+            if let Some(k) = key_of.get(f) {
+                out.entry(k.clone()).or_insert_with(|| (id.clone(), p.get_str("title").unwrap_or("").to_string(), p.get_str("kind").unwrap_or("").to_string()));
+            }
+        }
+    }
+    out
+}
+
+/// A texture's picture (`derived::TEXTURE`) by its key.
+pub async fn texture_url(key: &str) -> Option<String> {
+    crate::files::short_of(key).await.map(|s| crate::derived::TEXTURE.url(&s))
+}
+
+/// A model's textures (`key` its asset's), for its post: each its path
+/// as the model names it, and its post (`id`, `title`, its picture) when
+/// the site has one (the game's: by its `<gamepath>`; uploaded with it:
+/// by its key).
+pub async fn textures_of(key: &str) -> Vec<serde_json::Value> {
+    use futures_util::TryStreamExt;
+    let (Some(c), Some(db)) = (assets(), crate::db()) else { return Vec::new() };
+    let Ok(Some(m)) = c.find_one(doc! { "_id": key, "kind": "model" }).await else { return Vec::new() };
+    let list = |k: &str| m.get_array(k).map(|a| a.iter().filter_map(Bson::as_str).map(String::from).collect::<Vec<_>>()).unwrap_or_default();
+    let (paths, uses) = (list("paths"), list("uses"));
+    // The game's: their posts by the path.
+    let keys: Vec<String> = paths.iter().filter_map(|p| path_key(p).ok()).collect();
+    let mut by_path: HashMap<String, (String, String, Vec<String>)> = HashMap::new();
+    if let Ok(cur) = db.collection::<Document>("post").find(doc! { "gamepaths": { "$in": &keys }, "kind": "texture", "deleted": { "$exists": false } }).projection(doc! { "gamepaths": 1, "title": 1, "files": 1 }).await {
+        for p in cur.try_collect::<Vec<Document>>().await.unwrap_or_default() {
+            let id = p.get_object_id("_id").map(|o| o.to_hex()).unwrap_or_default();
+            let files: Vec<String> = p.get_array("files").map(|a| a.iter().filter_map(Bson::as_str).map(String::from).collect()).unwrap_or_default();
+            for g in p.get_array("gamepaths").into_iter().flatten().filter_map(Bson::as_str) {
+                by_path.entry(g.to_string()).or_insert_with(|| (id.clone(), p.get_str("title").unwrap_or("").to_string(), files.clone()));
+            }
+        }
+    }
+    let shas: HashMap<String, String> = crate::files::by_ids(&by_path.values().flat_map(|v| v.2.clone()).collect::<Vec<_>>()).await.iter().filter_map(|f| Some((f.get_str("_id").ok()?.to_string(), f.get_str("sha256").ok()?.to_string()))).collect();
+    let mut out = Vec::new();
+    for p in &paths {
+        let Ok(k) = path_key(p) else { continue };
+        if !k.starts_with("t:") {
+            continue;
+        }
+        let mut v = serde_json::json!({ "path": p });
+        if let Some((id, title, files)) = by_path.get(&k) {
+            v["post"] = serde_json::json!({ "id": id, "title": title });
+            if let Some(sha) = files.iter().find_map(|f| shas.get(f)) {
+                v["picture"] = serde_json::json!(texture_url(sha).await);
+            }
+        }
+        out.push(v);
+    }
+    let posts = posts_of(&uses).await;
+    // Uploaded with it: their files too (the model names them `<key>.<ext>`).
+    let files: Vec<Document> = match db.collection::<Document>("file").find(doc! { "sha256": { "$in": &uses }, "as": "asset", "gone": { "$ne": true }, "game": { "$ne": true } }).projection(doc! { "sha256": 1, "name": 1 }).await {
+        Ok(cur) => cur.try_collect().await.unwrap_or_default(),
+        Err(_) => Vec::new(),
+    };
+    for k in &uses {
+        let mut v = serde_json::json!({ "path": null, "key": k, "picture": texture_url(k).await });
+        if let Some(f) = files.iter().find(|f| f.get_str("sha256") == Ok(k.as_str())) {
+            let (id, name) = (f.get_str("_id").unwrap_or(""), f.get_str("name").unwrap_or("texture"));
+            let enc: String = form_urlencoded::byte_serialize(name.as_bytes()).collect::<String>().replace('+', "%20");
+            v["file"] = serde_json::json!({ "url": format!("/files/{id}/{enc}"), "name": name });
+        }
+        if let Some((id, title, _)) = posts.get(k) {
+            v["post"] = serde_json::json!({ "id": id, "title": title });
+        }
+        out.push(v);
+    }
+    out
+}
+
+/// The models that use a texture (`gamepaths` its post's, `keys` its
+/// files' assets), for its post: each model's post (`id`, `title`, its
+/// preview), at most 200.
+pub async fn models_using(gamepaths: &[String], keys: &[String]) -> Vec<serde_json::Value> {
+    use futures_util::TryStreamExt;
+    let Some(c) = assets() else { return Vec::new() };
+    let filter = doc! { "kind": "model", "$or": [{ "path_keys": { "$in": gamepaths } }, { "uses": { "$in": keys } }] };
+    let Ok(cur) = c.find(filter).projection(doc! { "_id": 1 }).limit(200).await else { return Vec::new() };
+    let models: Vec<String> = cur.try_collect::<Vec<Document>>().await.unwrap_or_default().iter().filter_map(|d| d.get_str("_id").ok().map(String::from)).collect();
+    let posts = posts_of(&models).await;
+    let previews = crate::previews::of(&models).await;
+    let still_ids: Vec<Bson> = previews.values().map(|(s, _)| Bson::String(s.clone())).collect();
+    let stills = crate::files::json_of(&still_ids).await;
+    let mut out: Vec<serde_json::Value> = models
+        .iter()
+        .filter_map(|k| {
+            let (id, title, _) = posts.get(k)?;
+            let preview = previews.get(k).and_then(|(s, _)| stills.iter().find(|f| f["id"].as_str() == Some(s.as_str()))).map(|f| f["url"].clone());
+            Some(serde_json::json!({ "id": id, "title": title, "preview": preview }))
+        })
+        .collect();
+    out.sort_by(|a, b| a["title"].as_str().cmp(&b["title"].as_str()));
+    out
 }
 
 /// An asset's record kept (once: the same key, the same asset).
