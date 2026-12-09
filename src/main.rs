@@ -30,6 +30,7 @@ mod previews;
 mod reports;
 mod roles;
 mod schema;
+mod search;
 mod seo;
 mod series;
 mod tags;
@@ -145,8 +146,6 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::GET, "me") => auth::me(req).await,
         (&Method::PUT, "me/picture") if json => bots::own_picture(req, true).await,
         (&Method::DELETE, "me/picture") => bots::own_picture(req, false).await,
-        (&Method::GET, "me/hidden") => hidden::get(req).await,
-        (&Method::PUT, "me/hidden") if json => hidden::put(req).await,
         (&Method::GET, "auth/login") => auth::login(req),
         (&Method::GET, "auth/discord") => auth::callback(req).await,
         (&Method::POST, "auth/logout") => auth::logout(req).await,
@@ -279,6 +278,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         // Last: after every migration, the collections as they are now.
         said("schema", schema::ensure(&db).await);
         tokio::spawn(files::repair());
+        // The text search made from the posts (in memory), then kept in step.
+        tokio::spawn(search::start());
         tokio::spawn(history::sweep());
         tokio::spawn(bot::run(db));
     } else {

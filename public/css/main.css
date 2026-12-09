@@ -2377,11 +2377,6 @@ a.credit {
         var(--blockBackground);
 }
 
-/* /users: a user a row, their tags under the name. */
-.users-chain:not(:empty) {
-    margin-top: 8px;
-}
-
 .user-row {
     align-items: flex-start;
 }
@@ -2561,18 +2556,6 @@ a.declaration-row pre { margin: 4px 0; }
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
-    margin-bottom: var(--gap);
-}
-
-.games-bar .search {
-    flex: 1 1 320px;
-    min-width: 0;
-    font: inherit;
-    color: inherit;
-    padding: 7px 12px;
-    border: 1px solid var(--muted);
-    border-radius: 999px;
-    background-color: var(--blockBackground);
 }
 
 .filters-button {
@@ -2797,85 +2780,10 @@ a.declaration-row pre { margin: 4px 0; }
     white-space: nowrap;
 }
 
-/* A list's narrowing tags: what they do said once above them; how many posts each would find. */
-.narrow-hint {
-    margin-bottom: 6px;
-}
-
 .tag-count {
     margin-left: 4px;
     font-size: 0.8em;
     color: var(--muted);
-}
-
-/* The New list's hidden sets of tags (posts.mjs newList): the button, the
-   sets shown (each taken away), the picker. */
-.hidden-bar {
-    margin-bottom: 12px;
-}
-
-.hidden-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px 10px;
-}
-
-.hide-tags {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-}
-
-.hide-tags svg {
-    width: 16px;
-    height: 16px;
-}
-
-.hidden-set {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    padding: 1px 2px 1px 8px;
-    border: 1px solid var(--muted);
-    border-radius: 999px;
-}
-
-.hidden-chips {
-    display: contents;
-}
-
-.hidden-input {
-    flex: 1;
-    min-width: 140px;
-}
-
-.hidden-pick {
-    display: grid;
-    gap: 10px;
-    padding: 12px var(--gap);
-}
-
-.hidden-pick p {
-    margin: 0;
-}
-
-.hidden-error:empty {
-    display: none;
-}
-
-.hidden-offer:empty {
-    display: none;
-}
-
-.hidden-offer .tag-count {
-    margin-left: 2px;
-}
-
-.hidden-offer {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 14px;
 }
 
 /* Models' and textures' tiles (their pages, a model's textures, a
@@ -3048,4 +2956,61 @@ button.chip {
 
 .open-code {
     margin: 10px 0;
+}
+
+/* The head of each page of the menu (list-head.mjs): its title (its
+   info a tip), the search box with the page's own controls, the chips. */
+.list-head {
+    margin-bottom: var(--gap);
+}
+
+.list-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.list-about {
+    display: inline-flex;
+    color: var(--muted);
+    cursor: help;
+}
+
+.list-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.list-search-box {
+    flex: 1 1 320px;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 14px;
+    border-radius: 999px;
+    background: var(--blockBackground);
+    border: 1px solid transparent;
+    color: var(--muted);
+}
+
+.list-search-box:focus-within {
+    border-color: var(--link);
+}
+
+.list-search {
+    flex: 1;
+    min-width: 0;
+    padding: 9px 0;
+    border: 0;
+    background: none;
+    color: var(--color);
+    outline: none;
+}
+
+.list-chips .chips {
+    margin-bottom: 0;
 }

@@ -200,6 +200,14 @@ pub async fn list(req: &Req) -> Reply {
             None => return Reply::error(400, &format!("no tag {t}")),
         }
     }
+    // Left out (`not=a,b`): those with any of them.
+    let not: Vec<String> = req.query("not").unwrap_or_default().split(',').map(str::trim).filter(|t| !t.is_empty()).map(String::from).collect();
+    for t in &not {
+        match tag_filter(t).await {
+            Some(f) => all.push(doc! { "$nor": [f] }),
+            None => return Reply::error(400, &format!("no tag {t}")),
+        }
+    }
     let filter = |more: Option<Document>| {
         let mut all = all.clone();
         all.extend(more);
@@ -228,7 +236,7 @@ pub async fn list(req: &Req) -> Reply {
     // The tags to narrow by: those some of the found have.
     let mut tags = Vec::new();
     for t in RIGHTS.iter().map(|(_, n)| *n).chain(["superadmin", "bot"]) {
-        if has.iter().any(|h| h == t) {
+        if has.iter().chain(&not).any(|h| h == t) {
             continue;
         }
         let n = users.count_documents(filter(tag_filter(t).await)).await.unwrap_or(0);

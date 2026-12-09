@@ -227,6 +227,8 @@ pub enum How {
 /// A version written by `by`: the post `was` (none: just made) recorded
 /// first if it isn't, then the new one, `text`.
 pub async fn wrote(id: ObjectId, was: Option<&Document>, text: &str, by: &str, how: How) {
+    // Its text changed: the search brought in step.
+    crate::search::dirty();
     let Some(c) = revs() else { return };
     let (rev, old) = match was {
         Some(w) => {
@@ -433,7 +435,7 @@ pub async fn restore(req: &Req, id: &str) -> Reply {
         return Reply::error(410, "gone for good");
     }
     match db.collection::<Document>("post").insert_one(&p).await {
-        Ok(_) => {}
+        Ok(_) => crate::search::dirty(),
         Err(e) if matches!(*e.kind, mongodb::error::ErrorKind::Write(mongodb::error::WriteFailure::WriteError(ref w)) if w.code == 11000) => {}
         Err(_) => return Reply::error(500, "the database"),
     }

@@ -6,6 +6,7 @@
 import {h, api} from '../dom.mjs'
 import {icon} from '../icons.mjs'
 import {postList, tagFilter} from './posts.mjs'
+import {listHead} from '../list-head.mjs'
 import {t} from '../i18n.mjs'
 
 const href = name => `/authors/${encodeURIComponent(name)}`
@@ -24,35 +25,30 @@ function profiles(a) {
 /** /authors: a search, its answers as they're typed. */
 export async function authorsPage(main) {
     document.title = `${t('Авторы')} · WarRaft`
-    const q = h('input', {type: 'search', placeholder: t('Имя автора'), 'aria-label': t('Имя автора')})
     const list = h('div.cards')
-    main.append(h('h1', {}, t('Авторы')),
-        h('p.text-muted', {}, t('Кто сделал то, что выложено (не обязательно тот, кто выложил): в посте <author>Имя</author>. Кто это и где его найти (Hive Workshop, XGM, этот сайт, e-mail), указывается на странице автора.')),
-        q, list)
     let asked = 0
-    const find = async () => {
-        const n = ++asked
-        let items
-        try {
-            items = await api(`authors?${new URLSearchParams(q.value.trim() ? {q: q.value.trim()} : {})}`)
-        } catch (e) {
-            list.replaceChildren(h('p.text-muted', {}, t('Не удалось загрузить: {e}', {e: e.message})))
-            return
-        }
-        if (n !== asked) return
-        list.replaceChildren(...(items.length ? items.map(a => h('article.card.block', {},
-            h('div.card-head', {}, h('a.card-title', {href: href(a.name)}, a.name)),
-            h('div.meta.text-muted', {},
-                t('постов: {n}', {n: a.posts}),
-                a.names.length > 1 ? ` · ${t('ещё: {names}', {names: a.names.filter(n => n !== a.name).join(', ')})}` : '',
-                [a.user && t('этот сайт'), a.hive && 'Hive', a.xgm && 'XGM', a.email && 'e-mail'].filter(Boolean).map(s => ` · ${s}`).join('')))) : [h('p.text-muted', {}, t('Никого не нашлось.'))]))
-    }
-    let timer
-    q.addEventListener('input', () => {
-        clearTimeout(timer)
-        timer = setTimeout(find, 250)
+    await listHead(main, {
+        title: t('Авторы'), placeholder: t('Имя автора'),
+        about: t('Кто сделал то, что выложено (не обязательно тот, кто выложил): в посте <author>Имя</author>. Кто это и где его найти (Hive Workshop, XGM, этот сайт, e-mail), указывается на странице автора.'),
+        show: async ({q}) => {
+            const n = ++asked
+            let items
+            try {
+                items = await api(`authors?${new URLSearchParams(q.trim() ? {q: q.trim()} : {})}`)
+            } catch (e) {
+                list.replaceChildren(h('p.text-muted', {}, t('Не удалось загрузить: {e}', {e: e.message})))
+                return
+            }
+            if (n !== asked) return
+            list.replaceChildren(...(items.length ? items.map(a => h('article.card.block', {},
+                h('div.card-head', {}, h('a.card-title', {href: href(a.name)}, a.name)),
+                h('div.meta.text-muted', {},
+                    t('постов: {n}', {n: a.posts}),
+                    a.names.length > 1 ? ` · ${t('ещё: {names}', {names: a.names.filter(n => n !== a.name).join(', ')})}` : '',
+                    [a.user && t('этот сайт'), a.hive && 'Hive', a.xgm && 'XGM', a.email && 'e-mail'].filter(Boolean).map(s => ` · ${s}`).join('')))) : [h('p.text-muted', {}, t('Никого не нашлось.'))]))
+        },
     })
-    await find()
+    main.append(list)
 }
 
 /** Who may: the author's names and profiles, as links or as themselves. */

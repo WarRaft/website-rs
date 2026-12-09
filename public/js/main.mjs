@@ -11,6 +11,7 @@ import {settings} from './pages/settings.mjs'
 import {notFound} from './pages/stub.mjs'
 import {kindTiles, byTags, post, newPost, allTags, newList} from './pages/posts.mjs'
 import {h} from './dom.mjs'
+import {recall} from './list-head.mjs'
 import {bookHidden} from './book.mjs'
 import {admin} from './pages/admin.mjs'
 import {files, link, authorize} from './pages/files.mjs'
@@ -25,9 +26,8 @@ import {chat, chatMap, chatSeen, chatStart} from './chat.mjs'
 /** @type {Record<string, (main: HTMLElement) => void>} */
 const routes = {
     '/': async main => {
-        document.title = 'WarRaft'
-        main.append(h('h1', {}, t('Новое')))
         await newList(main)
+        document.title = 'WarRaft'
     },
     '/games': games,
     '/maps': main => kindTiles(main, t('Карты'), 'map', {tiles: false}),
@@ -57,6 +57,8 @@ const prefixed = {
 const main = document.getElementById('page')
 
 function show() {
+    // A page of the menu opened bare: as it was left (list-head.mjs).
+    recall()
     const path = location.pathname.replace(/\/+$/, '') || '/'
     for (const a of document.querySelectorAll('.nav a')) {
         a.toggleAttribute('aria-current', a.getAttribute('href') === path)

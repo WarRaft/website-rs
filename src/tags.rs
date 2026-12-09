@@ -151,7 +151,7 @@ pub fn json(id: &str, names: &HashMap<String, String>) -> Value {
 /// more: only what finds something). `&not=c`: of the posts without
 /// those. `&author=<id>`: of that user's posts only (their page's
 /// chain); `&credit=<name>`: an author's works; `&kind=`: a kind's
-/// posts (Models ...: posts.rs `kind`).
+/// posts (Models ...: posts.rs `kind`); `&q=`: of the posts those words find.
 pub async fn list(req: &Req) -> crate::http::Reply {
     use crate::http::Reply;
     let (Some(db), Some(c)) = (crate::db(), tags()) else { return Reply::json(200, "[]".into()) };
@@ -181,6 +181,10 @@ pub async fn list(req: &Req) -> crate::http::Reply {
     }
     if let Some(name) = &credit {
         first.insert("credit_keys", doc! { "$in": crate::authors::keys_of(name).await });
+    }
+    // Of the posts words find (search.rs).
+    if let Some(ids) = req.query("q").filter(|q| !q.trim().is_empty()).and_then(|q| crate::search::find(&q)) {
+        first.insert("_id", doc! { "$in": ids });
     }
     let narrowing = !first.is_empty();
     if !first.is_empty() {

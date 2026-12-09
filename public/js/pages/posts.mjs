@@ -1,6 +1,7 @@
 // Posts: lists by tags, a post with what it answers and its answers, a
 // new post, every tag.
 import {icon} from '../icons.mjs'
+import {listHead, chips} from '../list-head.mjs'
 import {chatMap} from '../chat.mjs'
 import {confirmUnder} from '../confirm.mjs'
 import {h, api, me, moreButton} from '../dom.mjs'
@@ -138,203 +139,124 @@ export function tile(p) {
 /**
  * Posts as cards, 50 at a time: `tags` all of them, `author` posted by
  * that user, `credit` made by that author (`<author>`: any of their names),
- * `hidden` without the user's hidden sets of tags (the New list's).
- * @param {{tags?: string[], author?: string, credit?: string, hidden?: boolean}} o
+ * `q` words (the best first), `not` tags left out, `kind` a kind's.
+ * @param {{q?: string, tags?: string[], not?: string[], author?: string, credit?: string, kind?: string, tiles?: boolean}} o
  */
-export async function postList(box, {tags = [], not = [], author, credit, hidden, kind, tiles} = {}) {
+export async function postList(box, {q, tags = [], not = [], author, credit, kind, tiles} = {}) {
     const list = h(tiles ? 'div.tiles' : 'div.cards')
     box.append(list)
     let last = null
+    let seen = 0
     /** The next page; whether there may be more. */
     const load = async () => {
-        const q = new URLSearchParams()
-        if (tags.length) q.set('tags', tags.join(','))
-        if (not.length) q.set('not', not.join(','))
-        if (kind) q.set('kind', kind)
-        if (author) q.set('author', author)
-        if (credit) q.set('credit', credit)
-        if (hidden) q.set('hidden', '1')
-        if (last) q.set('before', last)
+        const a = new URLSearchParams()
+        // Words: the best first, paged by how many are seen.
+        if (q?.trim()) a.set('q', q.trim())
+        if (tags.length) a.set('tags', tags.join(','))
+        if (not.length) a.set('not', not.join(','))
+        if (kind) a.set('kind', kind)
+        if (author) a.set('author', author)
+        if (credit) a.set('credit', credit)
+        if (q?.trim() && seen) a.set('skip', String(seen))
+        else if (last) a.set('before', last)
         let items
         try {
-            items = await api(`posts?${q}`)
+            items = await api(`posts?${a}`)
         } catch (e) {
             list.append(h('p.text-muted', {}, tr('Не удалось загрузить: {e}', {e: e.message})))
             return false
         }
-        if (!items.length && !last) list.append(h('p.text-muted', {}, tr('Постов пока нет.')))
+        if (!items.length && !last) list.append(h('p.text-muted', {}, q?.trim() ? tr('Ничего не нашлось.') : tr('Постов пока нет.')))
         list.append(...items.map(tiles ? tile : card))
         last = items.at(-1)?.id
+        seen += items.length
         return items.length === 50
     }
     if (await load()) box.append(moreButton([icon('more'), h('span.label', {}, tr('Ещё'))], load))
 }
 
+/** The tags the posts of `scope` have (`{kind, author, credit}`) beside `on`, without `off`'s, of those `q` finds: each with how many. */
+const tagsBeside = ({q, on, off}, scope = {}) => {
+    const ask = new URLSearchParams(Object.entries(scope).filter(([, v]) => v))
+    if (q?.trim()) ask.set('q', q.trim())
+    if (on.length) ask.set('with', on.map(t => t.id).join(','))
+    if (off.length) ask.set('not', off.map(t => t.id).join(','))
+    return api(`tags?${ask}`).then(l => l.filter(t => t.count)).catch(() => [])
+}
+
 /**
- * Tags narrowing a list, the same everywhere (Models, Textures, Maps,
- * /t/, a user's posts, an author's works): the chosen ones chips with ×
- * (those in filled, those left out struck through), then the tags the
- * posts left have, each with how many it'd leave: clicked, it's in; its
- * − leaves its posts out. Kept in the address (`?tags=a,b&not=c`; a page
- * whose tags are its path, /t/a+b: `path(in)`), drawn again in place.
- * `scope` what's counted (`{kind, author, credit}`, as /api/tags has
- * them); `show({on, off})` the list drawn again (the tags chosen).
+ * Posts narrowed by tags inside a page (a user's posts, an author's
+ * works): the chips alone (list-head.mjs `chips`), kept in the address.
  */
-export async function tagFilter(box, {scope = {}, tags: start, path, show}) {
-    const q = new URLSearchParams(location.search)
-    const ids = k => (q.get(k) ?? '').split(',').filter(Boolean)
-    let on = await tagsOf(start ?? ids('tags'))
-    let off = await tagsOf(ids('not'))
-    const chips = h('div.chips')
-    box.append(chips)
+export async function tagFilter(box, {scope = {}, show}) {
+    const a = new URLSearchParams(location.search)
+    const ids = k => (a.get(k) ?? '').split(',').filter(Boolean)
+    let state = {on: await tagsOf(ids('tags')), off: await tagsOf(ids('not'))}
+    const place = h('div')
+    box.append(place)
     let asked = 0
     const draw = async () => {
         const n = ++asked
         const s = new URLSearchParams(location.search)
-        const set = (k, list) => list.length ? s.set(k, list.map(t => t.id).join(',')) : s.delete(k)
-        if (!path) set('tags', on)
-        set('not', off)
-        const base = path ? path(on) : location.pathname
-        history.replaceState(history.state, '', s.size ? `${base}?${s}` : base)
-        const ask = new URLSearchParams(Object.entries(scope).filter(([, v]) => v))
-        if (on.length) ask.set('with', on.map(t => t.id).join(','))
-        if (off.length) ask.set('not', off.map(t => t.id).join(','))
-        const shown = show({on, off})
-        const more = await api(`tags?${ask}`).catch(() => [])
+        const set = (k, l) => l.length ? s.set(k, l.map(t => t.id).join(',')) : s.delete(k)
+        set('tags', state.on)
+        set('not', state.off)
+        history.replaceState(history.state, '', s.size ? `${location.pathname}?${s}` : location.pathname)
+        const shown = show(state)
+        const offered = await tagsBeside(state, scope)
         if (n !== asked) return
-        const offered = more.filter(t => t.count && !on.some(x => x.id === t.id) && !off.some(x => x.id === t.id))
-        const go = f => () => { f(); draw() }
-        chips.replaceChildren(
-            ...on.map(t => h('button.chip.chosen', {type: 'button', 'data-tip': tr('Убрать'), onclick: go(() => { on = on.filter(x => x !== t) })}, t.name, icon('close'))),
-            ...off.map(t => h('button.chip.excluded', {type: 'button', 'data-tip': tr('Показывать снова'), onclick: go(() => { off = off.filter(x => x !== t) })}, h('s', {}, t.name), icon('close'))),
-            ...offered.map(t => h('span.chip.offered', {},
-                h('button.chip-in', {type: 'button', onclick: go(() => { on = [...on, t] })}, t.name, h('span.chip-count', {}, String(t.count))),
-                h('button.chip-out', {type: 'button', 'data-tip': tr('Исключить'), 'aria-label': tr('Исключить {tag}', {tag: t.name}), onclick: go(() => { off = [...off, t] })}, '−'))))
+        place.replaceChildren(chips({...state, offered}, next => {
+            state = next
+            draw()
+        }))
         await shown
     }
     await draw()
 }
 
 /**
- * A kind's page (Models, Textures: tiles; Maps: cards): its posts (not
- * every one tagged so: an article about models isn't a model), narrowed
- * by tags (`tagFilter`).
+ * A list of posts with the menu's head (list-head.mjs): words, tags in
+ * and out. `kind` a kind's page (Models, Textures: tiles; Maps: cards):
+ * its posts only (an article about models isn't a model).
  */
-export async function kindTiles(main, title, kind, {tiles = true} = {}) {
+export async function postsPage(main, {title, kind, tiles = false, placeholder}) {
     document.title = `${title} · WarRaft`
-    main.append(h('h1', {}, title))
-    document.querySelector('.new-post').href = `/new?kind=${kind}`
+    if (kind) document.querySelector('.new-post').href = `/new?kind=${kind}`
     const list = h('div')
-    await tagFilter(main, {scope: {kind}, show: async ({on, off}) => {
-        list.replaceChildren()
-        await postList(list, {kind, tiles, tags: on.map(t => t.id), not: off.map(t => t.id)})
-    }})
+    await listHead(main, {
+        title, placeholder: placeholder ?? tr('Поиск…'), names: tagsOf,
+        offer: s => tagsBeside(s, {kind}),
+        show: async s => {
+            list.replaceChildren()
+            await postList(list, {q: s.q, kind, tiles, tags: s.on.map(t => t.id), not: s.off.map(t => t.id)})
+        },
+    })
     main.append(list)
 }
 
-/** /t/a+b: the posts with all those tags (`tagFilter`, its path the tags). */
+export const kindTiles = (main, title, kind, {tiles = true} = {}) => postsPage(main, {title, kind, tiles})
+
+/** The New list: every post, the newest first (the menu's head narrows it). */
+export const newList = main => postsPage(main, {title: tr('Новое')})
+
+/** /t/a+b: the posts with all those tags (its path the tags). */
 export async function tagged(main, ids) {
-    const head = h('h1')
-    main.append(head)
     const list = h('div')
-    await tagFilter(main, {tags: ids, path: on => `/t/${on.map(t => encodeURIComponent(t.id)).join('+')}`, show: async ({on, off}) => {
-        const title = on.length ? '#' + on.map(t => t.name).join(' #') : tr('Посты')
-        head.textContent = title
-        document.title = `${title} · WarRaft`
-        // The top's "new post" starts one with these tags.
-        document.querySelector('.new-post').href = `/new?tags=${on.map(t => encodeURIComponent(t.name)).join(',')}`
-        list.replaceChildren()
-        await postList(list, {tags: on.map(t => t.id), not: off.map(t => t.id)})
-    }})
+    await listHead(main, {
+        title: '', placeholder: tr('Поиск…'), names: tagsOf, start: ids,
+        path: on => `/t/${on.map(t => encodeURIComponent(t.id)).join('+')}`,
+        offer: s => tagsBeside(s),
+        show: async (s, head) => {
+            const title = s.on.length ? '#' + s.on.map(t => t.name).join(' #') : tr('Посты')
+            head.textContent = title
+            document.title = `${title} · WarRaft`
+            // The top's "new post" starts one with these tags.
+            document.querySelector('.new-post').href = `/new?tags=${s.on.map(t => encodeURIComponent(t.name)).join(',')}`
+            list.replaceChildren()
+            await postList(list, {q: s.q, tags: s.on.map(t => t.id), not: s.off.map(t => t.id)})
+        },
+    })
     main.append(list)
-}
-
-/**
- * The New list: the posts, but those with all the tags of a set the user
- * hid (kept on their profile, src/hidden.rs). The sets are shown above
- * it, each taken away there; "Hide tags" makes one: tags picked (as
- * they're typed, the known ones offered), OK.
- */
-export async function newList(main) {
-    const bar = h('div.hidden-bar')
-    const list = h('div')
-    main.append(bar, list)
-    const user = await me()
-    let sets = user ? await api('me/hidden').catch(() => []) : []
-    const reload = async () => {
-        list.replaceChildren()
-        await postList(list, {hidden: true})
-    }
-    const save = async next => {
-        try {
-            sets = await api('me/hidden', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({sets: next.map(s => s.map(t => t.id))})})
-        } catch (e) {
-            return e.message
-        }
-        draw()
-        await reload()
-        return null
-    }
-    const draw = () => {
-        const button = user
-            ? h('button.hide-tags', {type: 'button', onclick: () => pick()}, icon('hide'), ' ', tr('Скрыть теги'))
-            : h('a.hide-tags', {href: `/api/auth/login?back=${encodeURIComponent(location.pathname)}`, 'data-tip': tr('Войдите, чтобы скрывать теги')}, icon('hide'), ' ', tr('Скрыть теги'))
-        bar.replaceChildren(h('div.hidden-row', {}, button,
-            sets.length ? h('span.text-muted', {}, tr('Не показываются посты со всеми тегами набора:')) : null,
-            ...sets.map((s, i) => h('span.hidden-set', {}, '#' + s.map(t => t.name).join(' #'),
-                h('button.icon-button.small', {type: 'button', 'data-tip': tr('Показывать снова'), 'aria-label': tr('Показывать снова'), onclick: () => save(sets.filter((_, j) => j !== i))}, icon('close'))))))
-    }
-    /** A set picked: its tags as chips, the known ones offered as typed. */
-    const pick = () => {
-        const chosen = []
-        const chips = h('span.hidden-chips')
-        const input = h('input.hidden-input', {type: 'text', placeholder: tr('Тег…'), 'aria-label': tr('Тег…')})
-        const offer = h('div.hidden-offer')
-        const error = h('p.text-muted.hidden-error')
-        const drawChips = () => chips.replaceChildren(...chosen.map((t, i) => h('span.hidden-set', {}, '#' + t.name,
-            h('button.icon-button.small', {type: 'button', 'aria-label': tr('Убрать'), onclick: () => { chosen.splice(i, 1); drawChips(); input.focus() }}, icon('close')))))
-        const add = t => {
-            if (!chosen.some(c => c.id === t.id)) chosen.push(t)
-            input.value = ''
-            offer.replaceChildren()
-            drawChips()
-            input.focus()
-        }
-        let asked = 0
-        input.addEventListener('input', async () => {
-            const q = input.value.trim().replace(/^#/, '')
-            const n = ++asked
-            const found = q ? await api(`tags/search?q=${encodeURIComponent(q)}`).catch(() => []) : []
-            if (n !== asked) return
-            offer.replaceChildren(...found.slice(0, 10).map(t => h('button.tag', {type: 'button', onclick: () => add(t)}, '#' + t.name, t.count ? h('span.tag-count', {}, String(t.count)) : null)))
-        })
-        input.addEventListener('keydown', e => {
-            if (e.key === 'Enter') {
-                e.preventDefault()
-                const first = offer.querySelector('button')
-                if (first) first.click()
-                else if (!input.value.trim() && chosen.length) ok()
-            } else if (e.key === 'Backspace' && !input.value && chosen.length) {
-                chosen.pop()
-                drawChips()
-            } else if (e.key === 'Escape') {
-                draw()
-            }
-        })
-        const ok = async () => {
-            if (!chosen.length) return input.focus()
-            error.textContent = (await save([...sets, chosen])) ?? ''
-        }
-        bar.replaceChildren(h('div.hidden-pick.block', {},
-            h('p.text-muted', {}, tr('Посты, у которых есть все теги набора, не будут показываться в «Новом». Наборов может быть несколько.')),
-            h('div.hidden-row', {}, chips, input),
-            offer,
-            h('div.hidden-row', {}, h('button', {type: 'button', onclick: ok}, tr('OK')), h('button', {type: 'button', onclick: draw}, tr('Отмена'))),
-            error))
-        input.focus()
-    }
-    draw()
-    await postList(list, {hidden: true})
 }
 
 /** /t/a+b: posts with all those tags. */
@@ -1044,14 +966,23 @@ function composer(o) {
 /** /tags: every tag, the most used first. */
 export async function allTags(main) {
     document.title = `${tr('Теги')} · WarRaft`
-    main.append(h('h1', {}, tr('Теги')), h('p.text-muted', {}, tr('Всё на сайте находится по тегам. У тега есть названия на разных языках и другие написания, все они ведут к нему. Несколько тегов сразу: /t/model+asset.')))
     let tags = []
     try {
         tags = await api('tags')
     } catch (_) {
         // Shown as none.
     }
-    main.append(tags.length
-        ? h('div.tags', {}, ...tags.map(t => h('span', {}, tagLink([t]), h('span.text-muted', {}, ` ${t.count}`))))
-        : h('p.text-muted', {}, tr('Тегов пока нет.')))
+    const list = h('div')
+    await listHead(main, {
+        title: tr('Теги'), placeholder: tr('Название тега'),
+        about: tr('Всё на сайте находится по тегам. У тега есть названия на разных языках и другие написания, все они ведут к нему. Несколько тегов сразу: /t/model+asset.'),
+        show: ({q}) => {
+            const words = q.trim().toLowerCase()
+            const found = tags.filter(t => !words || t.name.toLowerCase().includes(words) || t.id.includes(words))
+            list.replaceChildren(found.length
+                ? h('div.chips', {}, ...found.map(t => h('a.chip', {href: `/t/${encodeURIComponent(t.id)}`}, t.name, h('span.chip-count', {}, String(t.count)))))
+                : h('p.text-muted', {}, tags.length ? tr('Ничего не нашлось.') : tr('Тегов пока нет.')))
+        },
+    })
+    main.append(list)
 }

@@ -6,6 +6,7 @@
 import {h} from '../dom.mjs'
 import {icon} from '../icons.mjs'
 import {listen, send} from '../live.mjs'
+import {listHead, remember} from '../list-head.mjs'
 import {t} from '../i18n.mjs'
 
 const PAGE = 60
@@ -50,7 +51,8 @@ export async function games(main) {
     document.title = `${t('Игры')} · WarRaft`
     main.classList.add('wide')
     const ask = new URLSearchParams(location.search)
-    const q = h('input.search', {type: 'search', placeholder: t('Поиск карт…'), 'aria-label': t('Поиск карт…'), value: ask.get('q') ?? ''})
+    // The words: the menu's head's (list-head.mjs).
+    let words = ask.get('q') ?? ''
     const select = (opts, now) => h('select', {}, ...opts.map(([v, name]) => h('option', {value: v, selected: v === now}, t(name))))
     const players = select(PLAYERS, ask.get('players') ?? '')
     const layout = select(LAYOUTS, ask.get('layout') ?? '')
@@ -64,12 +66,13 @@ export async function games(main) {
         filters.hidden = !filters.hidden
         filterButton.setAttribute('aria-expanded', String(!filters.hidden))
     })
-    const bar = h('div.games-bar', {}, q, filterButton,
+    const bar = h('div.games-bar', {}, filterButton,
         h('label.switch', {}, hosted, h('span.switch-track'), h('span', {}, t('Только хостящиеся'))))
     const grid = h('div.tiles')
     const said = h('p.text-muted')
     const more = h('button.more', {type: 'button', hidden: true}, t('Ещё'))
-    main.replaceChildren(h('h1', {}, t('Игры')), bar, filters, said, grid, more)
+    const head = h('div')
+    main.replaceChildren(head, filters, said, grid, more)
 
     let shown = 0
     let asking = 0
@@ -77,7 +80,7 @@ export async function games(main) {
     let hostedPosts = null
     const params = () => {
         const p = new URLSearchParams()
-        if (q.value.trim()) p.set('q', q.value.trim())
+        if (words.trim()) p.set('q', words.trim())
         if (players.value) p.set('players', players.value)
         if (layout.value) p.set('layout', layout.value)
         if (hosted.checked) p.set('hosted', '1')
@@ -87,6 +90,7 @@ export async function games(main) {
     const load = async (append = false, keep = 0) => {
         const p = params()
         history.replaceState(history.state, '', `/games${p.size ? `?${p}` : ''}`)
+        remember()
         filterButton.classList.toggle('on', !!filtersOn())
         p.set('offset', String(append ? shown : 0))
         p.set('limit', String(Math.max(PAGE, keep)))
@@ -109,14 +113,12 @@ export async function games(main) {
         more.hidden = shown >= v.total
         said.textContent = v.total ? '' : hosted.checked ? t('Сейчас ничего не хостится. Игры создают в wc3-launcher.') : t('Ничего не нашлось.')
     }
-    let typing = 0
-    q.addEventListener('input', () => {
-        clearTimeout(typing)
-        typing = setTimeout(() => load(), 300)
-    })
     for (const el of [players, layout, hosted]) el.addEventListener('change', () => load())
     more.addEventListener('click', () => load(true))
-    await load()
+    await listHead(head, {title: t('Игры'), placeholder: t('Поиск карт…'), extra: bar, show: s => {
+        words = s.q
+        return load()
+    }})
 
     // Live: each tile's games as they change; the hosted ones' set changed,
     // the list asked again (they come first, the switch's are those).

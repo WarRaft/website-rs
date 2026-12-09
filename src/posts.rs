@@ -153,6 +153,18 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
     )
 }
 
+/// The posts `filter` finds of those `ranked` (the search's, the best
+/// first), in its order: a page of them after `skip`.
+async fn by_rank(filter: Document, ranked: &[ObjectId], skip: usize) -> Result<Vec<Document>, mongodb::error::Error> {
+    let Some(c) = posts() else { return Ok(Vec::new()) };
+    let left: Vec<Document> = c.find(filter).projection(doc! { "_id": 1 }).await?.try_collect().await?;
+    let left: std::collections::HashSet<ObjectId> = left.iter().filter_map(|d| d.get_object_id("_id").ok()).collect();
+    let page: Vec<ObjectId> = ranked.iter().filter(|id| left.contains(id)).skip(skip).take(PAGE as usize).copied().collect();
+    let mut got: Vec<Document> = c.find(doc! { "_id": { "$in": &page } }).await?.try_collect().await?;
+    got.sort_by_key(|d| d.get_object_id("_id").ok().and_then(|id| page.iter().position(|p| *p == id)));
+    Ok(got)
+}
+
 async fn find(filter: Document, newest_first: bool) -> Result<Vec<Document>, mongodb::error::Error> {
     let Some(c) = posts() else { return Ok(Vec::new()) };
     let options = FindOptions::builder().sort(doc! { "_id": if newest_first { -1 } else { 1 } }).limit(PAGE).build();
@@ -253,10 +265,17 @@ pub async fn list(req: &Req) -> Reply {
     if let Some(author) = req.query("author").filter(|a| (!a.is_empty() && a.bytes().all(|b| b.is_ascii_digit())) || a.strip_prefix('b').is_some_and(crate::files::is_id)) {
         filter.insert("author", author);
     }
-    // Words in the title, the text, the author or a file's name (any case;
+    // Words: the text search's (search.rs), the best first (`skip` the
+    // ones seen, not `before`).
+    let q = req.query("q").map(|q| q.trim().to_string()).filter(|q| !q.is_empty() && q.chars().count() <= 100);
+    let ranked = q.as_deref().and_then(crate::search::find);
+    if let Some(ids) = &ranked {
+        filter.insert("_id", doc! { "$in": ids });
+    }
+    // Till it's made: words in the title, the text, the author or a file's name (any case;
     // a name's spaces, `_` `.` `-` as any: "Last Guards" is LastGuards.w3x).
     // A version's file finds its map too.
-    if let Some(q) = req.query("q").map(|q| q.trim().to_string()).filter(|q| !q.is_empty() && q.chars().count() <= 100) {
+    if let Some(q) = q.filter(|_| ranked.is_none()) {
         let esc = |ch: char| if "\\^$.|?*+()[]{}".contains(ch) { format!("\\{ch}") } else { ch.to_string() };
         let like = doc! { "$regex": q.chars().map(esc).collect::<String>(), "$options": "i" };
         let loose = doc! { "$regex": q.chars().filter(|c| !c.is_whitespace()).map(esc).collect::<Vec<_>>().join("[\\s_.-]*"), "$options": "i" };
@@ -292,14 +311,18 @@ pub async fn list(req: &Req) -> Reply {
     if let Some(name) = req.query("credit").filter(|n| !n.trim().is_empty()) {
         filter.insert("credit_keys", doc! { "$in": crate::authors::keys_of(&name).await });
     }
-    if let Some(before) = req.query("before").as_deref().and_then(oid) {
+    if let Some(before) = req.query("before").as_deref().and_then(oid).filter(|_| ranked.is_none()) {
         filter.insert("_id", doc! { "$lt": before });
     }
-    // The New list (`hidden=1`): the caller's hidden sets of tags left out (hidden.rs).
-    if req.query("hidden").as_deref() == Some("1")
-        && let Some(nor) = crate::hidden::filter(req).await
-    {
-        filter.insert("$nor", nor);
+    if let Some(ids) = ranked {
+        let skip: usize = req.query("skip").and_then(|s| s.parse().ok()).unwrap_or(0);
+        return match by_rank(filter, &ids, skip).await {
+            Ok(list) => Reply::json(200, to_json(list, &crate::tags::lang(req)).await.to_string()),
+            Err(e) => {
+                eprintln!("[posts] {e}");
+                Reply::error(500, "the database")
+            }
+        };
     }
     match find(filter, true).await {
         Ok(list) => Reply::json(200, to_json(list, &crate::tags::lang(req)).await.to_string()),
@@ -899,6 +922,7 @@ pub async fn delete(req: &Req, id: &str) -> Reply {
     }
     match c.delete_one(doc! { "_id": id }).await {
         Ok(r) if r.deleted_count == 1 => {
+            crate::search::dirty();
             crate::proposals::forget(id).await;
             crate::notify::post_gone(id).await;
             crate::declarations::sync(id).await;

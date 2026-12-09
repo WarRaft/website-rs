@@ -143,12 +143,21 @@ was made is its id's time.
   each new one as it's made, to every open tab: the menu's user and
   `/notifications` show them without a reload (pinged every 30 s; nginx passes the
   Upgrade for that one path).
-- `GET /api/me/hidden`, `PUT /api/me/hidden` (`{sets: [["UjAPI",
-  "changelog"], ["map"]]}`): the sets of tags the user doesn't want in
-  New, kept on their profile (canonical ids; a tag no post has refused).
-  `GET /api/posts?hidden=1` leaves out the posts with all of a set's
-  tags; only the New page asks it, tag and author pages show everything.
-  The page shows the sets above the list, each taken away with its ×.
+- The menu's pages (New, Games, Maps, Models, Textures, Tags, Authors,
+  Users, Declarations) have one head (`list-head.mjs`): the title (its
+  about a tip), a search box (and the page's own controls: Games' filters),
+  chips (tags in, left out, offered with how many they'd leave). What's
+  chosen is in the address (`?q=&tags=&not=`) and kept in the browser per
+  page (localStorage), not on the profile: a page opened bare shows what
+  was left there. (The maps' `hide=` sets stay the launcher's: hidden.rs.)
+- Text search (`search.rs`, tantivy, in memory: made from the posts at
+  start, kept in step soon after a write and every minute): `GET
+  /api/posts?q=` finds words in titles, texts, `<author>`s, files' names
+  and game paths, ranked (the best first, paged by `skip`), a word's forms
+  (Russian, English stems), one mistyped by a letter, the last as a
+  prefix, a name's parts (`CreateUnit`: "create unit"); `GET /api/tags?q=`
+  counts tags among what it finds. Till the index is made, `q` searches
+  as before (a pattern).
 - `GET /api/tags`: the tags and how many posts have each. `?with=a,b`
   (canonical ids): the tags the posts with all of those have beside
   them, and how many such posts each: a tag's page (`/t/a+b`) offers them
