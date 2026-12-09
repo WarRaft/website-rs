@@ -182,7 +182,9 @@ are tags too: `model` + `asset` and `model` + `article` are different
 searches.
 
 Rights (`src/roles.rs`): each an action: `delete_posts` (anyone's),
-`tags` (names, spellings, merging; tag proposals decided), `authors`
+`tags` (the site's tags: names, spellings, merging, deleting one no
+post has: `DELETE /api/tags/<id>`, MCP `delete_tag`), `post_tags`
+(posts' tags: tag proposals to anyone's post decided), `authors`
 (the authors' table; author proposals decided), `files` (anyone's
 deleted, marked exempt), `limits` (the upload limits), `translations`,
 `edits`, `game_files`, `reports`. Anyone signed in posts, edits and
@@ -231,7 +233,7 @@ decides is applied at once, one changing nothing isn't kept. Written in
 an edit, a line says in their place that changes are proposed in an
 answer of their own (reasons and proofs are edited in freely). Anyone
 signed in votes for or against (`PUT /api/proposals/<id>`, `{accept}`);
-the vote of who decides (the post's author, the right `tags` or
+the vote of who decides (the post's author, the right `post_tags` or
 `authors`) applies it (the post's text changed as if its author wrote
 it) or rejects it, who and when shown on it and in the changes log
 (`GET /api/proposals/log`, at `/admin`).
@@ -1092,7 +1094,7 @@ VS Code's, with `client`, among the user's connections at `/files` (kept
 till it's revoked there). It does what the user does, and of their
 rights only those they ticked on `/oauth/authorize` (none at first;
 changed later at `/files`, `PUT /api/tokens/<id>` `{rights}`, the
-site's sign-in only): those over posts' content, `tags`, `authors`,
+site's sign-in only): those over posts' content, `tags`, `post_tags`, `authors`,
 `edits`, `translations`, `delete_posts` (`roles::GRANTABLE`); never
 `files`, `limits`, `rights` nor a superadmin's (a bot's own rights
 aside): a post's text can't talk it into them. What it posts is the

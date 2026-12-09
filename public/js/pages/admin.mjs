@@ -21,7 +21,7 @@ export async function admin(main) {
     if (rights.includes('reports')) await reports(main)
     if (rights.includes('limits')) await limits(main)
     if (user.superadmin) await bots(main)
-    if (rights.includes('tags') || rights.includes('authors')) await changesLog(main)
+    if (rights.includes('post_tags') || rights.includes('authors')) await changesLog(main)
     if (rights.includes('tags')) await tags(main)
 }
 
@@ -174,7 +174,17 @@ async function tagRow(t) {
         h('label', {}, tr('Названия'), h('input', {name: 'names', value: names})),
         h('label', {}, tr('Написания'), h('input', {name: 'also', value: also})),
         h('label', {}, tr('Объединить с'), h('input', {name: 'into', placeholder: tr('тег')})),
-        h('div.actions', {}, h('button', {type: 'submit'}, icon('save'), h('span.label', {}, tr('Сохранить'))), status))
+        h('div.actions', {}, h('button', {type: 'submit'}, icon('save'), h('span.label', {}, tr('Сохранить'))),
+            // Only one no post has (the server says why not).
+            t.count ? null : h('button', {type: 'button', onclick: async () => {
+                try {
+                    await api(`tags/${encodeURIComponent(t.id)}`, {method: 'DELETE'})
+                    form.replaceWith(h('p.text-muted', {}, tr('#{a} удалён', {a: t.id})))
+                } catch (err) {
+                    status.textContent = err.message
+                }
+            }}, icon('trash'), h('span.label', {}, tr('Удалить'))),
+            status))
     form.addEventListener('submit', async e => {
         e.preventDefault()
         const f = form.elements

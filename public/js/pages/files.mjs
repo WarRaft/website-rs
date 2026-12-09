@@ -103,7 +103,7 @@ async function deletedPosts(main) {
 }
 
 /** The rights an assistant's token may be given (roles.rs GRANTABLE). */
-const GRANTABLE = ['tags', 'authors', 'edits', 'translations', 'delete_posts']
+const GRANTABLE = ['tags', 'post_tags', 'authors', 'edits', 'translations', 'delete_posts']
 
 /** Boxes for the user's rights an assistant may be given, `given` ticked;
  *  `changed(rights)` on each tick. None if the user has none of them. */

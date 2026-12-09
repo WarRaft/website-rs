@@ -230,6 +230,42 @@ struct Edit {
 
 /// PUT /api/tags/<id> (Tags; JSON): its names and spellings, or merged
 /// into another tag.
+/// DELETE /api/tags/<id> (the right `tags`): a tag no post has (not even
+/// a deleted one, which may come back) and no open proposal proposes,
+/// deleted. One a post has: merged instead (`into`) or taken off its
+/// posts first; one of tags.json's: back at the next start (taken out of
+/// it first).
+pub async fn delete(req: &Req, id: &str) -> crate::http::Reply {
+    use crate::http::Reply;
+    if let Err(r) = crate::roles::need(req, crate::roles::Right::Tags).await {
+        return r;
+    }
+    let (Some(db), Some(c)) = (crate::db(), tags()) else { return Reply::error(503, "no database") };
+    let id: String = form_urlencoded::parse(format!("k={id}").as_bytes()).next().map(|(_, v)| v.into_owned()).unwrap_or_default();
+    if c.find_one(doc! { "_id": &id }).await.ok().flatten().is_none() {
+        return Reply::error(404, "no such tag");
+    }
+    let canonical: serde_json::Map<String, Value> = serde_json::from_str(include_str!("../tags.json")).unwrap_or_default();
+    if canonical.contains_key(&id) {
+        return Reply::error(409, "one of the site's own tags (tags.json): taken out of it first, else it's back at the next start");
+    }
+    let posts = db.collection::<Document>("post").count_documents(doc! { "tags": &id }).await.unwrap_or(1);
+    if posts > 0 {
+        return Reply::error(409, &format!("{posts} posts have it (deleted ones too): merge it into another, or take it off them first"));
+    }
+    let open = db.collection::<Document>("proposal").count_documents(doc! { "what": "tags", "value": &id, "state": "open" }).await.unwrap_or(1);
+    if open > 0 {
+        return Reply::error(409, &format!("{open} open proposals propose it: decide them first"));
+    }
+    match c.delete_one(doc! { "_id": &id }).await {
+        Ok(_) => {
+            println!("[tags] {id} deleted");
+            Reply::json(200, json!({ "deleted": id }).to_string())
+        }
+        Err(_) => Reply::error(500, "the database"),
+    }
+}
+
 pub async fn edit(req: &Req, id: &str) -> crate::http::Reply {
     use crate::http::Reply;
     if let Err(r) = crate::roles::need(req, crate::roles::Right::Tags).await {

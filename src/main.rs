@@ -206,6 +206,7 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::GET, p) if p.starts_with("tags/") && p.ends_with("/edit") => tags::get_full(req, &p["tags/".len()..p.len() - "/edit".len()]).await,
         (&Method::GET, p) if p.starts_with("tags/") => tags::one(req, &p["tags/".len()..]).await,
         (&Method::PUT, p) if p.starts_with("tags/") && json => tags::edit(req, &p["tags/".len()..]).await,
+        (&Method::DELETE, p) if p.starts_with("tags/") => tags::delete(req, &p["tags/".len()..]).await,
         (&Method::POST, "posts") if json => posts::create(req).await,
         (&Method::GET, "deleted-posts") => history::deleted(req).await,
         (&Method::GET, "reports") => reports::list(req).await,

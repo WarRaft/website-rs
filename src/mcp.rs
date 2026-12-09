@@ -213,12 +213,21 @@ fn write_tools() -> Value {
         {
             "name": "edit_tag",
             "title": "Edit a WarRaft tag",
-            "description": "A tag's names and spellings, as /admin edits them (the right tags: whoami's rights). `names` by language (two letters: en, ru, uk, zh), over those it has; `also` other spellings, added to those it has. Or `into`: the tag merged into another (its id or a spelling), its posts moved. Gives the tag as kept after.",
+            "description": "A tag's names and spellings, as /admin edits them (the right tags, the site's tags: whoami's rights). `names` by language (two letters: en, ru, uk, zh), over those it has; `also` other spellings, added to those it has. Or `into`: the tag merged into another (its id or a spelling), its posts moved. Gives the tag as kept after.",
             "inputSchema": { "type": "object", "properties": {
                 "id": { "type": "string", "description": "The tag's id (list_tags; /t/<id>)" },
                 "names": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Names by language, e.g. {\"en\": \"Herodef\"}" },
                 "also": { "type": "array", "items": { "type": "string" } },
                 "into": { "type": "string" }
+            }, "required": ["id"] },
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": true },
+        },
+        {
+            "name": "delete_tag",
+            "title": "Delete a WarRaft tag",
+            "description": "A tag deleted from the site (the right tags, the site's tags: whoami's rights): only one no post has (deleted ones too) and no open proposal proposes; one posts have is merged instead (edit_tag's into). Gives what was deleted, or why not.",
+            "inputSchema": { "type": "object", "properties": {
+                "id": { "type": "string", "description": "The tag's id (list_tags; /t/<id>)" }
             }, "required": ["id"] },
             "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": true },
         },
@@ -828,6 +837,11 @@ async fn call(name: &str, args: &Value, site: &str, who: As<'_>) -> Result<Value
             send(hyper::Method::PUT, &format!("tags/{}", urlencoding(id)), &json!({ "names": names, "also": also }), who).await?;
             let now = ask(&path, &[], who).await?;
             Ok(json!({ "id": id, "names": now["names"], "spellings": now["keys"] }))
+        }
+        "delete_tag" => {
+            let urlencoding = |s: &str| form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>().replace('+', "%20");
+            let id = args["id"].as_str().map(str::trim).filter(|s| !s.is_empty()).ok_or("id: the tag's")?;
+            send(hyper::Method::DELETE, &format!("tags/{}", urlencoding(id)), &json!({}), who).await
         }
         "take_edit" => {
             let id = post_id("post")?;

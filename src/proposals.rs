@@ -91,7 +91,7 @@ pub async fn wanted(m: &Meta, lang: &str) -> Result<Vec<Wanted>, Reply> {
 async fn decides(user: &User, post: &Document, pr: &Document) -> bool {
     let what = pr.get_str("what").unwrap_or("");
     let right = match what {
-        "tags" => Right::Tags,
+        "tags" => Right::PostTags,
         "translation" => Right::Translations,
         "edit" => Right::Edits,
         _ => Right::Authors,
@@ -293,12 +293,12 @@ pub async fn put(req: &Req, id: &str) -> Reply {
     }
 }
 
-/// GET /api/proposals/log (who decides some: `Tags`, `Authors`): the
+/// GET /api/proposals/log (who decides some: `PostTags`, `Authors`): the
 /// decided ones, the newest first (200): what, to which post, who
 /// proposed, who decided.
 pub async fn log(req: &Req) -> Reply {
     let Some(user) = crate::roles::user(req).await else { return Reply::error(401, "sign in") };
-    if !user.can(Right::Tags) && !user.can(Right::Authors) {
+    if !user.can(Right::PostTags) && !user.can(Right::Authors) {
         return Reply::error(403, "not allowed");
     }
     let Some(c) = proposals() else { return Reply::json(200, "[]".into()) };

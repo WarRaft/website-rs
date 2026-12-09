@@ -21,8 +21,10 @@ use mongodb::bson::{Bson, Document, doc};
 pub enum Right {
     /// Delete anyone's post.
     DeletePosts,
-    /// Tags' names, spellings, merging; proposals of tags decided.
+    /// The site's tags: their names, spellings, merging, deleting.
     Tags,
+    /// Posts' tags: proposals of tags to anyone's post decided.
+    PostTags,
     /// Files: anyone's deleted, marked not counted in the limit.
     Files,
     /// The upload limits.
@@ -42,7 +44,7 @@ pub enum Right {
 }
 
 /// Every right and its name (the pages', the database's).
-pub const RIGHTS: &[(Right, &str)] = &[(Right::DeletePosts, "delete_posts"), (Right::Tags, "tags"), (Right::Authors, "authors"), (Right::Files, "files"), (Right::Limits, "limits"), (Right::Translations, "translations"), (Right::Edits, "edits"), (Right::GameFiles, "game_files"), (Right::Reports, "reports"), (Right::Previews, "previews")];
+pub const RIGHTS: &[(Right, &str)] = &[(Right::DeletePosts, "delete_posts"), (Right::Tags, "tags"), (Right::PostTags, "post_tags"), (Right::Authors, "authors"), (Right::Files, "files"), (Right::Limits, "limits"), (Right::Translations, "translations"), (Right::Edits, "edits"), (Right::GameFiles, "game_files"), (Right::Reports, "reports"), (Right::Previews, "previews")];
 
 pub struct User {
     pub id: String,
@@ -122,7 +124,7 @@ pub async fn of(id: &str, u: &Document) -> User {
 /// posts' content. Not those over people and the site (files, limits,
 /// rights), nor a superadmin's: what a post's text might talk an
 /// assistant into, those would let it do.
-pub const GRANTABLE: &[&str] = &["tags", "authors", "edits", "translations", "delete_posts"];
+pub const GRANTABLE: &[&str] = &["tags", "post_tags", "authors", "edits", "translations", "delete_posts"];
 
 /// `asked` of the rights a token may be given, each once, in their order.
 pub fn grantable(asked: &[String]) -> Vec<String> {
@@ -415,6 +417,26 @@ pub async fn start() {
         }
         let _ = users.update_one(doc! { "_id": id }, doc! { "$unset": { "rights": "" } }).await;
         println!("[rights] {id}: {rights:?} made a token");
+    }
+    // `tags` was both the site's tags and posts' (before `post_tags`):
+    // each of its tokens given the other too (the same whom, by, when),
+    // an assistant's token given it as it was given `tags`.
+    let old: Vec<Document> = match g.find(doc! { "right": "tags", "split": { "$exists": false } }).await {
+        Ok(cur) => cur.try_collect().await.unwrap_or_default(),
+        Err(_) => return,
+    };
+    for t in &old {
+        let mut made = t.clone();
+        made.remove("_id");
+        made.insert("right", "post_tags");
+        made.insert("split", true);
+        if g.insert_one(made).await.is_ok() {
+            let _ = g.update_one(doc! { "_id": t.get("_id").cloned().unwrap_or(Bson::Null) }, doc! { "$set": { "split": true } }).await;
+        }
+    }
+    let r = db.collection::<Document>("session").update_many(doc! { "rights": "tags" }, doc! { "$addToSet": { "rights": "post_tags" } }).await;
+    if !old.is_empty() || r.is_ok_and(|r| r.modified_count > 0) {
+        println!("[rights] {} tokens of `tags` given `post_tags` too", old.len());
     }
 }
 
