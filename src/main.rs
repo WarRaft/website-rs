@@ -257,6 +257,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         said("maps (kinds of posts, the maps' table)", maps::start(&db).await);
         said("declarations' table", declarations::start(&db).await);
         said("books' links", series::start(&db).await);
+        said("the Discord bot's state", bot::start(&db).await);
         // Last: after every migration, the collections as they are now.
         said("schema", schema::ensure(&db).await);
         tokio::spawn(files::repair());
