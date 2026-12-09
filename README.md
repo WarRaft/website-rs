@@ -298,11 +298,13 @@ text stays the author's, a new version never rewrites it). VS Code's
 publishing writes it (posts are made from the editor: a map post with
 more than one map file, .w3x or .w3m, is refused as forged; with none
 only if it was a map's already, its first file's bytes gone, replaced
-by its versions). The post
-gets the tag `map` and its kind.
+by its versions). A map uploaded from the site, without it: a post
+answering none (no `<reply>`), of no other kind, with one map file is a
+map's, `<map></map>` put in its text as it's posted or edited (the text
+says what it is). The post gets the tag `map` and its kind.
 
 Kinds of posts: `kind` (indexed): `map`, `declaration` (Declarations, below: its
-table `declarations`); models and textures next. Each kind a table of its own beside the posts, of what
+table `declarations`), `model`, `texture` (Asset store). Each kind a table of its own beside the posts, of what
 its files (or its declaration) say, for finding: `maps`, a row a map
 post (its id), made anew from its newest version (an answer of its
 author's with a newer file; a post of no version, not from the editor:
@@ -311,8 +313,9 @@ edited, deleted, restored; a version uploaded, settled, deleted): its
 w3i's name, author, description, players, layout, forces (read once a
 file's bytes, wc3-host's `map::info`), the file, the post's title,
 pictures (the editor's preview and minimap), who posted it. At start
-every row is made again; a map post of before (the tag `map`, one map
-file) gets `<map></map>` in its text, a version of the site's own
+every row is made again; a map post without it (of before, or from the
+site: of no kind, answering none, one map file, or the tag `map` and
+its versions) gets `<map></map>` in its text, a version of the site's own
 (`site` in its history, WarRaft's), and declarations' posts their kind.
 `GET /api/maps` (Games) finds and filters there.
 

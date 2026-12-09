@@ -233,9 +233,10 @@ pub async fn list(req: &Req) -> Reply {
     Reply::json(200, json!({ "maps": out, "total": total }).to_string())
 }
 
-/// At start: the indexes; a map post of before `<map></map>` (the tag
-/// `map` and one map file) given its kind, the element put in its text (a
-/// version by the site); every map's row made.
+/// At start: the indexes; a map post without `<map></map>` (of before it,
+/// or uploaded from the site: a post of no kind answering none, with one
+/// map file, or the tag `map` and its versions) given its kind, the
+/// element put in its text (a version by the site); every map's row made.
 pub async fn start(db: &mongodb::Database) -> mongodb::error::Result<()> {
     let c = db.collection::<Document>("maps");
     for keys in [doc! { "players": 1 }, doc! { "layout": 1 }, doc! { "updated": -1, "_id": -1 }] {
@@ -243,7 +244,7 @@ pub async fn start(db: &mongodb::Database) -> mongodb::error::Result<()> {
     }
     let p = db.collection::<Document>("post");
     p.create_index(mongodb::IndexModel::builder().keys(doc! { "kind": 1, "_id": -1 }).build()).await?;
-    let old: Vec<Document> = p.find(doc! { "tags": "map", "kind": { "$exists": false } }).await?.try_collect().await?;
+    let old: Vec<Document> = p.find(doc! { "kind": null, "files.0": { "$exists": true }, "$or": [{ "answers": { "$size": 0 } }, { "answers": { "$exists": false } }] }).await?.try_collect().await?;
     for post in &old {
         let (Ok(id), Ok(text)) = (post.get_object_id("_id"), post.get_str("text")) else { continue };
         let files: Vec<String> = post.get_array("files").map(|a| a.iter().filter_map(Bson::as_str).map(String::from).collect()).unwrap_or_default();
