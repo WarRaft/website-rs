@@ -2320,10 +2320,33 @@ a.credit {
     color: var(--danger);
 }
 
-.rights-until {
+.rights-give {
+    position: sticky;
+    bottom: 8px;
     gap: 8px;
     align-items: center;
     flex-wrap: wrap;
+    padding: 10px 12px;
+    margin-top: 8px;
+    border: 1px solid var(--link);
+    border-radius: var(--radius);
+    background: var(--blockBackground);
+}
+
+.rights-give[hidden],
+.rights-when[hidden] {
+    display: none;
+}
+
+.rights-when {
+    gap: 8px;
+    align-items: center;
+}
+
+/* A right changed, not applied yet (the bar under them applies it). */
+.toggle.marked strong::after {
+    content: " •";
+    color: var(--link);
 }
 
 /* The tokens: the log of a user's rights; those not in force dimmed. */

@@ -39,26 +39,64 @@ const when = ms => new Date(ms).toLocaleString(locale(), {dateStyle: 'medium', t
 
 /**
  * A user's rights (public), each with what it lets do, and their tokens.
- * A right the asker gives or takes is a toggle (on: a token given, until
- * the date chosen or for good; off: the tokens of it the asker gave taken
- * back, all of them by a superadmin); one's own right, not a superadmin's,
+ * A right the asker gives or takes is a toggle; switched, it's a change
+ * kept aside, applied with the others by a bar under them (or all
+ * cancelled): on, a token each, until the one date chosen or for good;
+ * off, the tokens of it the asker gave taken back, all of them by a
+ * superadmin. One's own right, not a superadmin's, is
  * a button taking it off oneself, asked beside it first. Under them every
  * token, those taken back and run out too: the log of their rights.
  */
 export async function rightsSection(u) {
     const who = await me()
     const box = h('section.rights.block')
-    const draw = async () => {
+    const draw = async (note = '') => {
         const [fresh, tokens] = await Promise.all([api(`users/${encodeURIComponent(u.id)}`), api(`users/${encodeURIComponent(u.id)}/grants`)])
         Object.assign(u, fresh)
         const own = who?.id === u.id
         const giveable = u.giveable ?? []
-        const said = h('p.text-muted')
+        const said = h('p.text-muted', {}, note)
         const until = h('input', {type: 'date', min: new Date(Date.now() + 864e5).toISOString().slice(0, 10)})
         const takes = right => !!who && (who.superadmin || own || tokens.some(k => k.right === right && k.in_force && k.revocable))
         const fail = e => {
             said.textContent = t('Не сохранено: {e}', {e: e.message})
         }
+        // The changes kept aside (a right: given or taken), and the bar
+        // applying them.
+        const changes = new Map()
+        const count = h('span')
+        const when = h('span.row.rights-when', {}, h('span', {}, t('выдать до')), until, h('span.text-muted', {}, t('(пусто — бессрочно)')))
+        const apply = h('button.button', {type: 'submit'}, icon('check'), h('span.label', {}, t('Применить')))
+        const bar = h('form.row.rights-give', {hidden: true}, count, when, apply,
+            h('button.button', {type: 'button', onclick: () => draw()}, icon('close'), h('span.label', {}, t('Отмена'))))
+        const show = () => {
+            const given = [...changes].filter(([, on]) => on).length
+            bar.hidden = !changes.size
+            when.hidden = !given
+            count.textContent = t('Изменения: выдать {g}, снять {r}', {g: given, r: changes.size - given})
+        }
+        bar.addEventListener('submit', async e => {
+            e.preventDefault()
+            apply.disabled = true
+            const give = [...changes].filter(([, on]) => on).map(([r]) => r)
+            const take = [...changes].filter(([, on]) => !on).map(([r]) => r)
+            const notes = []
+            try {
+                if (give.length) {
+                    const expires = until.value ? new Date(`${until.value}T23:59:59`).getTime() : null
+                    await api(`users/${encodeURIComponent(u.id)}/grants`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({rights: give, expires})})
+                }
+                for (const right of take) {
+                    const r = await api(`users/${encodeURIComponent(u.id)}/grants/${right}`, {method: 'DELETE'})
+                    if (r.still) notes.push(t(RIGHT_NAMES[right]))
+                }
+            } catch (err) {
+                await draw(t('Не сохранено: {e}', {e: err.message}))
+                return
+            }
+            if (own) return location.reload()
+            await draw(notes.length ? t('Ваши токены сняты, но эти права у пользователя остались (их выдали и другие): {list}.', {list: notes.join(', ')}) : '')
+        })
         const rows = Object.keys(RIGHT_NAMES).map(right => {
             const has = u.rights.includes(right)
             const text = h('span.toggle-text', {}, h('strong', {}, t(RIGHT_NAMES[right])), h('span.text-muted', {}, t(RIGHT_ABOUT[right])))
@@ -84,25 +122,14 @@ export async function rightsSection(u) {
                 return h('div.toggle.own-right', {}, h('span.switch.on', {'aria-hidden': 'true'}), text, h('span.rights-off', {}, off, ask))
             }
             const input = h('input', {type: 'checkbox', role: 'switch', checked: has, disabled: has ? !takes(right) : !giveable.includes(right)})
-            input.addEventListener('change', async () => {
-                input.disabled = true
-                try {
-                    if (input.checked) {
-                        const expires = until.value ? new Date(`${until.value}T23:59:59`).getTime() : null
-                        await api(`users/${encodeURIComponent(u.id)}/grants`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({right, expires})})
-                    } else {
-                        const r = await api(`users/${encodeURIComponent(u.id)}/grants/${right}`, {method: 'DELETE'})
-                        if (r.still) said.textContent = t('Ваши токены сняты, но право у пользователя осталось: его выдали и другие.')
-                    }
-                    if (own) return location.reload()
-                    await draw()
-                } catch (e) {
-                    input.checked = !input.checked
-                    input.disabled = false
-                    fail(e)
-                }
+            const row = h('label.toggle', {}, input, h('span.switch', {'aria-hidden': 'true'}), text)
+            input.addEventListener('change', () => {
+                // Back as it was: no change; else one kept aside.
+                input.checked === has ? changes.delete(right) : changes.set(right, input.checked)
+                row.classList.toggle('marked', input.checked !== has)
+                show()
             })
-            return h('label.toggle', {}, input, h('span.switch', {'aria-hidden': 'true'}), text)
+            return row
         })
         const about = !who
             ? t('Права выдаются токенами. Кто их выдал, видно ниже.')
@@ -111,12 +138,10 @@ export async function rightsSection(u) {
                 : giveable.length
                     ? t('Вы выдаёте только те права, которые есть у вас самих, и снимаете токены, которые выдали сами.')
                     : own ? t('Свои права вы можете с себя снять.') : t('Права выдаёт тот, у кого они есть сами.')
-        const anyToggle = giveable.length && !(own && !who.superadmin)
         box.replaceChildren(...[h('h2', {}, t('Права')),
             u.superadmin ? h('p', {}, h('span.bot-badge', {}, t('Суперадмин')), ' ', t('Выдаёт любые права и снимает любые токены.')) : null,
             h('p.text-muted', {}, about),
-            anyToggle ? h('label.row.rights-until', {}, h('span', {}, t('Новые токены действуют до')), until, h('span.text-muted', {}, t('(пусто — бессрочно)'))) : null,
-            said, ...rows,
+            said, ...rows, bar,
             h('h3', {}, t('Токены')),
             tokens.length ? h('div.grants', {}, ...tokens.map(k => grantRow(k, draw, fail))) : h('p.text-muted', {}, t('Пока ни одного.'))].filter(Boolean))
     }

@@ -291,20 +291,29 @@ pub async fn grants_of(req: &Req, id: &str) -> Reply {
     Reply::json(200, serde_json::Value::Array(v).to_string())
 }
 
-/// POST /api/users/<id>/grants (JSON `{right, expires}`: ms, or null
-/// for good): a token given; only a right the giver gives
-/// ([`User::giveable`]). Its id.
+/// POST /api/users/<id>/grants (JSON `{rights, expires}`: ms, or null
+/// for good): a token given of each right, all until the same time; only
+/// rights the giver gives ([`User::giveable`]), checked all before any is
+/// given. Their ids.
 pub async fn grant(req: &Req, id: &str) -> Reply {
     #[derive(serde::Deserialize)]
     struct Ask {
-        right: String,
+        rights: Vec<String>,
         expires: Option<i64>,
     }
     let Some(me) = user(req).await else { return Reply::error(401, "sign in") };
-    let Ok(ask) = serde_json::from_slice::<Ask>(&req.body) else { return Reply::error(400, "{right, expires}") };
-    let Some(right) = RIGHTS.iter().map(|(_, n)| *n).find(|n| *n == ask.right) else { return Reply::error(400, &format!("no right {}", ask.right)) };
-    if !me.giveable().contains(&right) {
-        return Reply::error(403, &format!("{right}: only the rights one has oneself are given"));
+    let Ok(ask) = serde_json::from_slice::<Ask>(&req.body) else { return Reply::error(400, "{rights, expires}") };
+    if let Some(bad) = ask.rights.iter().find(|r| !RIGHTS.iter().any(|(_, n)| n == r)) {
+        return Reply::error(400, &format!("no right {bad}"));
+    }
+    // Each once, in their order.
+    let rights: Vec<&str> = RIGHTS.iter().map(|(_, n)| *n).filter(|n| ask.rights.iter().any(|w| w == n)).collect();
+    if rights.is_empty() {
+        return Reply::error(400, "no rights");
+    }
+    let mine = me.giveable();
+    if let Some(bad) = rights.iter().find(|r| !mine.contains(r)) {
+        return Reply::error(403, &format!("{bad}: only the rights one has oneself are given"));
     }
     let now = mongodb::bson::DateTime::now();
     let expires = match ask.expires {
@@ -316,10 +325,10 @@ pub async fn grant(req: &Req, id: &str) -> Reply {
     if !matches!(db.collection::<Document>("user").count_documents(doc! { "_id": id }).await, Ok(1)) {
         return Reply::error(404, "no such user");
     }
-    let oid = mongodb::bson::oid::ObjectId::new();
-    let t = doc! { "_id": oid, "to": id, "right": right, "by": &me.id, "at": now, "expires": expires };
-    match db.collection::<Document>("grant").insert_one(t).await {
-        Ok(_) => Reply::json(200, serde_json::json!({ "id": oid.to_hex() }).to_string()),
+    let made: Vec<Document> = rights.iter().map(|r| doc! { "_id": mongodb::bson::oid::ObjectId::new(), "to": id, "right": r, "by": &me.id, "at": now, "expires": expires.clone() }).collect();
+    let ids: Vec<String> = made.iter().filter_map(|t| t.get_object_id("_id").ok()).map(|o| o.to_hex()).collect();
+    match db.collection::<Document>("grant").insert_many(made).await {
+        Ok(_) => Reply::json(200, serde_json::json!({ "ids": ids }).to_string()),
         Err(_) => Reply::error(500, "the database"),
     }
 }

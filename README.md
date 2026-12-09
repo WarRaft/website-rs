@@ -203,8 +203,10 @@ before tokens were made a token each right at start (`by` null).
 
 On the user's page (`/u/<name>`, `#rights` opens them;
 `public/js/rights.mjs`): each right with what it lets do; one the asker
-gives or takes is a toggle (on: `POST /api/users/<id>/grants
-{right, expires}`, until the date chosen or for good; off: `DELETE
+gives or takes is a toggle; a toggle switched is a change kept aside,
+all of them applied (or cancelled) by a bar under them: those on given
+together (`POST /api/users/<id>/grants {rights, expires}`, a token each,
+until the one date chosen or for good), those off taken (`DELETE
 /api/users/<id>/grants/<right>`, the asker's tokens of it, all of them
 by a superadmin or off oneself); one's own right, not a superadmin's, a
 button taking it off oneself, asked beside it first; locked ones a
