@@ -9,6 +9,9 @@ discord = { package = "discord-rs", path = "../discord-rs" }
 jass-rs = { path = "../jass-rs" }
 # The site's Markdown: its parser and its HTML (seo.rs, include.rs).
 md = { package = "md-rs", path = "../md-rs" }
+# The asset store (assets.rs): a texture's key, a model's parts.
+blp = { path = "../blp-rs", default-features = false }
+mdx-rs = { path = "../mdx-rs" }
 # The host bot (games.rs).
 wc3-host = { path = "../wc3-host" }
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs"] }

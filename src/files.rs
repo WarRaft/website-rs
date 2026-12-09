@@ -298,6 +298,20 @@ async fn newest(f: Document) -> Option<Document> {
 }
 
 /// The files of these ids (the ones there), by id.
+/// Bytes' SHA-256, hex.
+pub fn sha_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The files (finished, not gone) of these blobs.
+pub async fn of_shas(shas: &[String]) -> Vec<Document> {
+    let Some(c) = files() else { return Vec::new() };
+    match c.find(doc! { "sha256": { "$in": shas }, "uploading": { "$ne": true }, "gone": { "$exists": false } }).await {
+        Ok(cur) => cur.try_collect().await.unwrap_or_default(),
+        Err(_) => Vec::new(),
+    }
+}
+
 pub async fn by_ids(ids: &[String]) -> Vec<Document> {
     let Some(c) = files() else { return Vec::new() };
     match c.find(doc! { "_id": { "$in": ids }, "uploading": { "$ne": true } }).await {
@@ -314,7 +328,8 @@ fn header_text(req: &Req, name: &str) -> Option<String> {
 }
 
 /// POST /api/files (signed in, or the extension's token): the body the
-/// file, `X-Name` its name, `X-Version` a version (optional; both
+/// file, `X-As` how it's kept (`file`, `pixels`, `asset`: assets.rs, a
+/// model's `X-Asset-Files` its files that are assets), `X-Name` its name, `X-Version` a version (optional; both
 /// percent-encoded), `X-Map` the map's post it's a version of (optional:
 /// the versions it updates replaced, their room its own), `Content-Length`
 /// its size. The file's JSON.
@@ -342,11 +357,23 @@ where
     let image_ext = matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp");
     // How it's kept: as the file (its bytes), or as pixels (an image whose
     // worth is what it shows: a post's picture, a map's preview).
-    let pixels = match req.header("x-as") {
-        None | Some("file") => false,
-        Some("pixels") if image_ext => true,
+    // Or as an asset (assets.rs: a texture by its first mip, a model with
+    // the files it names that are assets renamed to their keys).
+    let (pixels, asset) = match req.header("x-as") {
+        None | Some("file") => (false, false),
+        Some("pixels") if image_ext => (true, false),
         Some("pixels") => return Reply::error(415, "X-As: pixels: an image only (PNG, JPEG, GIF, WebP)"),
-        Some(_) => return Reply::error(400, "X-As: file or pixels"),
+        Some("asset") if crate::assets::is_asset_ext(&ext) => (false, true),
+        Some("asset") => return Reply::error(415, "X-As: asset: a texture (.blp .tga .dds) or a model (.mdx .mdl)"),
+        Some(_) => return Reply::error(400, "X-As: file, pixels or asset"),
+    };
+    // A model's files that are assets (before the upload: a bad one said at once).
+    let named = match header_text(req, "x-asset-files") {
+        Some(given) if asset => match crate::assets::named(&given).await {
+            Ok(n) => n,
+            Err(e) => return Reply::error(400, &e),
+        },
+        _ => Default::default(),
     };
     let max = if image_ext { l.image } else { l.file }.min(REQUEST_MAX);
     if len > max {
@@ -447,13 +474,43 @@ where
             }
         }
     }
+    let mut asset_record = None;
+    if asset {
+        let (from, e) = (tmp.clone(), ext.clone());
+        let made = tokio::task::spawn_blocking(move || {
+            let b = std::fs::read(&from).map_err(|e| e.to_string())?;
+            if matches!(e.as_str(), "mdx" | "mdl") { crate::assets::model(&b, &e, &named) } else { crate::assets::texture(b, &e) }
+        })
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|r| r);
+        match made {
+            Ok(m) => {
+                if m.bytes.len() as i64 > l.file || tokio::fs::write(&tmp, &m.bytes).await.is_err() {
+                    let _ = tokio::fs::remove_file(&tmp).await;
+                    return Reply::error(413, "too big");
+                }
+                (sha, len) = (m.key, m.bytes.len() as i64);
+                // An MDL kept as the MDX it's read into.
+                if ext == "mdl" {
+                    let stem = name.rsplit_once('.').map(|(s, _)| s.to_string()).unwrap_or(name.clone());
+                    name = format!("{stem}.mdx");
+                }
+                asset_record = Some(m.record);
+            }
+            Err(e) => {
+                let _ = tokio::fs::remove_file(&tmp).await;
+                return Reply::error(415, &e);
+            }
+        }
+    }
     // Its record first (not finished: `uploading`; its map to settle),
     // the room checked again with it under the ledger's lock, then its
     // id in the blob's, then the bytes put there (over what's there: the
     // same bytes), then finished: a reboot between any two, and `repair`
     // undoes it.
     let mut f = doc! {
-        "owner": &user, "name": &name, "original": &original, "size": len, "sha256": &sha, "as": if pixels { "pixels" } else { "file" },
+        "owner": &user, "name": &name, "original": &original, "size": len, "sha256": &sha, "as": if pixels { "pixels" } else if asset { "asset" } else { "file" },
         "type": kind.unwrap_or("application/octet-stream"), "image": kind.is_some(), "exempt": false,
         "created": mongodb::bson::DateTime::now(), "uploading": true,
     };
@@ -500,16 +557,30 @@ where
     let Some(b) = blobs() else { return undo("no database").await };
     {
         let _lock = disk().lock().await;
+        // A texture's key is its pixels: other bytes of them (another
+        // file of the same picture) find the first ones kept.
+        let dest = path_of(&sha);
+        let kept = asset && tokio::fs::metadata(&dest).await.is_ok();
         let new = doc! { "$addToSet": { "files": &id }, "$set": { "size": len }, "$setOnInsert": { "short": new_id() } };
+        let new = if kept { doc! { "$addToSet": { "files": &id }, "$setOnInsert": { "short": new_id(), "size": len } } } else { new };
         if b.update_one(doc! { "_id": &sha }, new).upsert(true).await.is_err() {
             drop(_lock);
             return undo("the database").await;
         }
-        let dest = path_of(&sha);
-        let _ = tokio::fs::create_dir_all(dest.parent().unwrap()).await;
-        if tokio::fs::rename(&tmp, &dest).await.is_err() {
+        if kept {
+            let _ = tokio::fs::remove_file(&tmp).await;
+        } else {
+            let _ = tokio::fs::create_dir_all(dest.parent().unwrap()).await;
+            if tokio::fs::rename(&tmp, &dest).await.is_err() {
+                drop(_lock);
+                return undo("the disk").await;
+            }
+        }
+        if let Some(r) = asset_record.take()
+            && !crate::assets::keep(r).await
+        {
             drop(_lock);
-            return undo("the disk").await;
+            return undo("the database").await;
         }
     }
     if c.update_one(doc! { "_id": &id }, doc! { "$unset": { "uploading": "" } }).await.is_err() {
@@ -549,6 +620,7 @@ async fn drop_empty(b: &mongodb::Collection<Document>, sha: &str) {
     if b.delete_one(doc! { "_id": sha, "files": { "$size": 0 } }).await.is_ok_and(|r| r.deleted_count == 1) {
         let _ = tokio::fs::remove_file(path_of(sha)).await;
         crate::derived::forget(sha).await;
+        crate::assets::forget(sha).await;
     }
 }
 
@@ -821,8 +893,9 @@ pub async fn repair() {
             }
             drop_empty(&b, sha).await;
         }
-        // What was made of the bytes (derived.rs: its own).
+        // What was made of the bytes (derived.rs: its own); assets of none.
         crate::derived::sweep().await;
+        crate::assets::repair().await;
         // On disk: bytes of no blob gone; `tmp` a day old gone.
         let Ok(mut dirs) = tokio::fs::read_dir(dir()).await else { continue };
         while let Ok(Some(d)) = dirs.next_entry().await {

@@ -1,6 +1,220 @@
 //! The asset store (README "Asset store"): what posts say of the game's
-//! files they replace (`<gamepath>`, kept as keys), and, next, the
-//! assets themselves.
+//! files they replace (`<gamepath>`, kept as keys), and the assets
+//! themselves: a file uploaded `X-As: asset` (files.rs), a texture or a
+//! model, kept by its key with what it's made of (`asset`, `_id` the
+//! key, gone with its blob).
+//!
+//! A texture's key is its first mip's pixels (blp-rs `key`: what 1.26a
+//! draws), its bytes kept as the first upload of them sent them (another
+//! file of the same pixels: the same texture). A model's: the SHA-256 of
+//! its MDX (an MDL read into one) with the files it names that were
+//! uploaded as assets renamed to `<key>.<ext>` (`X-Asset-Files`: its
+//! paths to their files' ids); the rest (the game's paths) left as
+//! written. Its parts (mdx-rs `parts`) kept: models alike share them.
+
+use mongodb::bson::{Bson, Document, doc};
+use std::collections::HashMap;
+
+/// The biggest texture taken, a side.
+const SIDE_MAX: u32 = 4096;
+
+/// What an asset upload is made into: its key, the bytes kept, its
+/// `asset` record.
+pub struct Made {
+    pub key: String,
+    pub bytes: Vec<u8>,
+    pub record: Document,
+}
+
+/// A texture's size by its header (none: not one).
+fn texture_size(bytes: &[u8], ext: &str) -> Option<(u32, u32)> {
+    match ext {
+        "blp" => blp::AnyImage::from_buffer(bytes).ok().map(|i| i.dimensions()),
+        "dds" => blp::dds::Dds::parse(bytes).ok().map(|d| (d.width, d.height)),
+        "tga" if bytes.len() >= 18 => Some((u16::from_le_bytes([bytes[12], bytes[13]]) as u32, u16::from_le_bytes([bytes[14], bytes[15]]) as u32)),
+        _ => None,
+    }
+}
+
+/// A texture (.blp .tga .dds) as an asset: known by its first mip.
+pub fn texture(bytes: Vec<u8>, ext: &str) -> Result<Made, String> {
+    let (w, h) = texture_size(&bytes, ext).ok_or_else(|| format!("not a .{ext} texture"))?;
+    if w == 0 || h == 0 || w > SIDE_MAX || h > SIDE_MAX {
+        return Err(format!("a texture is {SIDE_MAX} px a side at most ({w}×{h})"));
+    }
+    let img = blp::key::first_mip(&bytes).map_err(|e| format!("not read as a texture: {e:?}"))?;
+    let key = blp::key::key(&img);
+    let (light, alpha) = blp::key::perceptual(&img);
+    let record = doc! {
+        "_id": &key, "kind": "texture", "ext": ext, "width": img.width() as i64, "height": img.height() as i64,
+        // As i64 (BSON has no u64): the same bits.
+        "light": light as i64, "alpha": alpha as i64,
+    };
+    Ok(Made { key, bytes, record })
+}
+
+/// A model (.mdx .mdl) as an asset: the files it names given (`named`:
+/// a path as the game finds it → the asset's key and extension) renamed
+/// to them.
+pub fn model(bytes: &[u8], ext: &str, named: &HashMap<String, (String, String)>) -> Result<Made, String> {
+    let mut m = match ext {
+        "mdl" => mdx_rs::mdl::parse(bytes).map_err(|e| format!("not read as MDL: {e}"))?,
+        _ => mdx_rs::parse(bytes).map_err(|e| format!("not read as MDX: {e}"))?,
+    };
+    let (mut uses, mut left) = (Vec::<String>::new(), Vec::<String>::new());
+    mdx_rs::parts::rewrite(&mut m, |_, p| match named.get(&mdx_rs::parts::game_path(p)) {
+        Some((key, ext)) => {
+            if !uses.contains(key) {
+                uses.push(key.clone());
+            }
+            Some(format!("{key}.{ext}"))
+        }
+        None => {
+            if !left.contains(&p.to_string()) {
+                left.push(p.to_string());
+            }
+            None
+        }
+    });
+    let bytes = m.to_bytes().map_err(|e| format!("not written as MDX: {e}"))?;
+    let key = crate::files::sha_hex(&bytes);
+    let parts: Vec<String> = mdx_rs::parts::parts(&m).iter().map(|p| p.hex()).collect();
+    let record = doc! { "_id": &key, "kind": "model", "ext": "mdx", "parts": parts, "uses": uses, "paths": left };
+    Ok(Made { key, bytes, record })
+}
+
+/// Whether `ext` is an asset's (a texture's, a model's).
+pub fn is_asset_ext(ext: &str) -> bool {
+    matches!(ext, "blp" | "tga" | "dds" | "mdx" | "mdl")
+}
+
+fn assets() -> Option<mongodb::Collection<Document>> {
+    Some(crate::db()?.collection("asset"))
+}
+
+pub async fn indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
+    let c = db.collection::<Document>("asset");
+    for keys in [doc! { "parts": 1 }, doc! { "kind": 1 }, doc! { "uses": 1 }] {
+        c.create_index(mongodb::IndexModel::builder().keys(keys).build()).await?;
+    }
+    Ok(())
+}
+
+/// An asset's record kept (once: the same key, the same asset).
+pub async fn keep(record: Document) -> bool {
+    let Some(c) = assets() else { return false };
+    let Ok(id) = record.get_str("_id").map(String::from) else { return false };
+    c.update_one(doc! { "_id": id }, doc! { "$setOnInsert": record }).upsert(true).await.is_ok()
+}
+
+/// Its blob gone: its record too.
+pub async fn forget(key: &str) {
+    if let Some(c) = assets() {
+        let _ = c.delete_one(doc! { "_id": key }).await;
+    }
+}
+
+/// Records of no blob (a reboot between the two): gone.
+pub async fn repair() {
+    let (Some(c), Some(db)) = (assets(), crate::db()) else { return };
+    let Ok(cur) = c.find(doc! {}).projection(doc! { "_id": 1 }).await else { return };
+    let ids: Vec<String> = futures_util::TryStreamExt::try_collect::<Vec<Document>>(cur).await.unwrap_or_default().iter().filter_map(|d| d.get_str("_id").ok().map(String::from)).collect();
+    let blobs = db.collection::<Document>("blob");
+    for chunk in ids.chunks(500) {
+        let Ok(cur) = blobs.find(doc! { "_id": { "$in": chunk } }).projection(doc! { "_id": 1 }).await else { return };
+        let have: Vec<String> = futures_util::TryStreamExt::try_collect::<Vec<Document>>(cur).await.unwrap_or_default().iter().filter_map(|d| d.get_str("_id").ok().map(String::from)).collect();
+        let gone: Vec<&String> = chunk.iter().filter(|k| !have.contains(k)).collect();
+        if !gone.is_empty() {
+            let _ = c.delete_many(doc! { "_id": { "$in": gone } }).await;
+        }
+    }
+}
+
+/// The files given by `X-Asset-Files` (`{"path in the model": "file
+/// id"}`): each an asset's file, by the path as the game finds it.
+pub async fn named(given: &str) -> Result<HashMap<String, (String, String)>, String> {
+    let map: HashMap<String, String> = serde_json::from_str(given).map_err(|_| "X-Asset-Files: {\"path in the model\": \"file id\"}".to_string())?;
+    if map.len() > 256 {
+        return Err("X-Asset-Files: 256 files at most".into());
+    }
+    let ids: Vec<&String> = map.values().collect();
+    let files = crate::files::by_ids(&ids.iter().map(|s| s.to_string()).collect::<Vec<_>>()).await;
+    let mut out = HashMap::new();
+    for (path, id) in &map {
+        let Some(f) = files.iter().find(|f| f.get_str("_id").ok() == Some(id.as_str())) else { return Err(format!("X-Asset-Files: {path}: no file {id}")) };
+        if f.get_str("as").ok() != Some("asset") || f.contains_key("gone") {
+            return Err(format!("X-Asset-Files: {path}: {id} wasn't uploaded as an asset"));
+        }
+        let key = f.get_str("sha256").unwrap_or_default().to_string();
+        let ext = f.get_str("name").ok().and_then(|n| n.rsplit_once('.')).map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+        out.insert(mdx_rs::parts::game_path(path), (key, ext));
+    }
+    Ok(out)
+}
+
+/// The most assets "alike" gives.
+const ALIKE: usize = 50;
+
+/// GET /api/assets/<key>/alike: the assets like it, the likest first:
+/// models by the parts they share (the share of either's parts), textures
+/// by their perceptual hashes (bits differing, light and alpha: at most
+/// 16). Each `{key, kind, score, files}`: `files` the uploads of it (for
+/// their posts).
+pub async fn alike(key: &str) -> crate::http::Reply {
+    use crate::http::Reply;
+    use futures_util::TryStreamExt;
+    let Some(c) = assets() else { return Reply::error(503, "no database") };
+    let Ok(Some(me)) = c.find_one(doc! { "_id": key }).await else { return Reply::error(404, "no such asset") };
+    let mut found: Vec<(String, &'static str, f64)> = Vec::new();
+    match me.get_str("kind").unwrap_or("") {
+        "model" => {
+            let mine: Vec<String> = me.get_array("parts").map(|a| a.iter().filter_map(Bson::as_str).map(String::from).collect()).unwrap_or_default();
+            let pipeline = vec![
+                doc! { "$match": { "parts": { "$in": &mine }, "_id": { "$ne": key } } },
+                doc! { "$project": { "parts": 1, "shared": { "$size": { "$setIntersection": ["$parts", &mine] } } } },
+                doc! { "$sort": { "shared": -1 } },
+                doc! { "$limit": 500 },
+            ];
+            let list: Vec<Document> = match c.aggregate(pipeline).await {
+                Ok(cur) => cur.try_collect().await.unwrap_or_default(),
+                Err(_) => Vec::new(),
+            };
+            let mine: std::collections::HashSet<&String> = mine.iter().collect();
+            for d in &list {
+                let theirs: std::collections::HashSet<String> = d.get_array("parts").map(|a| a.iter().filter_map(Bson::as_str).map(String::from).collect()).unwrap_or_default();
+                let shared = theirs.iter().filter(|p| mine.contains(p)).count();
+                let all = mine.len() + theirs.len() - shared;
+                found.push((d.get_str("_id").unwrap_or("").into(), "model", if all == 0 { 0.0 } else { shared as f64 / all as f64 }));
+            }
+        }
+        "texture" => {
+            let (l, a) = (me.get_i64("light").unwrap_or(0) as u64, me.get_i64("alpha").unwrap_or(0) as u64);
+            let list: Vec<Document> = match c.find(doc! { "kind": "texture", "_id": { "$ne": key } }).projection(doc! { "light": 1, "alpha": 1 }).await {
+                Ok(cur) => cur.try_collect().await.unwrap_or_default(),
+                Err(_) => Vec::new(),
+            };
+            for d in &list {
+                let bits = (l ^ d.get_i64("light").unwrap_or(0) as u64).count_ones() + (a ^ d.get_i64("alpha").unwrap_or(0) as u64).count_ones();
+                if bits <= 16 {
+                    found.push((d.get_str("_id").unwrap_or("").into(), "texture", 1.0 - bits as f64 / 128.0));
+                }
+            }
+        }
+        _ => {}
+    }
+    found.sort_by(|x, y| y.2.total_cmp(&x.2));
+    found.truncate(ALIKE);
+    let keys: Vec<&String> = found.iter().map(|f| &f.0).collect();
+    let files = crate::files::of_shas(&keys.iter().map(|k| k.to_string()).collect::<Vec<_>>()).await;
+    let out: Vec<serde_json::Value> = found
+        .iter()
+        .map(|(k, kind, score)| {
+            let of: Vec<&str> = files.iter().filter(|f| f.get_str("sha256").ok() == Some(k.as_str())).filter_map(|f| f.get_str("_id").ok()).collect();
+            serde_json::json!({ "key": k, "kind": kind, "score": score, "files": of })
+        })
+        .collect();
+    Reply::json(200, serde_json::Value::Array(out).to_string())
+}
 
 /// A path's key: its kind, `:`, the path without its extension, `\\`,
 /// lowercase (the game's names have no case): `t:units\\orc\\x` for

@@ -151,6 +151,7 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::GET, "posts") => posts::list(req).await,
         (&Method::GET, "titles") => posts::titles(req).await,
         (&Method::GET, "links") => posts::links(req).await,
+        (&Method::GET, p) if p.starts_with("assets/") && p.ends_with("/alike") => assets::alike(&p["assets/".len()..p.len() - "/alike".len()]).await,
         (&Method::GET, "declarations") => declarations::list(req).await,
         (&Method::GET, "declarations/all") => declarations::all().await,
         (&Method::POST, "declarations/lookup") if json => declarations::lookup(req).await,
@@ -248,6 +249,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         said("posts' history's indexes", history::indexes(&db).await);
         said("tags", tags::canonical(&db).await);
         said("files' indexes", files::indexes(&db).await);
+        said("assets' indexes", assets::indexes(&db).await);
         said("notifications' indexes", notify::indexes(&db).await);
         said("authors' indexes", authors::indexes(&db).await);
         said("proposals' indexes", proposals::indexes(&db).await);

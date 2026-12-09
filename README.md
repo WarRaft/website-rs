@@ -928,10 +928,15 @@ editor, World Editor), the assets layer the launcher's and wc3-run's.
 2. Done: `<gamepath>` in posts, kept as keys (`gamepaths`: `t:`/`m:`, the
    path without case or extension; assets.rs `path_key`); a path's
    variants newest first: `GET /api/posts?gamepath=<path or key>`.
-3. Uploading an asset: a texture known by its key, a model with the
-   files it names renamed to `<hash>.ext` (those uploaded with it, the
-   game's known to the store), its parts kept (`asset`, `asset_part`);
-   "like this".
+3. Done (the API): `POST /api/files` with `X-As: asset` (.blp .tga .dds
+   .mdx .mdl): a texture kept by its key (the first upload's bytes), a
+   model (an MDL as its MDX) with the files `X-Asset-Files` gives
+   (`{"path": "file id"}`, files uploaded as assets) renamed to
+   `<key>.<ext>`, the rest (the game's) as written; its record in
+   `asset` (parts, `uses`, `paths`, a texture's perceptual hashes), gone
+   with its blob. `GET /api/assets/<key>/alike`: models by shared parts,
+   textures by perceptual bits. Next: the page's "like this", the
+   extension's upload.
 4. The game's mark (`game_files`), no download for them; complaints
    (`reports`).
 5. 1.26a's models and textures put in (a script, author Blizzard).
