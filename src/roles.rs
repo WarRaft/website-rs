@@ -64,12 +64,13 @@ impl User {
         self.can(Right::Rights)
     }
 
-    /// Which of `whose` rights they give and take: a superadmin their own,
-    /// every one; `Rights` those they have themselves, of those without
-    /// `Rights` (not their own). Taken from the giver later, a right stays
+    /// Which of `whose` rights they give and take: a superadmin anyone's
+    /// (their own too, and of those who give rights), every one; `Rights`
+    /// those they have themselves, of those without `Rights` (not their
+    /// own). Taken from the giver later, a right stays
     /// with those they gave it to.
     fn settable(&self, whose: &User) -> Vec<&'static str> {
-        if self.superadmin && self.id == whose.id {
+        if self.superadmin {
             RIGHTS.iter().map(|(_, n)| *n).collect()
         } else if self.can(Right::Rights) && !whose.can(Right::Rights) {
             self.rights()
@@ -235,7 +236,7 @@ pub async fn set(req: &Req, id: &str) -> Reply {
     let them = of(id, &u);
     let settable = me.settable(&them);
     if settable.is_empty() {
-        return Reply::error(403, "not allowed: one's own rights are a superadmin's, others' by `rights` of those without it");
+        return Reply::error(403, "not allowed: a superadmin's anyone's, others' by `rights` of those without it");
     }
     // Kept in the list's order, each once.
     let rights: Vec<&str> = RIGHTS.iter().map(|(_, n)| *n).filter(|n| want.iter().any(|w| w == n)).collect();
