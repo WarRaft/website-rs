@@ -16,7 +16,7 @@ repository is **public**.
   `derived.rs`, `hidden.rs`, `games.rs` (with wc3-host), `chat.rs`,
   `notify.rs`, `auth.rs`, `oauth.rs` (assistants), `bots.rs`, `bot.rs`
   (@Raft by discord-rs), `mcp.rs`, `seo.rs`, `public.rs`, `roles.rs`,
-  `import.rs`. Pages: `public/js/*.mjs` (`md.mjs` follows md-rs),
+  `import.rs`, `schema.rs` (the database's schema). Pages: `public/js/*.mjs` (`md.mjs` follows md-rs),
   `public/css/main.css`.
 - **Run here:** `./run.sh` → http://127.0.0.1:3000 (`PORT` for another; Ctrl+C, run again
   after a change); the database is `.env`'s (not in git), else this
@@ -41,6 +41,13 @@ repository is **public**.
   files are kept forever (browsers, Cloudflare), a deploy is new
   addresses, index.html is never kept.
 - **The same here as on the server.** Destructive tests on the local site.
+- **The database's schema is `src/schema.rs`:** every collection, every
+  field, what it is. A new collection or field goes there first. At
+  start each collection is made if missing and given its schema as
+  Mongo's validator (`warn` for now: a write that doesn't fit is logged
+  by Mongo, not refused; `error` once the site's data all fits), then
+  checked whole: what doesn't fit, and collections it doesn't name, said
+  as `[schema]` lines.
 - **The bot runs only with `DISCORD_BOT_TOKEN`** (the server's service);
   run here without it or it answers twice.
 

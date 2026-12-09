@@ -292,6 +292,12 @@ pub async fn owner(name: &str) -> Option<Document> {
 pub async fn start(db: &mongodb::Database) -> mongodb::error::Result<()> {
     let t = db.collection::<Document>("declarations");
     t.create_index(mongodb::IndexModel::builder().keys(doc! { "post": 1 }).build()).await?;
+    // What posts kept of a native before (`native`, `native_decl`): left
+    // in a deleted post (a restore would bring it back).
+    for (c, p) in [("post", ""), ("post_gone", "post.")] {
+        let (a, b) = (format!("{p}native"), format!("{p}native_decl"));
+        db.collection::<Document>(c).update_many(doc! { "$or": [{ &a: { "$exists": true } }, { &b: { "$exists": true } }] }, doc! { "$unset": { &a: "", &b: "" } }).await?;
+    }
     let names = db.list_collection_names().await?;
     if !names.iter().any(|n| n == "natives") {
         return Ok(());
