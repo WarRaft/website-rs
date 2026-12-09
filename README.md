@@ -988,7 +988,7 @@ editor, World Editor), the assets layer the launcher's and wc3-run's.
    Seer)"; a model shared, the melee's name, the rest "Also:"), its
    tags its race, unit/hero/building, portrait, campaign (only if only
    the campaign has it); a doodad's or a destructable's name, its
-   category's and tilesets' tags (WorldEditData, tags.json names them);
+   category's tag (WorldEditData, tags.json names them);
    variations, dead trees, portraits named after theirs, cliffs by
    their corners. A texture: its models' tags. `--update` writes the
    posts done again as they'd be now (only those that differ).

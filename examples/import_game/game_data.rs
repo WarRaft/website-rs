@@ -4,9 +4,9 @@
 //! Editor reads them: units (`Units\UnitUI.slk` their models, `UnitData`
 //! their race, `UnitBalance` buildings, `*UnitStrings.txt` their names
 //! and tips), doodads (`Doodads\Doodads.slk`) and destructables
-//! (`Units\DestructableData.slk`: their models, variations, categories,
-//! tilesets; names in `UI\WorldEditStrings.txt`, categories and tilesets
-//! in `UI\WorldEditData.txt`). A model several things use: the first's
+//! (`Units\DestructableData.slk`: their models, variations, categories;
+//! names in `UI\WorldEditStrings.txt`, categories in
+//! `UI\WorldEditData.txt`; tilesets not tags: most are in many). A model several things use: the first's
 //! name (units first, by id), the others named in its description, all
 //! their tags.
 
@@ -165,11 +165,10 @@ pub fn infos(read: impl Fn(&str) -> Option<Vec<u8>>) -> HashMap<String, Info> {
     };
     let mut data = Profile::default();
     data.add(&text("UI\\WorldEditData.txt"));
-    // A section's letters: their names (tilesets, categories).
+    // A section's letters: their names (categories).
     let named = |section: &str| -> HashMap<String, String> {
         data.0.get(section).map(|m| m.iter().map(|(k, v)| (k.to_ascii_uppercase(), we(v.split(',').next().unwrap_or("")))).collect()).unwrap_or_default()
     };
-    let tilesets = named("TileSets");
     let dood_cats = named("DoodadCategories");
     let dest_cats = named("DestructibleCategories");
     let mut units = Profile::default();
@@ -229,14 +228,6 @@ pub fn infos(read: impl Fn(&str) -> Option<Vec<u8>>) -> HashMap<String, Info> {
             let mut tags = BTreeSet::from([kind.to_string()]);
             if let Some(c) = cats.get(r.get("category")).and_then(|c| category_tag(c)) {
                 tags.insert(c.to_string());
-            }
-            let sets = r.get("tilesets");
-            if sets != "*" {
-                for s in sets.split(',') {
-                    if let Some(n) = tilesets.get(s.trim()).filter(|n| !n.is_empty()) {
-                        tags.insert(n.to_lowercase().replace(' ', "-"));
-                    }
-                }
             }
             let n: usize = r.get("numVar").parse().unwrap_or(1).max(1);
             let base = path_of(file);
