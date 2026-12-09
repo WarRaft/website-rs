@@ -878,6 +878,8 @@ editor, World Editor), the assets layer the launcher's and wc3-run's.
 - **Safety:** a model parsed and sanity tested on upload (the viewer's
   checks), again by the launcher before the layer; texture sides powers
   of two, at most 2048 (to be weighed).
+- **Deleting as posts are deleted now** (kept 30 days, restorable,
+  then gone: "History"); a hash's bytes stay while a map names them.
 - **A hash is for ever:** its bytes kept while a published map's
   `assets.bni` names them.
 - **No asset swapped:** every player's files downloaded by the lobby
@@ -924,15 +926,10 @@ are its own.
 
 ### Open
 
-1. **Deleting:** a post is never deleted from the database, only marked
-   (a graph without holes: answers, replacements, maps' `assets.bni`
-   point at it); deleting for real only against griefers flooding. Now
-   a deleted post is kept 30 days (`post_gone`, TTL): to change for
-   every post, or the store's only?
-2. **Reviews** for a path's variants instead of likes (a like is an
+1. **Reviews** for a path's variants instead of likes (a like is an
    impulse; nobody writes even a sentence on one): later, newest first
    till then.
-3. **Sounds, interface models and the rest:** later; now units' and
+2. **Sounds, interface models and the rest:** later; now units' and
    doodads' models and their textures.
 
 ## Links
