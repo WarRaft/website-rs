@@ -19,7 +19,8 @@ const TITLE_MAX: usize = 200;
 const TEXT_MAX: usize = 100_000;
 /// A post's `<author>`s at most.
 const AUTHORS_MAX: usize = 10;
-const TAGS_MAX: usize = 10;
+/// Enough for a game's doodad: its kind, category and every tileset it's in.
+const TAGS_MAX: usize = 32;
 const ANSWERS_MAX: usize = 10;
 pub const PAGE: i64 = 50;
 
@@ -728,7 +729,7 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
     }
     let credits = m.authors.clone();
     if m.tags.len() > TAGS_MAX {
-        return Err(Reply::error(400, "up to 10 tags and 10 answered posts"));
+        return Err(Reply::error(400, &format!("up to {TAGS_MAX} tags and {ANSWERS_MAX} answered posts")));
     }
     let mut tags = Vec::new();
     for t in &m.tags {
@@ -750,7 +751,7 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
     answers.sort();
     answers.dedup();
     if tags.len() > TAGS_MAX || answers.len() > ANSWERS_MAX {
-        return Err(Reply::error(400, "up to 10 tags and 10 answered posts"));
+        return Err(Reply::error(400, &format!("up to {TAGS_MAX} tags and {ANSWERS_MAX} answered posts")));
     }
     match was {
         Some(w) => {

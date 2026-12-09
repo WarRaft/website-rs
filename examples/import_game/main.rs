@@ -132,7 +132,8 @@ async fn main() {
             (stem.to_string(), String::new(), tags.into_iter().collect())
         };
         let kind = if model { "model" } else { "texture" };
-        let tags = tags.iter().map(|t| t.replace(' ', "-")).collect::<Vec<_>>().join(" ");
+        let tags: Vec<String> = tags.iter().map(|t| t.replace(' ', "-")).collect();
+        let tags = tags.join(" ");
         let mut head = format!("<title>{title}</title>\n<{kind}></{kind}>\n<author>Blizzard</author>\n<gamepath>{path}</gamepath>\n");
         if !tags.is_empty() {
             head.push_str(&format!("<tags>{tags}</tags>\n"));
