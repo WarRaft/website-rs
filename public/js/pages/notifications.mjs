@@ -1,6 +1,7 @@
 // /notifications: what happened to the user (answered, mentioned), the
 // newest first, the unread marked; one followed is read, "Прочитать все"
 // reads every one; a new one comes in on top (live, by /api/ws).
+import {ownHeader} from './user.mjs'
 import {h, me, api} from '../dom.mjs'
 import {listen} from '../live.mjs'
 import {t, locale} from '../i18n.mjs'
@@ -23,6 +24,7 @@ let stop = () => {}
 export async function notificationsPage(main) {
     stop()
     document.title = `${t('Уведомления')} · WarRaft`
+    await ownHeader(main, 'notifications')
     const user = await me()
     if (!user) {
         main.append(h('h1', {}, t('Уведомления')), h('p.text-muted', {}, t('Войдите, чтобы видеть уведомления.')))

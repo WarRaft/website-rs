@@ -6,7 +6,7 @@
 //! (`made_by`). Otherwise a user as any: it posts, uploads (its own
 //! limit), gets rights as anyone does (none at first).
 //!
-//! Made by whoever gives rights (`/admin`), or here by `warraft new-bot
+//! Made by a superadmin (`/admin`), or here by `warraft new-bot
 //! <name>` (new-bot.sh: the site run here has no Discord sign-in). Its
 //! token given once (only its hash kept); a new one revokes the old;
 //! revoked, the bot can't sign in (its posts stay). Its avatar a picture
@@ -53,11 +53,11 @@ pub async fn make(db: &mongodb::Database, name: &str, by: Option<&str>) -> Resul
     Ok((id, token))
 }
 
-/// Who may make bots and give them tokens: whoever gives rights.
+/// Who may make bots and give them tokens: a superadmin.
 async fn giver(req: &Req) -> Result<crate::roles::User, Reply> {
     let Some(u) = crate::roles::user(req).await else { return Err(Reply::error(401, "sign in")) };
-    if !u.gives() {
-        return Err(Reply::error(403, "bots are made by whoever gives rights"));
+    if !u.superadmin {
+        return Err(Reply::error(403, "bots are made by a superadmin"));
     }
     Ok(u)
 }

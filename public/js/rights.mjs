@@ -1,8 +1,10 @@
-// The site's rights (src/roles.rs): each an action, given and taken one
-// by one. Their names and what each lets do, as the pages say them (the
-// profile's toggles, /users' tags, a token's boxes at /files).
+// The site's rights (src/roles.rs): each an action, given by tokens (one
+// right each, never changed: taken back or run out, kept; given again, a
+// new one). Their names and what each lets do, as the pages say them (the
+// profile's toggles, /users' tags, an assistant's boxes at /files).
 import {h, api, me} from './dom.mjs'
-import {t} from './i18n.mjs'
+import {icon} from './icons.mjs'
+import {t, locale} from './i18n.mjs'
 
 /** Each right's name. */
 export const RIGHT_NAMES = {
@@ -13,7 +15,6 @@ export const RIGHT_NAMES = {
     edits: 'Правки чужих постов',
     files: 'Чужие файлы',
     limits: 'Лимиты загрузки',
-    rights: 'Выдавать права',
     game_files: 'Файлы игры',
     reports: 'Жалобы',
 }
@@ -29,51 +30,116 @@ export const RIGHT_ABOUT = {
     limits: 'Менять лимиты загрузки файлов на странице «Управление».',
     game_files: 'Отмечать файлы как файлы игры: их показывают, но не дают скачать (у каждого они в своей игре).',
     reports: 'Видеть жалобы на посты и закрывать их на странице «Управление», написав, что сделано.',
-    rights: 'Выдавать и снимать права любому, себе тоже, — только те права, которые есть у вас самих. Если право потом снимут с вас, у тех, кому вы его выдали, оно останется. Каждая выдача и снятие записываются в журнал на странице «Управление».',
 }
 
 /** /users' tags beside the rights. */
 export const TAG_NAMES = {...RIGHT_NAMES, superadmin: 'Суперадмин', bot: 'Бот'}
 
+const when = ms => new Date(ms).toLocaleString(locale(), {dateStyle: 'medium', timeStyle: 'short'})
+
 /**
- * A user's rights as toggles, each with what it lets do (their profile):
- * the server gives them only to the user (locked, unless a superadmin's
- * own) and to whoever gives rights (switchable: `u.settable`, a
- * superadmin's own every one, a giver's those they have themselves).
+ * A user's rights (public), each with what it lets do, and their tokens.
+ * A right the asker gives or takes is a toggle (on: a token given, until
+ * the date chosen or for good; off: the tokens of it the asker gave taken
+ * back, all of them by a superadmin); one's own right, not a superadmin's,
+ * a button taking it off oneself, asked beside it first. Under them every
+ * token, those taken back and run out too: the log of their rights.
  */
 export async function rightsSection(u) {
     const who = await me()
-    if (!who || !u.rights) return null
-    const said = h('p.text-muted')
-    const all = Object.keys(RIGHT_NAMES)
-    const about = who.id === u.id && u.superadmin
-        ? t('Ваши права: как суперадмин, вы меняете их себе в любой момент, любые. Другим — как все, по праву «Выдавать права».')
-        : u.settable.length
-            ? t('Вы выдаёте и снимаете только те права, которые есть у вас самих; остальные заблокированы. Если право потом снимут с вас, у этого пользователя оно останется. Всё записывается в журнал прав.')
-            : who.id === u.id
-            ? t('Ваши права. Менять их может суперадмин или тот, у кого есть право «Выдавать права».')
-            : t('Права меняет тот, у кого есть право «Выдавать права».')
-    const box = h('section.rights.block', {}, h('h2', {}, t('Права')),
-        u.superadmin ? h('p', {}, h('span.bot-badge', {}, t('Суперадмин')), ' ', t('Меняет себе любые права в любой момент; другим — как все, по праву «Выдавать права».')) : null,
-        h('p.text-muted', {}, about), said)
-    for (const right of all) {
-        const input = h('input', {type: 'checkbox', role: 'switch', checked: u.rights.includes(right), disabled: !u.settable.includes(right)})
-        input.addEventListener('change', async () => {
-            const want = all.filter(r => r === right ? input.checked : u.rights.includes(r))
-            input.disabled = true
-            try {
-                u.rights = await api(`users/${u.id}/rights`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(want)})
-                said.textContent = ''
-                // One's own rights changed: the site shown with them.
-                if (u.id === who.id) location.reload()
-            } catch (e) {
-                input.checked = !input.checked
-                said.textContent = t('Не сохранено: {e}', {e: e.message})
+    const box = h('section.rights.block')
+    const draw = async () => {
+        const [fresh, tokens] = await Promise.all([api(`users/${encodeURIComponent(u.id)}`), api(`users/${encodeURIComponent(u.id)}/grants`)])
+        Object.assign(u, fresh)
+        const own = who?.id === u.id
+        const giveable = u.giveable ?? []
+        const said = h('p.text-muted')
+        const until = h('input', {type: 'date', min: new Date(Date.now() + 864e5).toISOString().slice(0, 10)})
+        const takes = right => !!who && (who.superadmin || own || tokens.some(k => k.right === right && k.in_force && k.revocable))
+        const fail = e => {
+            said.textContent = t('Не сохранено: {e}', {e: e.message})
+        }
+        const rows = Object.keys(RIGHT_NAMES).map(right => {
+            const has = u.rights.includes(right)
+            const text = h('span.toggle-text', {}, h('strong', {}, t(RIGHT_NAMES[right])), h('span.text-muted', {}, t(RIGHT_ABOUT[right])))
+            if (own && has && !who.superadmin) {
+                // Off oneself: asked beside it.
+                const ask = h('span.rights-ask')
+                const off = h('button.button.small', {type: 'button', onclick: () => {
+                    off.hidden = true
+                    ask.replaceChildren(h('span', {}, t('Снять с себя? Вернуть его сможет только тот, кто вправе его выдать.')),
+                        h('button.button.small.danger', {type: 'button', onclick: async () => {
+                            try {
+                                await api(`users/${encodeURIComponent(u.id)}/grants/${right}`, {method: 'DELETE'})
+                                location.reload()
+                            } catch (e) {
+                                fail(e)
+                            }
+                        }}, t('Снять')),
+                        h('button.button.small', {type: 'button', onclick: () => {
+                            ask.replaceChildren()
+                            off.hidden = false
+                        }}, t('Отмена')))
+                }}, t('Снять с себя'))
+                return h('div.toggle.own-right', {}, h('span.switch.on', {'aria-hidden': 'true'}), text, h('span.rights-off', {}, off, ask))
             }
-            input.disabled = !u.settable.includes(right)
+            const input = h('input', {type: 'checkbox', role: 'switch', checked: has, disabled: has ? !takes(right) : !giveable.includes(right)})
+            input.addEventListener('change', async () => {
+                input.disabled = true
+                try {
+                    if (input.checked) {
+                        const expires = until.value ? new Date(`${until.value}T23:59:59`).getTime() : null
+                        await api(`users/${encodeURIComponent(u.id)}/grants`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({right, expires})})
+                    } else {
+                        const r = await api(`users/${encodeURIComponent(u.id)}/grants/${right}`, {method: 'DELETE'})
+                        if (r.still) said.textContent = t('Ваши токены сняты, но право у пользователя осталось: его выдали и другие.')
+                    }
+                    if (own) return location.reload()
+                    await draw()
+                } catch (e) {
+                    input.checked = !input.checked
+                    input.disabled = false
+                    fail(e)
+                }
+            })
+            return h('label.toggle', {}, input, h('span.switch', {'aria-hidden': 'true'}), text)
         })
-        box.append(h('label.toggle', {}, input, h('span.switch', {'aria-hidden': 'true'}),
-            h('span.toggle-text', {}, h('strong', {}, t(RIGHT_NAMES[right])), h('span.text-muted', {}, t(RIGHT_ABOUT[right])))))
+        const about = !who
+            ? t('Права выдаются токенами. Кто их выдал, видно ниже.')
+            : who.superadmin
+                ? t('Как суперадмин, вы выдаёте любые права, себе тоже, и снимаете любые токены.')
+                : giveable.length
+                    ? t('Вы выдаёте только те права, которые есть у вас самих, и снимаете токены, которые выдали сами.')
+                    : own ? t('Свои права вы можете с себя снять.') : t('Права выдаёт тот, у кого они есть сами.')
+        const anyToggle = giveable.length && !(own && !who.superadmin)
+        box.replaceChildren(...[h('h2', {}, t('Права')),
+            u.superadmin ? h('p', {}, h('span.bot-badge', {}, t('Суперадмин')), ' ', t('Выдаёт любые права и снимает любые токены.')) : null,
+            h('p.text-muted', {}, about),
+            anyToggle ? h('label.row.rights-until', {}, h('span', {}, t('Новые токены действуют до')), until, h('span.text-muted', {}, t('(пусто — бессрочно)'))) : null,
+            said, ...rows,
+            h('h3', {}, t('Токены')),
+            tokens.length ? h('div.grants', {}, ...tokens.map(k => grantRow(k, draw, fail))) : h('p.text-muted', {}, t('Пока ни одного.'))].filter(Boolean))
     }
+    await draw()
     return box
+}
+
+/** A token: its right, who gave it and when, until when, its state. */
+function grantRow(k, draw, fail) {
+    const state = k.revoked
+        ? t('снят: {who}, {when}', {who: k.revoked.by?.name ?? '?', when: when(k.revoked.at)})
+        : k.in_force ? t('действует') : t('истёк')
+    const back = k.revocable && k.in_force ? h('button.icon-button.small', {type: 'button', 'data-tip': t('Снять токен'), 'aria-label': t('Снять токен'), onclick: async () => {
+        try {
+            await api(`grants/${k.id}`, {method: 'DELETE'})
+            await draw()
+        } catch (e) {
+            fail(e)
+        }
+    }}, icon('close')) : null
+    return h(`div.grant${k.in_force ? '' : '.gone'}`, {},
+        h('strong', {}, t(RIGHT_NAMES[k.right] ?? k.right)),
+        h('span.text-muted', {}, k.by ? t('выдал {who}, {when}', {who: k.by.name, when: when(k.at)}) : t('с прежних времён, {when}', {when: when(k.at)}),
+            ' · ', k.expires ? t('до {when}', {when: when(k.expires)}) : t('бессрочно'), ' · ', state),
+        back)
 }

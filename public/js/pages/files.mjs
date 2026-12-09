@@ -1,5 +1,6 @@
 // /files: the user's files (what they use of their limit), the tokens
 // VS Code signs in by; /link: VS Code asking for a token.
+import {ownHeader} from './user.mjs'
 import {icon} from '../icons.mjs'
 import {confirmUnder} from '../confirm.mjs'
 import {h, api, me} from '../dom.mjs'
@@ -55,6 +56,7 @@ export function fileRow(f, user, onGone) {
 
 export async function files(main) {
     document.title = `${t('Мои файлы')} · WarRaft`
+    await ownHeader(main, 'files')
     main.append(h('h1', {}, t('Мои файлы')))
     const user = await me()
     if (!user) {

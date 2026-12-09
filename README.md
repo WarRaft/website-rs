@@ -181,33 +181,44 @@ has yet is made by its first post, named in the poster's language. Kinds
 are tags too: `model` + `asset` and `model` + `article` are different
 searches.
 
-Rights (`src/roles.rs`): each an action, given and taken one by one
-(`rights` in `user`; no sets of them): `delete_posts` (anyone's),
+Rights (`src/roles.rs`): each an action: `delete_posts` (anyone's),
 `tags` (names, spellings, merging; tag proposals decided), `authors`
 (the authors' table; author proposals decided), `files` (anyone's
-deleted, marked exempt), `limits` (the upload limits), `rights` (giving
-and taking rights, anyone's: only the rights the giver has themselves,
-and one taken from the giver later stays with those they gave it to). Anyone signed in
-posts, edits and deletes their own posts and proposes changes to
-others'. The one role is superadmin (`superadmin: true`, set only in
-the database by hand): no right by itself, but sure to set its own
-rights, any of them at any time (so the site can't be taken from it);
-with others it's as anyone (`rights`, and only those it has). Every
-right given or taken is logged (`rights_log`, shown at `/admin`).
+deleted, marked exempt), `limits` (the upload limits), `translations`,
+`edits`, `game_files`, `reports`. Anyone signed in posts, edits and
+deletes their own posts and proposes changes to others'.
 
-A user's rights (and whether they're a superadmin) are seen only by
-them and by whoever gives rights: the server gives them to no one else.
-They're set on the user's page (`/u/<name>`, `public/js/rights.mjs`): a
-toggle each, with what it lets do in full, switched at once (`PUT
-/api/users/<id>/rights`); locked for the user themselves (a superadmin's
-own switchable), switchable for a giver where they set it (`settable` in
-`GET /api/users/<key>`: a superadmin's own every right, a giver's
-those they have). `/users` (the menu) is everyone, the newest first (`GET
-/api/users?q=&has=a,b&skip=`, anyone): found by name as it's typed and
-narrowed by tags one after another, as `/t/` narrows posts: `bot`, and
-to whoever gives rights each right and `superadmin`; the chain kept in
-the address, each tag taken away by its ×, those the found have besides
-offered with how many each leaves.
+Rights are given by tokens (collection `grant`): one right each, to
+whom, by whom, when, until when or for good. A token is never changed:
+it's taken back (`revoked`, kept) or runs out; given again, it's a new
+one. So the tokens are the log of rights, nothing besides. A user's
+rights are those of their tokens in force. Anyone gives tokens of the
+rights they have themselves (none by an assistant's token) and takes
+back those they gave; anyone takes a right off themselves (all their
+tokens of it). The one role is superadmin (`superadmin: true`, set only
+in the database by hand): gives any right, to themselves too, and takes
+back any token. A token stays when its giver's are taken back. Bots are
+made by a superadmin. Rights and tokens are public. The rights users had
+before tokens were made a token each right at start (`by` null).
+
+On the user's page (`/u/<name>`, `#rights` opens them;
+`public/js/rights.mjs`): each right with what it lets do; one the asker
+gives or takes is a toggle (on: `POST /api/users/<id>/grants
+{right, expires}`, until the date chosen or for good; off: `DELETE
+/api/users/<id>/grants/<right>`, the asker's tokens of it, all of them
+by a superadmin or off oneself); one's own right, not a superadmin's, a
+button taking it off oneself, asked beside it first; locked ones a
+cross on the knob. Under them every token (`GET
+/api/users/<id>/grants`), each taken back by `DELETE /api/grants/<id>`.
+`GET /api/users/<key>` gives the rights and `giveable` (what the asker
+gives). The user's header (picture, name, buttons, each only its icon)
+is atop their own pages too (notifications, files, management), the
+page's button pressed. `/users` (the menu) is everyone, the newest
+first (`GET /api/users?q=&has=a,b&skip=`, anyone): found by name as
+it's typed and narrowed by tags one after another, as `/t/` narrows
+posts: `bot`, `superadmin`, each right; the chain kept in the address,
+each tag taken away by its ×, those the found have besides offered with
+how many each leaves.
 
 Proposals (`src/proposals.rs`): an answer proposes, to the post it
 answers directly (not further up the thread), tags added `<tags add>`,
@@ -1061,7 +1072,7 @@ the rights the token has.
 
 `src/bots.rs` (not Discord's bot, below): users without Discord, signing
 in by a token only (an assistant, a script). Made at `/admin` ("Боты") by
-whoever gives rights, or `./new-bot.sh` here. Its id `b…` (never a
+a superadmin, or `./new-bot.sh` here. Its id `b…` (never a
 Discord id), its page's name the name's letters and `-bot` (no Discord
 name has a `-`), `bot: true`: "bot" beside its name wherever it's shown.
 Otherwise a user as any: posts, uploads (its own limit), rights given as

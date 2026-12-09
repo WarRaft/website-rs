@@ -1,28 +1,26 @@
-// /admin: what the signed-in user's rights allow — the bots and the
-// rights' log (`rights`; the rights themselves are
-// set on each user's page, rights.mjs), tags' names, spellings and
-// merging (`tags`), the upload limits (`limits`).
+// /admin: what the signed-in user's rights allow — the bots (a
+// superadmin's; rights are given by tokens on each user's page,
+// rights.mjs), tags' names, spellings and merging (`tags`), the upload
+// limits (`limits`).
+import {ownHeader} from './user.mjs'
 import {icon} from '../icons.mjs'
 import {h, api, me} from '../dom.mjs'
 import {t as tr, locale} from '../i18n.mjs'
 import {meter} from './files.mjs'
-import {RIGHT_NAMES} from '../rights.mjs'
 
 export async function admin(main) {
     document.title = `${tr('Управление')} · WarRaft`
+    await ownHeader(main, 'admin')
     main.append(h('h1', {}, tr('Управление')))
     const user = await me()
     const rights = user?.rights ?? []
-    if (!rights.length) {
+    if (!rights.length && !user?.superadmin) {
         main.append(h('p.text-muted', {}, tr('Здесь ничего нет для вас.')))
         return
     }
     if (rights.includes('reports')) await reports(main)
     if (rights.includes('limits')) await limits(main)
-    if (rights.includes('rights')) {
-        await bots(main)
-        await rightsLog(main)
-    }
+    if (user.superadmin) await bots(main)
     if (rights.includes('tags') || rights.includes('authors')) await changesLog(main)
     if (rights.includes('tags')) await tags(main)
 }
@@ -95,21 +93,6 @@ async function bots(main) {
         }
     })
     await load()
-}
-
-/** Who gave and took which rights of whom, the newest first. */
-async function rightsLog(main) {
-    const box = h('section', {}, h('h2', {}, tr('Журнал прав')))
-    main.append(box)
-    const list = await api('rights/log')
-    if (!list.length) return box.append(h('p.text-muted', {}, tr('Пока пусто.')))
-    const names = rs => rs.map(r => tr(RIGHT_NAMES[r] ?? r)).join(', ')
-    for (const e of list) box.append(h('div.row.block', {},
-        h('span.text-muted', {}, new Date(e.at).toLocaleString(locale(), {dateStyle: 'medium', timeStyle: 'short'})),
-        h('span.grow', {}, h('b', {}, e.by.name), ' → ', h('b', {}, e.user.name), ': ',
-            e.given.length ? h('span', {}, `+ ${names(e.given)}`) : '',
-            e.given.length && e.taken.length ? '; ' : '',
-            e.taken.length ? h('span', {}, `− ${names(e.taken)}`) : '')))
 }
 
 /** Proposals decided: what, to which post, who proposed, who decided. */

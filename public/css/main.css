@@ -208,6 +208,12 @@ button,
     gap: 6px;
 }
 
+/* A filled drawing (a brand's mark, icons.mjs FILLED). */
+.icon path[fill] {
+    fill: currentColor;
+    stroke: none;
+}
+
 /* A button that's only its icon (its name its tooltip). */
 .icon-button {
     display: inline-flex;
@@ -1000,6 +1006,32 @@ body:not(.has-book) .book {
 
 .rights[hidden] {
     display: none;
+}
+
+/* A user's header's buttons: only their icons, square; the page's shown
+   pressed. */
+.profile-actions .button.icon-only {
+    padding: 0;
+    width: 36px;
+    height: 36px;
+}
+
+.profile-actions .button[aria-current="page"],
+.profile-actions .button[aria-pressed="true"] {
+    color: var(--blockBackground);
+    background-color: var(--link);
+    border-color: var(--link);
+}
+
+.profile-name {
+    font-size: 1.6em;
+    font-weight: 700;
+    margin: 0;
+}
+
+.profile-name a,
+.profile > a {
+    color: inherit;
 }
 
 /* A user's page. */
@@ -2244,6 +2276,77 @@ a.credit {
 
 /* Locked (on or off alike): its colour kept, so what it is reads as
    ever; a cross on the knob says it can't be switched. */
+/* One's own right, taken off oneself by a button (asked beside it). */
+.own-right {
+    cursor: default;
+}
+
+.toggle .switch.on {
+    background: var(--link);
+}
+
+.toggle .switch.on::after {
+    transform: translateX(16px);
+}
+
+.rights-off {
+    margin-left: auto;
+    max-width: 45%;
+    justify-content: flex-end;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.rights-off [hidden] {
+    display: none;
+}
+
+.rights-off .button {
+    white-space: nowrap;
+}
+
+.rights-ask:not(:empty) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.rights-ask .button.danger {
+    background: transparent;
+    border-color: var(--danger);
+    color: var(--danger);
+}
+
+.rights-until {
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+/* The tokens: the log of a user's rights; those not in force dimmed. */
+.grants {
+    display: grid;
+    gap: 6px;
+}
+
+.grant {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+}
+
+.grant .icon-button {
+    margin-left: auto;
+}
+
+.grant.gone {
+    opacity: .6;
+}
+
 .toggle input:disabled + .switch::after {
     background:
         linear-gradient(45deg, transparent calc(50% - 1px), var(--muted) calc(50% - 1px), var(--muted) calc(50% + 1px), transparent calc(50% + 1px)) center / 9px 9px no-repeat,

@@ -513,7 +513,7 @@ where
     for _ in 0..5 {
         let Ok(Some(was)) = c.find_one(doc! { "_id": id }).await else { return Err(Reply::error(404, "no such post")) };
         let text = change(was.get_str("text").unwrap_or("").to_string()).await;
-        let owner = crate::roles::User { id: was.get_str("author").unwrap_or("").to_string(), rights: Vec::new(), superadmin: false };
+        let owner = crate::roles::User { id: was.get_str("author").unwrap_or("").to_string(), rights: Vec::new(), superadmin: false, assistant: false };
         let (set, _, _, _) = read(&c, &text, &owner, "en", Some(&was)).await?;
         if store(&c, &was, set, by, crate::history::How::Proposal).await? {
             return Ok(());

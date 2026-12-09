@@ -305,7 +305,10 @@ pub async fn me(req: &Req) -> Reply {
         Ok(Some(u)) => {
             let mut j = user_json(&id, &u);
             // As it may act (an assistant: the rights given it).
-            let who = crate::roles::user(req).await.unwrap_or_else(|| crate::roles::of(&id, &u));
+            let who = match crate::roles::user(req).await {
+                Some(w) => w,
+                None => crate::roles::of(&id, &u).await,
+            };
             j["rights"] = serde_json::json!(who.rights());
             j["superadmin"] = serde_json::json!(who.superadmin);
             Reply::json(200, j.to_string())

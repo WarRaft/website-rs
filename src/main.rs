@@ -164,9 +164,9 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::GET, "authors") => authors::search(req).await,
         (&Method::GET, p) if p.starts_with("authors/") => authors::one(req, &p["authors/".len()..]).await,
         (&Method::GET, "users") => roles::list(req).await,
-        (&Method::GET, "rights/log") => roles::log(req).await,
         (&Method::GET, "proposals/log") => proposals::log(req).await,
         (&Method::GET, "users/search") => roles::search(req).await,
+        (&Method::GET, p) if p.starts_with("users/") && p.ends_with("/grants") => roles::grants_of(req, &p["users/".len()..p.len() - "/grants".len()]).await,
         (&Method::GET, p) if p.starts_with("users/") => roles::one(req, &p["users/".len()..]).await,
         (&Method::GET, "notifications") => notify::list(req).await,
         (&Method::POST, "notifications/read") if json => notify::read_all(req).await,
@@ -194,7 +194,12 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::POST, p) if p.starts_with("proposals/") && p.ends_with("/merge") && json => proposals::merge(req, &p["proposals/".len()..p.len() - "/merge".len()]).await,
         (&Method::PUT, p) if p.starts_with("proposals/") && json => proposals::put(req, &p["proposals/".len()..]).await,
         (&Method::PUT, p) if p.starts_with("authors/") && json => authors::edit(req, &p["authors/".len()..]).await,
-        (&Method::PUT, p) if p.starts_with("users/") && p.ends_with("/rights") && json => roles::set(req, &p["users/".len()..p.len() - "/rights".len()]).await,
+        (&Method::POST, p) if p.starts_with("users/") && p.ends_with("/grants") && json => roles::grant(req, &p["users/".len()..p.len() - "/grants".len()]).await,
+        (&Method::DELETE, p) if p.starts_with("users/") && p.contains("/grants/") => match p["users/".len()..].split_once("/grants/") {
+            Some((id, right)) => roles::take(req, id, right).await,
+            None => Reply::error(404, "not found"),
+        },
+        (&Method::DELETE, p) if p.starts_with("grants/") => roles::revoke(req, &p["grants/".len()..]).await,
         (&Method::GET, p) if p.starts_with("tags/") && p.ends_with("/edit") => tags::get_full(req, &p["tags/".len()..p.len() - "/edit".len()]).await,
         (&Method::GET, p) if p.starts_with("tags/") => tags::one(req, &p["tags/".len()..]).await,
         (&Method::PUT, p) if p.starts_with("tags/") && json => tags::edit(req, &p["tags/".len()..]).await,
@@ -263,6 +268,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let _ = DB.set(db.clone());
         // After DB: it reads posts and files, writes the history.
         said("maps (kinds of posts, the maps' table)", maps::start(&db).await);
+        roles::start().await;
         said("declarations' table", declarations::start(&db).await);
         said("books' links", series::start(&db).await);
         said("the Discord bot's state", bot::start(&db).await);

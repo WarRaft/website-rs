@@ -237,7 +237,6 @@ pub fn all() -> Vec<(&'static str, &'static str, Document)> {
                     ("picture", f(&["string"], "a bot's avatar: a URL")),
                     ("seen", f(&["date"], "last signed in")),
                     ("joined", f(&["date"], "")),
-                    ("rights", list(&["string"], "roles.rs")),
                     ("superadmin", f(&["bool"], "set by hand only")),
                     ("bot", f(&["bool"], "")),
                     ("made_by", f(&["string"], "a bot's maker")),
@@ -409,8 +408,24 @@ pub fn all() -> Vec<(&'static str, &'static str, Document)> {
             ),
         ),
         (
+            "grant",
+            "A token of a right (roles.rs): given, never changed; taken back (kept) or run out. The log of rights.",
+            obj(
+                &["_id", "to", "right", "at"],
+                vec![
+                    ("_id", f(&["objectId"], "")),
+                    ("to", f(&["string"], "whose")),
+                    ("right", f(&["string"], "roles.rs RIGHTS")),
+                    ("by", f(&["string", "null"], "who gave it; null: made of the rights users had before tokens")),
+                    ("at", f(&["date"], "")),
+                    ("expires", f(&["date", "null"], "null: for good")),
+                    ("revoked", obj(&["by", "at"], vec![("by", f(&["string"], "")), ("at", f(&["date"], ""))])),
+                ],
+            ),
+        ),
+        (
             "rights_log",
-            "Every right given or taken (roles.rs).",
+            "Rights given or taken before tokens (roles.rs), kept as it was.",
             obj(
                 &["_id"],
                 vec![
