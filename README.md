@@ -871,6 +871,28 @@ editor, World Editor), the assets layer the launcher's and wc3-run's.
   mods, anything), and says strictly what is 1.26a's and what fits
   1.26a: the server checks it (MDX 800, BLP/TGA, what 1.26a reads) and
   marks it.
+- **Everything is a post** (an asset, 1.26a's models too: made by a
+  script, author Blizzard, the game's mark), but in extreme cases.
+- **A compatible build has no size limit** (1.26a's 8 MB is only for
+  its own online play; every platform lifted it long ago).
+- **Safety:** a model parsed and sanity tested on upload (the viewer's
+  checks), again by the launcher before the layer; texture sides powers
+  of two, at most 2048 (to be weighed).
+- **A hash is for ever:** its bytes kept while a published map's
+  `assets.bni` names them.
+- **No asset swapped:** every player's files downloaded by the lobby
+  with the map before the game; they're outside the map, so its
+  checksum doesn't change and pictures can't desync. But a swapped
+  model (a bright one for an invisible unit) is a cheat: the launcher
+  checks each file against its name (a model's bytes, a texture's
+  first mipmap's pixels) before the layer, and wc3-run reads the
+  layer's files only as checked.
+- **Credits made for the author:** of a map's `assets.bni`, every
+  asset's authors, most used first (how many models and paths the map
+  takes from each), on the map's page and in the launcher.
+- **Search:** names (a 1.26a model's from the units using it), tags,
+  "like this" (parts shared; textures by the perceptual hash),
+  "replaces this" (the `t:`/`m:` key).
 - **A compatible build copies the model for every skin:** a game model
   with files replaced goes in the map as a copy with its paths
   rewritten (the replacements at `<hash>.ext`), never a file put at the
@@ -902,27 +924,16 @@ are its own.
 
 ### Open
 
-1. **What a compatible build can't hold:** 1.26a's map size limit
-   (8 MB to host on Battle.net), names' lengths: what the store and the
-   picker refuse, warn of.
-2. **Posts:** a model of the store a post (its page, comments,
-   versions) or an entry of a catalogue? 1.26a's thousands as posts?
-   Uploads from the site and from VS Code ("Publish to WarRaft"), the
-   limits as now (bytes the site has counted at nothing).
-3. **Safety:** a broken model crashes the game: parsed and sanity
-   tested on upload (the viewer's checks), again by the launcher before
-   the layer. Caps: texture sides (at most?), polygons?
-4. **Gone:** a hash never changes; a deleted post's files kept while a
-   published map's `assets.bni` names them?
-5. **A game:** every player needs the files before it starts (the
-   lobby downloads them, as the map); they're outside the map, so its
-   checksum doesn't change. Pictures only, no desync.
-6. **Credits:** every hash has its author; a map's credits made of its
-   `assets.bni` (the lobby, the map's page).
-7. **Search:** names (a 1.26a model's from the units using it), tags,
-   "like this", "replaces this".
-8. **Sounds** and other files: later.
-9. **Ratings** for a path's variants (newest first till then).
+1. **Deleting:** a post is never deleted from the database, only marked
+   (a graph without holes: answers, replacements, maps' `assets.bni`
+   point at it); deleting for real only against griefers flooding. Now
+   a deleted post is kept 30 days (`post_gone`, TTL): to change for
+   every post, or the store's only?
+2. **Reviews** for a path's variants instead of likes (a like is an
+   impulse; nobody writes even a sentence on one): later, newest first
+   till then.
+3. **Sounds, interface models and the rest:** later; now units' and
+   doodads' models and their textures.
 
 ## Links
 
