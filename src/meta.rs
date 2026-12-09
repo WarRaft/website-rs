@@ -46,12 +46,15 @@ pub struct Meta {
     pub sidebar: Option<String>,
     /// `<map></map>`: the post is a map's (its file's, one).
     pub map: bool,
+    /// `<gamepath>`s: the game's paths its asset replaces, one an element
+    /// (a path may have spaces), as written (assets.rs).
+    pub gamepaths: Vec<String>,
     /// The text without them (whether there's any is what counts).
     pub body: String,
 }
 
 /// The elements: each as it opens (`<tags add>`) and the name it closes with (`</tags>`).
-const NAMES: [(&str, &str); 17] = [
+const NAMES: [(&str, &str); 18] = [
     ("title", "title"),
     ("tags", "tags"),
     ("tags add", "tags"),
@@ -69,6 +72,7 @@ const NAMES: [(&str, &str); 17] = [
     ("map", "map"),
     ("edit", "edit"),
     ("sidebar", "sidebar"),
+    ("gamepath", "gamepath"),
 ];
 
 /// An element in a text: its name, where it starts, its content's
@@ -164,6 +168,8 @@ pub fn parse(src: &str) -> Result<Meta, String> {
             "map" if !value.is_empty() => return Err("<map></map>: nothing in it (what the map is, its file says)".into()),
             "map" if m.map => return Err("one <map>".into()),
             "map" => m.map = true,
+            "gamepath" if !value.is_empty() && !m.gamepaths.iter().any(|p| p == value) => m.gamepaths.push(value.to_string()),
+            "gamepath" => {}
             _ => list(&mut m.files),
         }
     }

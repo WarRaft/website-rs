@@ -30,7 +30,7 @@ fn posts() -> Option<mongodb::Collection<Document>> {
 /// The indexes the queries use (made once at start).
 pub async fn indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
     let c = db.collection::<Document>("post");
-    for keys in [doc! { "tags": 1, "_id": -1 }, doc! { "answers": 1, "_id": 1 }] {
+    for keys in [doc! { "tags": 1, "_id": -1 }, doc! { "answers": 1, "_id": 1 }, doc! { "gamepaths": 1, "_id": -1 }] {
         c.create_index(mongodb::IndexModel::builder().keys(keys).build()).await?;
     }
     Ok(())
@@ -120,6 +120,8 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
                     "minimap": minimap,
                     // Who made it (its `<author>`s), as written.
                     "credits": p.get_array("credits").map(|a| a.iter().filter_map(Bson::as_str).collect::<Vec<_>>()).unwrap_or_default(),
+                    // The game's paths it replaces: their keys (assets.rs).
+                    "gamepaths": p.get_array("gamepaths").map(|a| a.iter().filter_map(Bson::as_str).collect::<Vec<_>>()).unwrap_or_default(),
                     "latest": latest,
                     "answers": p.get_array("answers").map(|a| a.iter().filter_map(|b| b.as_object_id().map(|o| o.to_hex())).collect::<Vec<_>>()).unwrap_or_default(),
                     "proposals": p.get_object_id("_id").ok().and_then(|id| proposals.get(&id)).map(|l| l.iter().map(|d| crate::proposals::json(d, &tag_names, &post_authors, &proposal_users)).collect::<Vec<_>>()).unwrap_or_default(),
@@ -236,6 +238,16 @@ pub async fn list(req: &Req) -> Reply {
             any.push(doc! { "_id": { "$in": maps } });
         }
         filter.insert("$or", any);
+    }
+    // A game path's variants (`<gamepath>`: a path, or its key), newest first.
+    if let Some(p) = req.query("gamepath").filter(|p| !p.trim().is_empty()) {
+        let key = if p.starts_with("t:") || p.starts_with("m:") { p.to_ascii_lowercase().replace('/', "\\") } else {
+            match crate::assets::path_key(&p) {
+                Ok(k) => k,
+                Err(e) => return Reply::error(400, &e),
+            }
+        };
+        filter.insert("gamepaths", key);
     }
     // An author's works (`<author>`: any of their names).
     if let Some(name) = req.query("credit").filter(|n| !n.trim().is_empty()) {
@@ -700,6 +712,15 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
     let kind = if m.map { Bson::String("map".into()) } else if native.is_some() { Bson::String("declaration".into()) } else { Bson::Null };
     post.insert("kind", kind);
     post.insert("idents", idents);
+    // The game's paths it replaces (`<gamepath>`): their keys.
+    let mut gamepaths: Vec<String> = Vec::new();
+    for p in &m.gamepaths {
+        let k = crate::assets::path_key(p).map_err(|e| Reply::error(400, &e))?;
+        if !gamepaths.contains(&k) {
+            gamepaths.push(k);
+        }
+    }
+    post.insert("gamepaths", gamepaths);
     post.extend(pictures);
     Ok((post, m.body, answers, wanted))
 }

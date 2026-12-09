@@ -921,6 +921,24 @@ editor, World Editor), the assets layer the launcher's and wc3-run's.
   takes only what such a build can make: what 1.26a reads (MDX 800, BLP,
   TGA), names that fit, no feature only wc3-run has.
 
+### Steps
+
+1. Done: a texture's key and perceptual hashes (blp-rs `key`); a
+   model's parts, the files it names, renaming them (mdx-rs `parts`).
+2. Done: `<gamepath>` in posts, kept as keys (`gamepaths`: `t:`/`m:`, the
+   path without case or extension; assets.rs `path_key`); a path's
+   variants newest first: `GET /api/posts?gamepath=<path or key>`.
+3. Uploading an asset: a texture known by its key, a model with the
+   files it names renamed to `<hash>.ext` (those uploaded with it, the
+   game's known to the store), its parts kept (`asset`, `asset_part`);
+   "like this".
+4. The game's mark (`game_files`), no download for them; complaints
+   (`reports`).
+5. 1.26a's models and textures put in (a script, author Blizzard).
+6. The extension: the viewer's variants of each texture, the model
+   picker (the game's or the store's).
+7. `assets.bni`, the launcher's layer (checked), the compatible build.
+
 ### `assets.bni` (proposed)
 
 ```

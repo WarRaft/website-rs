@@ -70,6 +70,7 @@ pub fn all() -> Vec<(&'static str, &'static str, Document)> {
             ("lang", f(&["string", "null"], "the language it's written in (<lang>), none: null")),
             ("kind", f(&["string", "null"], "map, declaration, or null")),
             ("idents", list(&["string"], "the names its code has (declarations.rs)")),
+            ("gamepaths", list(&["string"], "the game's paths its asset replaces (<gamepath>), as keys: t:/m: and the path without case or extension (assets.rs)")),
             ("preview", f(&["string"], "a map's preview: a file's id")),
             ("minimap", f(&["string"], "a map's minimap: a file's id")),
             ("rev", f(&NUM, "its version (post_rev), 0 the first")),
