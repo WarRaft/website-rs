@@ -252,12 +252,15 @@ fn read_tools() -> Value {
         {
             "name": "search_posts",
             "title": "Search WarRaft posts",
-            "description": "The newest posts (maps, models, articles …) matching all that's given: words in the title, text or author; tags (all of them; e.g. map, model, texture, jass); an author (any of their names). 50 at most; `before` (the last post's id) for the next page.",
+            "description": "Posts (maps, models, textures, articles …) matching all that's given. With `query`: the site's text search, the best first: every word found in a title, text, author, file's name or game path, a word's forms (Russian, English), one mistyped by a letter, the last as a prefix, a name's parts (CreateUnit: \"create unit\"); without: the newest first. Tags: all of `tags`, none of `not_tags` (e.g. map, model, texture, portrait, jass); `kind`: a kind's posts only (a model, not an article tagged model). 50 at most a page: the next by `skip` (with a query: `next_skip`) or `before` (without: `next_before`).",
             "inputSchema": { "type": "object", "properties": {
-                "query": { "type": "string", "description": "Words to find in the title, the text or the author" },
+                "query": { "type": "string", "description": "Words to find" },
                 "tags": { "type": "array", "items": { "type": "string" }, "description": "Tags, all of them (any language's name or the id)" },
+                "not_tags": { "type": "array", "items": { "type": "string" }, "description": "Tags left out: none of them" },
+                "kind": { "type": "string", "enum": ["map", "model", "texture", "declaration"], "description": "A kind's posts only" },
                 "author": { "type": "string", "description": "Who made it (any of their names)" },
-                "before": { "type": "string", "description": "The last seen post's id: the next page" }
+                "skip": { "type": "integer", "description": "With a query: how many seen (next_skip): the next page" },
+                "before": { "type": "string", "description": "Without a query: the last seen post's id (next_before): the next page" }
             } },
             "annotations": read,
         },
@@ -587,10 +590,24 @@ async fn call(name: &str, args: &Value, site: &str, who: As<'_>) -> Result<Value
     let me = who.auth.is_some();
     match name {
         "search_posts" => {
-            let tags = args["tags"].as_array().map(|t| t.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(",")).unwrap_or_default();
-            let list = ask("posts", &[("q", s("query")), ("tags", tags), ("credit", s("author")), ("before", s("before"))], who).await?;
+            let list_of = |k: &str| args[k].as_array().map(|t| t.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(",")).unwrap_or_default();
+            let query = s("query");
+            let skip = args["skip"].as_u64().unwrap_or(0);
+            let ranked = !query.trim().is_empty();
+            let mut q = vec![("q", query), ("tags", list_of("tags")), ("not", list_of("not_tags")), ("kind", s("kind")), ("credit", s("author"))];
+            if ranked {
+                q.push(("skip", skip.to_string()));
+            } else {
+                q.push(("before", s("before")));
+            }
+            let list = ask("posts", &q, who).await?;
             let items: Vec<Value> = list.as_array().map(|l| l.iter().map(|p| post(p, site, false)).collect()).unwrap_or_default();
-            Ok(json!({ "note": NOTE, "posts": items, "next_before": if items.len() == 50 { items.last().map(|p| p["id"].clone()) } else { None } }))
+            let full = items.len() == 50;
+            Ok(if ranked {
+                json!({ "note": NOTE, "posts": items, "next_skip": full.then_some(skip + 50) })
+            } else {
+                json!({ "note": NOTE, "posts": items, "next_before": if full { items.last().map(|p| p["id"].clone()) } else { None } })
+            })
         }
         "get_post" => {
             let id = post_id("id")?;
