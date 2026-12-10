@@ -1134,7 +1134,7 @@ user's, said nowhere.
 
 `/mcp/me`'s tools: `/mcp`'s (reading; `get_post` with the post's
 `source` and `rev`) and `whoami`, `create_post`, `edit_post`,
-`replace_in_post` (old → new, the rest not sent), `delete_post`, `upload_image` (base64, kept as pixels), `my_files`,
+`replace_in_post` (old → new, the rest not sent), `delete_post`, `upload_image` (base64, kept as pixels), `edit_author` (an author's record: names, Hive, XGM, e-mail; what's not given kept; the right `authors`), `my_files`,
 `delete_file`, `deleted_posts`, `restore_post`; `get_post` gives a post's
 `images` too. Proposals: `proposals` (a post's, an edit's changes
 numbered with their - and + lines and whether taken), `propose` (tags

@@ -159,6 +159,20 @@ fn write_tools() -> Value {
             "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": true },
         },
         {
+            "name": "edit_author",
+            "title": "Make or change an author's record on WarRaft",
+            "description": "Who an author is (the right authors: whoami's rights, or the author themselves): the name shown, the other names posts give them, and their profiles: a Hive Workshop member (its link or number), an XGM name, an e-mail to write to. What's left out stays as it is; an empty string takes a profile away. Made if there's none (a name posts give is an author all the same; the record says who that is).",
+            "inputSchema": { "type": "object", "properties": {
+                "name": { "type": "string", "description": "Any of the author's names (the record's, or one posts give)" },
+                "shown": { "type": "string", "description": "The name to show (default: as it is, else `name`)" },
+                "names": { "type": "array", "items": { "type": "string" }, "description": "All the names posts give them (replaces the list)" },
+                "hive": { "type": "string", "description": "Their Hive Workshop member page (https://www.hiveworkshop.com/members/<name>.<number>/) or number" },
+                "xgm": { "type": "string", "description": "Their XGM name or page" },
+                "email": { "type": "string", "description": "An e-mail to write to them" }
+            }, "required": ["name"] },
+            "annotations": write,
+        },
+        {
             "name": "my_files",
             "title": "My WarRaft files",
             "description": "The user's files (newest first), the room they take and the limits.",
@@ -883,6 +897,30 @@ async fn call(name: &str, args: &Value, site: &str, who: As<'_>) -> Result<Value
             }
             let r = send(hyper::Method::PUT, &format!("posts/{id}"), &json!({ "text": text, "rev": rev, "took": [{ "proposal": pr, "changes": chosen }] }), who).await?;
             Ok(with_code(json!({ "post": id, "rev": r["rev"], "url": format!("{site}/post/{id}"), "took": chosen, "states": states }), &r))
+        }
+        "edit_author" => {
+            let name = s("name");
+            if name.is_empty() {
+                return Err("name: an author's name".into());
+            }
+            let enc: String = form_urlencoded::byte_serialize(name.as_bytes()).collect::<String>().replace('+', "%20");
+            // What's kept, the fields not given left so.
+            let was = ask(&format!("authors/{enc}"), &[], who).await.ok().filter(|a| a["linked"] == true);
+            let old = |k: &str| was.as_ref().and_then(|a| a[k].as_str().map(String::from)).unwrap_or_default();
+            let given = |k: &str| args.get(k).and_then(Value::as_str).map(|v| v.trim().to_string());
+            let names: Vec<String> = match args["names"].as_array() {
+                Some(n) => n.iter().filter_map(|x| x.as_str().map(String::from)).collect(),
+                None => was.as_ref().and_then(|a| a["names"].as_array()).map(|n| n.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_else(|| vec![name.clone()]),
+            };
+            let body = json!({
+                "name": given("shown").unwrap_or_else(|| if was.is_some() { old("name") } else { name.clone() }),
+                "names": names,
+                "hive": given("hive").unwrap_or_else(|| old("hive")),
+                "xgm": given("xgm").unwrap_or_else(|| old("xgm")),
+                "email": given("email").unwrap_or_else(|| old("email")),
+                "user": old("user"),
+            });
+            send(hyper::Method::PUT, &format!("authors/{enc}"), &body, who).await
         }
         "my_files" => {
             let f = ask("files", &[], who).await?;
