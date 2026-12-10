@@ -339,7 +339,12 @@ pub async fn edit(req: &Req, name: &str) -> Reply {
         update.insert("$unset", unset);
     }
     match c.update_one(doc! { "_id": id }, update).upsert(true).await {
-        Ok(_) => Reply::json(200, json("", record_of(&key(&shown)).await.as_ref(), 0).to_string()),
+        Ok(_) => {
+            // Their posts counted as their page counts them.
+            let keys = keys_of(&shown).await;
+            let n: u64 = counts(doc! { "credit_keys": { "$in": &keys } }).await.iter().map(|g| g.2).sum();
+            Reply::json(200, json("", record_of(&key(&shown)).await.as_ref(), n).to_string())
+        }
         Err(_) => Reply::error(409, "a name or a profile is another author's"),
     }
 }
