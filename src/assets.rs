@@ -120,7 +120,7 @@ pub async fn indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
 
 /// The posts of the assets `keys` (a post with a file of one; its first):
 /// key → (post id, title, kind).
-async fn posts_of(keys: &[String]) -> HashMap<String, (String, String, String)> {
+pub async fn posts_of(keys: &[String]) -> HashMap<String, (String, String, String)> {
     use futures_util::TryStreamExt;
     let mut out = HashMap::new();
     let Some(db) = crate::db() else { return out };

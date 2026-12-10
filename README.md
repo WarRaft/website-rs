@@ -908,6 +908,16 @@ editor, World Editor), the assets layer the launcher's and wc3-run's.
   renderer; the textures are the pictures the site has (their first
   mip), each slot's variants picked on the page. The game's models
   shown so too: what's drawn leaves the server, never their files.
+  Done: `GET /api/assets/<key>/view?seq=` (src/view.rs: `u32` the
+  JSON's length, `{sequences, sequence, textures: [{path, key, picture,
+  post, variants}]}`, then mdx-rs `view::encode_objects`' body, the
+  textures named without pixels; the newest 32 kept in memory);
+  public/js/viewer.mjs on a model's post (in its preview's place; drag
+  turns, wheel nears, double click frames it; the choice in
+  `?skin=<key>~<variant's key>,…`). The renderer is public/js/viewer/:
+  the extension's webview/editor files copied by `viewer-sync.sh`,
+  never edited here. A texture the site hasn't is not drawn (a team
+  colour's drawn white: its colour), its slot says so.
 - **An assistant uploads assets through the wc3 MCP** (user,
   2026-12-10: the tools given, no direct access): wc3-mcp's
   `warraft_upload` reads the file from disk (a model with its own

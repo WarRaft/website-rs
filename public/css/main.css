@@ -3040,3 +3040,81 @@ button.chip {
 .list-chips .chips {
     margin-bottom: 0;
 }
+
+/* The model viewer (viewer.mjs): the model turned about with the mouse,
+   its animation, each texture's variants under it. */
+.viewer {
+    display: grid;
+    gap: 8px;
+    margin: 8px 0;
+}
+
+.viewer-stage {
+    position: relative;
+    aspect-ratio: 4 / 3;
+    max-height: 70vh;
+    border-radius: var(--radius);
+    overflow: hidden;
+    background-color: color-mix(in oklch, var(--blockBackground) 70%, var(--background));
+}
+
+.viewer-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+    cursor: grab;
+    opacity: 0;
+}
+
+.viewer-canvas:active {
+    cursor: grabbing;
+}
+
+.viewer-poster {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    max-width: 100%;
+    max-height: 100%;
+}
+
+.viewer-stage.drawn .viewer-canvas {
+    opacity: 1;
+}
+
+.viewer-stage.drawn .viewer-poster {
+    display: none;
+}
+
+.viewer-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.viewer-slots {
+    display: grid;
+    gap: 8px;
+}
+
+.viewer-slot-head {
+    font-size: 0.85em;
+    overflow-wrap: anywhere;
+    margin-bottom: 4px;
+}
+
+.viewer-slot .tile {
+    border: 2px solid transparent;
+    background: none;
+    padding: 0;
+    cursor: pointer;
+    color: inherit;
+}
+
+.viewer-slot .tile.chosen {
+    border-color: var(--link);
+}
+

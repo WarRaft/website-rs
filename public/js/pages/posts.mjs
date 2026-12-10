@@ -11,6 +11,7 @@ import {render, editor} from '../md-dom.mjs'
 import {parse, plain} from '../md.mjs'
 import {diffView} from './history.mjs'
 import {bookShown, bookHidden} from '../book.mjs'
+import {modelViewer} from '../viewer.mjs'
 
 const when = ms => new Date(ms).toLocaleString(locale(), {dateStyle: 'medium', timeStyle: 'short'})
 
@@ -84,7 +85,10 @@ function alikeOf(p) {
  * the minimap side by side, above the text.
  */
 function pictures(p) {
-    // A model's: its preview going round (previews.rs), else its still.
+    // A model's: the viewer (viewer.mjs), its preview till it's drawn.
+    const model = p.tags.some(t => t.id === 'model') && p.files?.find(f => f.asset && /\.(mdx|mdl)$/i.test(f.name))
+    if (model) return modelViewer(model.asset, (p.animation ?? p.preview)?.url)
+    // Else its preview going round (previews.rs), else its still.
     if (p.animation || (p.preview && p.tags.some(t => t.id === 'model'))) {
         const f = p.animation ?? p.preview
         return h('div.map-pictures', {}, h('figure.map-picture', {}, h('img', {src: f.url, alt: tr('Превью'), width: 256, height: 256, loading: 'lazy'})))
@@ -331,7 +335,8 @@ function keepInPlace(el, top) {
 /** A declaration's post: the posts whose code has its name (src/declarations.rs `used_in`). */
 /** A model's textures (assets.rs): each a small tile (its post's, else its path). */
 function texturesOf(p) {
-    if (!p.textures?.length) return null
+    // A model the viewer draws: its textures are its (with their variants).
+    if (!p.textures?.length || p.files?.some(f => f.asset && /\.(mdx|mdl)$/i.test(f.name))) return null
     return h('section.asset-links', {}, h('h3.text-muted', {}, tr('Текстуры')),
         h('div.tiles.small', {}, ...p.textures.map(x => {
             const body = [h('span.tile-pic', {}, x.picture ? h('img', {src: x.picture, alt: '', loading: 'lazy'}) : icon('image')), h('span.tile-title', {}, x.post?.title ?? x.path ?? '…')]

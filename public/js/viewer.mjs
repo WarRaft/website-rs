@@ -1,0 +1,248 @@
+// The model viewer (README "Asset store": the model viewer on the
+// site): a model of the store drawn as the WC3 extension's viewer draws
+// it, by its own renderer (public/js/viewer/: the extension's
+// webview/editor files, copied by viewer-sync.sh, never edited here).
+// The server gives the model as it's drawn (src/view.rs: its animation
+// baked, its particles) and each texture's picture, post and variants
+// (`<replaces>`); the page loads the pictures itself, so a variant
+// picked is drawn at once. The variants picked are kept in the address
+// (`?skin=<texture's key>~<variant's key>,…`).
+//
+// The mouse (or a finger): a drag turns about the model, the wheel
+// brings it nearer, a double click looks at all of it again.
+
+import {h} from './dom.mjs'
+import {icon} from './icons.mjs'
+import {t as tr} from './i18n.mjs'
+
+/** The renderer's scripts, in their order (each a global of the extension's). */
+const SCRIPTS = ['light', 'particles', 'objects', 'camera', 'protocol']
+/** The largest texture side drawn (the extension's `CAP`). */
+const CAP = 1024
+let loaded = null
+
+/** The renderer's scripts loaded, once. */
+function load() {
+    loaded ??= SCRIPTS.reduce((p, n) => p.then(() => new Promise((ok, no) => {
+        const s = document.createElement('script')
+        s.src = `/js/viewer/${n}.js`
+        s.onload = ok
+        s.onerror = () => no(new Error(`${n}.js`))
+        document.head.append(s)
+    })), Promise.resolve())
+    return loaded
+}
+
+/** A picture's pixels (RGBA, rows top to bottom), `CAP` a side at most. */
+async function pixels(url) {
+    const img = new Image()
+    img.decoding = 'async'
+    img.src = url
+    await img.decode()
+    const k = Math.min(1, CAP / Math.max(img.naturalWidth, img.naturalHeight))
+    const [width, height] = [Math.max(1, Math.round(img.naturalWidth * k)), Math.max(1, Math.round(img.naturalHeight * k))]
+    const c = new OffscreenCanvas(width, height)
+    const g = c.getContext('2d')
+    g.drawImage(img, 0, 0, width, height)
+    return {width, height, rgba: new Uint8Array(g.getImageData(0, 0, width, height).data.buffer)}
+}
+
+/** The variants picked, by the texture's key, from the address. */
+function skins() {
+    const s = new URLSearchParams(location.search).get('skin') ?? ''
+    return new Map(s.split(',').map(p => p.split('~')).filter(p => p.length === 2 && p[0] && p[1]))
+}
+
+function keepSkins(map) {
+    const u = new URL(location.href)
+    const s = [...map].map(([a, b]) => `${a}~${b}`).join(',')
+    if (s) u.searchParams.set('skin', s)
+    else u.searchParams.delete('skin')
+    history.replaceState(history.state, '', u)
+}
+
+/** A CSS colour as RGB 0–1 (any form the browser knows: oklch too). */
+function rgb(css) {
+    const c = new OffscreenCanvas(1, 1).getContext('2d')
+    c.fillStyle = css
+    c.fillRect(0, 0, 1, 1)
+    const d = c.getImageData(0, 0, 1, 1).data
+    return [d[0] / 255, d[1] / 255, d[2] / 255]
+}
+
+/**
+ * The viewer of the model `key` (a store key), `poster` shown till it's
+ * drawn (and if it can't be): an element.
+ */
+export function modelViewer(key, poster) {
+    const canvas = h('canvas.viewer-canvas')
+    const stage = h('div.viewer-stage', {}, poster ? h('img.viewer-poster', {src: poster, alt: '', width: 256, height: 256}) : null, canvas)
+    const status = h('span.text-muted.viewer-status', {}, tr('Загрузка модели…'))
+    const sequence = h('select.viewer-sequence', {'aria-label': tr('Анимация'), disabled: true})
+    const play = h('button.icon-button.small', {type: 'button', 'aria-label': tr('Пауза'), 'data-tip': tr('Пауза')}, icon('pause'))
+    const slots = h('div.viewer-slots')
+    const el = h('section.viewer', {}, stage, h('div.viewer-bar', {}, sequence, play, status), slots)
+    const gl = canvas.getContext('webgl2', {antialias: true, premultipliedAlpha: false, alpha: false})
+    if (!gl) {
+        status.textContent = tr('Браузер не рисует WebGL 2: только превью.')
+        return el
+    }
+    const state = {yaw: -Math.PI / 2 - 0.5, pitch: 0.35, distance: 300, target: [0, 0, 0], start: performance.now(), paused: 0, playing: true, seq: -1, info: null, objects: null, visible: false, frame: 0}
+    const picked = skins()
+
+    const frame = (min, max) => {
+        state.target = min.map((v, k) => (v + max[k]) / 2)
+        const radius = Math.max(Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2, 1)
+        state.distance = radius / Math.sin(30 * Math.PI / 180) * 1.1
+    }
+
+    /** A slot's texture drawn: the picture `url`'s. */
+    const put = async (i, url) => {
+        const t = await pixels(url)
+        const o = state.objects
+        const old = o.textures[i]
+        o.textures[i] = o.texture(t)
+        if (old && old !== o.white) gl.deleteTexture(old)
+    }
+
+    /** Each slot: the texture and what can stand for it, the one drawn marked. */
+    const slotsShown = () => {
+        slots.replaceChildren(...state.info.textures.map((t, i) => {
+            // One the site hasn't: said so (drawn white).
+            if (!t.picture) {
+                return h('div.viewer-slot', {}, h('div.text-muted.viewer-slot-head', {}, t.path),
+                    h('div.tiles.small', {}, h('span.tile.missing', {'data-tip': tr(/teamcolor/i.test(t.path) ? 'Цвет игрока' : 'Этой текстуры на сайте нет: не нарисована')}, h('span.tile-pic', {}, icon('image')), h('span.tile-title', {}, t.path.split(/[\\/]/).pop()))))
+            }
+            const chosen = picked.get(t.key) ?? t.key
+            const tile = (x, original) => h(`button.tile${x.key === chosen ? '.chosen' : ''}`, {
+                type: 'button',
+                'data-tip': original ? (t.post?.title ?? t.path) : x.title,
+                onclick: async () => {
+                    if (original) picked.delete(t.key)
+                    else picked.set(t.key, x.key)
+                    keepSkins(picked)
+                    slotsShown()
+                    await put(i, x.picture)
+                },
+            }, h('span.tile-pic', {}, h('img', {src: x.picture, alt: '', loading: 'lazy'})), h('span.tile-title', {}, original ? (t.post?.title ?? t.path.split(/[\\/]/).pop()) : x.title))
+            // The post of the one drawn.
+            const to = chosen === t.key ? t.post : t.variants?.find(v => v.key === chosen)
+            return h('div.viewer-slot', {},
+                h('div.text-muted.viewer-slot-head', {}, t.path, ...(to ? [' · ', h('a', {href: `/post/${to.id}`}, tr('пост'))] : [])),
+                h('div.tiles.small', {}, tile(t, true), ...(t.variants ?? []).map(v => tile(v, false))))
+        }))
+    }
+
+    /** The model at the animation `seq` (-1: its Stand). */
+    const show = async seq => {
+        status.textContent = tr('Загрузка модели…')
+        const r = await fetch(`/api/assets/${key}/view?seq=${seq}`)
+        if (!r.ok) throw new Error(`${r.status}`)
+        const b = new Uint8Array(await r.arrayBuffer())
+        const n = new DataView(b.buffer).getUint32(0, true)
+        const info = JSON.parse(new TextDecoder().decode(b.subarray(4, 4 + n)))
+        await load()
+        const msg = EditorProtocol.decode(EditorProtocol.KIND.OBJECTS, b.subarray(4 + n))
+        // Each slot's picture (the variant picked, else its own).
+        await Promise.all(info.textures.map(async (t, i) => {
+            const v = t.variants?.find(v => v.key === picked.get(t.key))
+            const url = v?.picture ?? t.picture
+            if (url) Object.assign(msg.textures[i], await pixels(url).catch(() => ({})))
+            // One the site hasn't: not drawn (a team colour's is its
+            // colour: white under it, as the game's TeamColor00 is).
+            else if (!/teamcolor/i.test(t.path)) Object.assign(msg.textures[i], {width: 1, height: 1, rgba: new Uint8Array(4)})
+        }))
+        state.objects ??= new EditorObjects.Objects(gl)
+        state.objects.set(msg)
+        // The one model where it is, in red's colour (the server's instance).
+        state.objects.setInstances(msg.models.map(m => new Float32Array(m.instances)))
+        const first = !state.info
+        state.info = info
+        state.seq = info.sequence ?? -1
+        if (first) {
+            const m = msg.models[0]
+            if (m?.geosets.length) {
+                state.bounds = [m.min, m.max]
+                frame(m.min, m.max)
+            }
+            sequence.replaceChildren(...info.sequences.map((s, i) => h('option', {value: String(i)}, s.name)))
+            sequence.disabled = !info.sequences.length
+            slotsShown()
+        }
+        sequence.value = String(state.seq)
+        state.start = performance.now()
+        state.paused = 0
+        stage.classList.add('drawn')
+        status.textContent = ''
+    }
+
+    sequence.addEventListener('change', () => show(Number(sequence.value)).catch(e => { status.textContent = tr('Не загрузилось: {e}', {e: e.message}) }))
+    play.addEventListener('click', () => {
+        state.playing = !state.playing
+        if (state.playing) state.start = performance.now() - state.paused
+        else state.paused = performance.now() - state.start
+        play.replaceChildren(icon(state.playing ? 'pause' : 'play'))
+        play.setAttribute('aria-label', tr(state.playing ? 'Пауза' : 'Играть'))
+        play.dataset.tip = tr(state.playing ? 'Пауза' : 'Играть')
+    })
+
+    // Turning about it, nearer and farther.
+    let drag = null
+    canvas.addEventListener('pointerdown', e => {
+        drag = {x: e.clientX, y: e.clientY}
+        canvas.setPointerCapture(e.pointerId)
+    })
+    canvas.addEventListener('pointermove', e => {
+        if (!drag) return
+        state.yaw -= (e.clientX - drag.x) * 0.01
+        state.pitch = Math.max(-1.5, Math.min(1.5, state.pitch + (e.clientY - drag.y) * 0.01))
+        drag = {x: e.clientX, y: e.clientY}
+    })
+    canvas.addEventListener('pointerup', () => { drag = null })
+    canvas.addEventListener('pointercancel', () => { drag = null })
+    canvas.addEventListener('wheel', e => {
+        e.preventDefault()
+        state.distance = Math.max(1, state.distance * Math.exp(e.deltaY * 0.001))
+    }, {passive: false})
+    canvas.addEventListener('dblclick', () => {
+        if (state.bounds) frame(...state.bounds)
+    })
+
+    const draw = () => {
+        requestAnimationFrame(draw)
+        if (!state.visible || !state.objects) return
+        const dpr = devicePixelRatio || 1
+        const [w, hgt] = [Math.max(1, Math.round(canvas.clientWidth * dpr)), Math.max(1, Math.round(canvas.clientHeight * dpr))]
+        if (canvas.width !== w || canvas.height !== hgt) [canvas.width, canvas.height] = [w, hgt]
+        gl.viewport(0, 0, w, hgt)
+        const bg = rgb(getComputedStyle(stage).backgroundColor)
+        gl.clearColor(bg[0], bg[1], bg[2], 1)
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+        const {yaw, pitch, distance, target} = state
+        const eye = [target[0] + Math.cos(pitch) * Math.cos(yaw) * distance, target[1] + Math.cos(pitch) * Math.sin(yaw) * distance, target[2] + Math.sin(pitch) * distance]
+        const view = target.map((v, i) => v - eye[i])
+        const l = Math.hypot(...view) || 1
+        const forward = view.map(v => v / l)
+        const rr = [forward[1], -forward[0], 0]
+        const rl = Math.hypot(...rr) || 1
+        const right = rr.map(v => v / rl)
+        const up = [right[1] * forward[2] - right[2] * forward[1], right[2] * forward[0] - right[0] * forward[2], right[0] * forward[1] - right[1] * forward[0]]
+        const {mat4} = EditorCamera
+        const projection = mat4.perspective(60 * Math.PI / 180, canvas.clientWidth / Math.max(canvas.clientHeight, 1), Math.max(distance / 1000, 0.1), distance * 20 + 1000)
+        const mvp = mat4.multiply(projection, mat4.lookAt(eye, target, [0, 0, 1]))
+        const seconds = (state.playing ? performance.now() - state.start : state.paused) / 1000
+        state.objects.animate = true
+        state.objects.showParticles = true
+        state.objects.draw(mvp, seconds, {right, up, forward, view: forward, eye}, null, 12)
+    }
+    // Drawn only while it's on the screen; loaded when it first is.
+    new IntersectionObserver(es => {
+        state.visible = es.some(e => e.isIntersecting)
+        if (state.visible && !state.info && !state.loading) {
+            state.loading = true
+            show(-1).catch(e => { status.textContent = tr('Не загрузилось: {e}', {e: e.message}) })
+        }
+    }).observe(stage)
+    requestAnimationFrame(draw)
+    return el
+}
