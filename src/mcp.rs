@@ -159,16 +159,6 @@ fn write_tools() -> Value {
             "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": true },
         },
         {
-            "name": "upload_url",
-            "title": "An address to upload a file to WarRaft",
-            "description": "For an assistant with a shell: where and how to upload a file as the user (curl), good for 15 minutes and only for uploading: a texture or a model kept as an asset (`as`: asset; .blp .tga .dds .mdx .mdl), a picture (pixels), any other (file: a map, an archive). Uploaded, its answer's `id` goes to create_post's text as <files>id</files> (an asset's post: <texture></texture> or <model></model>, <gamepath> the game's path it can stand for, <author>).",
-            "inputSchema": { "type": "object", "properties": {
-                "name": { "type": "string", "description": "The file's name (RunicWitch.blp)" },
-                "as": { "type": "string", "enum": ["asset", "pixels", "file"], "description": "How it's kept (default: asset)" }
-            }, "required": ["name"] },
-            "annotations": write,
-        },
-        {
             "name": "my_files",
             "title": "My WarRaft files",
             "description": "The user's files (newest first), the room they take and the limits.",
@@ -893,30 +883,6 @@ async fn call(name: &str, args: &Value, site: &str, who: As<'_>) -> Result<Value
             }
             let r = send(hyper::Method::PUT, &format!("posts/{id}"), &json!({ "text": text, "rev": rev, "took": [{ "proposal": pr, "changes": chosen }] }), who).await?;
             Ok(with_code(json!({ "post": id, "rev": r["rev"], "url": format!("{site}/post/{id}"), "took": chosen, "states": states }), &r))
-        }
-        "upload_url" => {
-            let name = s("name");
-            if name.is_empty() || name.contains(['/', '\\', '\0']) {
-                return Err("name: the file's name".into());
-            }
-            let kind = match args["as"].as_str().unwrap_or("asset") {
-                k @ ("asset" | "pixels" | "file") => k,
-                _ => return Err("as: asset, pixels or file".into()),
-            };
-            let req = who.req("files", &[]);
-            let caller = crate::auth::caller(&req).await.ok_or("sign in")?;
-            let db = crate::db().ok_or("no database")?;
-            let key = crate::auth::upload_ticket(db, &caller).await?;
-            let enc: String = form_urlencoded::byte_serialize(name.as_bytes()).collect::<String>().replace('+', "%20");
-            let url = format!("{site}/api/files");
-            Ok(json!({
-                "method": "POST",
-                "url": url,
-                "headers": { "Authorization": format!("Bearer {key}"), "X-As": kind, "X-Name": enc },
-                "curl": format!("curl -sS -X POST '{url}' -H 'Authorization: Bearer {key}' -H 'X-As: {kind}' -H 'X-Name: {enc}' --data-binary @<file>"),
-                "expires_in_minutes": 15,
-                "note": "The answer's id goes to <files> in create_post's text."
-            }))
         }
         "my_files" => {
             let f = ask("files", &[], who).await?;

@@ -151,9 +151,7 @@ async fn session(key: &str, token: bool) -> Option<mongodb::bson::Document> {
     let db = crate::db()?;
     let sessions = db.collection::<mongodb::bson::Document>("session");
     if token {
-        // An upload's ticket (`upload_ticket`) till it expires; a token for ever.
-        let alive = doc! { "$or": [{ "expires": { "$exists": false } }, { "expires": { "$gt": DateTime::now() } }] };
-        sessions.find_one_and_update(doc! { "_id": hash(key), "kind": "token", "$and": [alive] }, doc! { "$set": { "used": DateTime::now() } }).await.ok()?
+        sessions.find_one_and_update(doc! { "_id": hash(key), "kind": "token" }, doc! { "$set": { "used": DateTime::now() } }).await.ok()?
     } else {
         sessions.find_one(doc! { "_id": hash(key), "kind": { "$ne": "token" }, "expires": { "$gt": DateTime::now() } }).await.ok()?
     }
@@ -174,10 +172,6 @@ pub async fn caller(req: &Req) -> Option<Caller> {
         Some(token) => session(token.trim(), true).await?,
         None => session(&req.cookie(SESSION_COOKIE)?, false).await?,
     };
-    // An upload's ticket: for uploading only.
-    if s.get_bool("ticket").unwrap_or(false) && !(req.method == hyper::Method::POST && req.path.trim_end_matches('/') == "/api/files") {
-        return None;
-    }
     let granted = s.get_array("rights").map(|a| a.iter().filter_map(mongodb::bson::Bson::as_str).map(String::from).collect()).unwrap_or_default();
     Some(Caller { id: s.get_str("user").ok()?.to_string(), assistant: s.contains_key("client"), granted })
 }
@@ -222,21 +216,6 @@ pub async fn token_for_client(db: &mongodb::Database, user: &str, name: &str, cl
     insert_token(db, doc! { "user": user, "name": name, "client": client, "rights": rights }).await
 }
 
-/// An upload's ticket (the MCP's `upload_url`): a token of the caller's,
-/// its rights theirs (an assistant's: those it was given), good for 15
-/// minutes and only for `POST /api/files` (`caller`), not listed among
-/// the user's tokens.
-pub async fn upload_ticket(db: &mongodb::Database, c: &Caller) -> Result<String, String> {
-    // Those expired gone first.
-    let _ = db.collection::<mongodb::bson::Document>("session").delete_many(doc! { "ticket": true, "expires": { "$lt": DateTime::now() } }).await;
-    let expires = DateTime::from_millis(DateTime::now().timestamp_millis() + 15 * 60_000);
-    let mut t = doc! { "user": &c.id, "name": "upload", "ticket": true, "expires": expires, "rights": &c.granted };
-    if c.assistant {
-        t.insert("client", "upload");
-    }
-    insert_token(db, t).await
-}
-
 async fn insert_token(db: &mongodb::Database, mut t: mongodb::bson::Document) -> Result<String, String> {
     let key = random_key();
     let now = DateTime::now();
@@ -252,7 +231,7 @@ async fn insert_token(db: &mongodb::Database, mut t: mongodb::bson::Document) ->
 pub async fn tokens(req: &Req) -> Reply {
     use futures_util::TryStreamExt;
     let (Some(user), Some(db)) = (cookie_user(req).await, crate::db()) else { return Reply::error(401, "sign in") };
-    let list: Vec<mongodb::bson::Document> = match db.collection("session").find(doc! { "user": &user, "kind": "token", "ticket": { "$ne": true } }).sort(doc! { "created": -1 }).await {
+    let list: Vec<mongodb::bson::Document> = match db.collection("session").find(doc! { "user": &user, "kind": "token" }).sort(doc! { "created": -1 }).await {
         Ok(cur) => cur.try_collect().await.unwrap_or_default(),
         Err(_) => return Reply::error(500, "the database"),
     };

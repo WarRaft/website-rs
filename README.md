@@ -908,6 +908,12 @@ editor, World Editor), the assets layer the launcher's and wc3-run's.
   renderer; the textures are the pictures the site has (their first
   mip), each slot's variants picked on the page. The game's models
   shown so too: what's drawn leaves the server, never their files.
+- **An assistant uploads assets through the wc3 MCP** (user,
+  2026-12-10: the tools given, no direct access): wc3-mcp's
+  `warraft_upload` reads the file from disk (a model with its own
+  files, as the extension's "Publish asset"), signs in by this site's
+  OAuth as an assistant does, uploads; the post is made with `/mcp/me`'s
+  `create_post`.
 - **Picking a model anywhere one is named** (object editor, triggers,
   World Editor) opens one window: the game's files or the store.
 - **`assets.bni` in a map** says which models it uses with which files
@@ -1128,10 +1134,7 @@ user's, said nowhere.
 
 `/mcp/me`'s tools: `/mcp`'s (reading; `get_post` with the post's
 `source` and `rev`) and `whoami`, `create_post`, `edit_post`,
-`replace_in_post` (old → new, the rest not sent), `delete_post`, `upload_image` (base64, kept as pixels), `upload_url` (for an
-assistant with a shell: `POST /api/files` and a ticket, a token of the
-user's good for 15 minutes and for uploading only, `auth.rs`
-`upload_ticket`: a texture or a model as an asset, a map, curl's), `my_files`,
+`replace_in_post` (old → new, the rest not sent), `delete_post`, `upload_image` (base64, kept as pixels), `my_files`,
 `delete_file`, `deleted_posts`, `restore_post`; `get_post` gives a post's
 `images` too. Proposals: `proposals` (a post's, an edit's changes
 numbered with their - and + lines and whether taken), `propose` (tags
