@@ -11,6 +11,10 @@
 //! be made is marked so (`preview_failed`: why), not handed out again.
 //! For now the game's models only (a post with `<gamepath>`: the maker's
 //! game has its files).
+//!
+//! A preview to be made again (the viewer drawing it better) is marked
+//! `preview_stale` (POST /api/previews/redo): handed out as one without,
+//! its old one shown till the new comes, then its files gone.
 
 use crate::http::{Reply, Req};
 use crate::roles::Right;
@@ -38,8 +42,11 @@ pub async fn claim(req: &Req) -> Reply {
     let game: Vec<Bson> = db.collection::<Document>("file").distinct("sha256", doc! { "game": true, "as": "asset", "gone": { "$ne": true } }).await.unwrap_or_default();
     let stale = DateTime::from_millis(DateTime::now().timestamp_millis() - CLAIM_MINUTES * 60_000);
     let free = doc! {
-        "kind": "model", "preview": { "$exists": false }, "preview_failed": { "$exists": false },
-        "$or": [{ "claimed": { "$exists": false } }, { "claimed.at": { "$lt": stale } }],
+        "kind": "model", "preview_failed": { "$exists": false },
+        "$and": [
+            { "$or": [{ "preview": { "$exists": false } }, { "preview_stale": true }] },
+            { "$or": [{ "claimed": { "$exists": false } }, { "claimed.at": { "$lt": stale } }] },
+        ],
     };
     let mut out = Vec::new();
     for _ in 0..n * 4 {
@@ -58,7 +65,7 @@ pub async fn claim(req: &Req) -> Reply {
             }
         }
     }
-    let left = a.count_documents(doc! { "_id": { "$in": &game }, "kind": "model", "preview": { "$exists": false }, "preview_failed": { "$exists": false } }).await.unwrap_or(0);
+    let left = a.count_documents(doc! { "_id": { "$in": &game }, "kind": "model", "preview_failed": { "$exists": false }, "$or": [{ "preview": { "$exists": false } }, { "preview_stale": true }] }).await.unwrap_or(0);
     Reply::json(200, serde_json::json!({ "models": out, "left": left }).to_string())
 }
 
@@ -106,19 +113,47 @@ pub async fn put(req: &Req, key: &str) -> Reply {
             return Reply::error(403, &format!("{id}: not an image of yours"));
         }
     }
+    // The one it replaces (made again): its files gone after.
+    let old = a.find_one(doc! { "_id": key, "kind": "model" }).await.ok().flatten();
     let mut set = doc! { "preview": &still, "preview_by": &me.id, "preview_at": DateTime::now() };
     match &ask.animation {
         Some(an) => set.insert("animation", an),
         None => None,
     };
-    match a.update_one(doc! { "_id": key, "kind": "model" }, doc! { "$set": set, "$unset": { "claimed": "", "preview_failed": "" } }).await {
+    let mut unset = doc! { "claimed": "", "preview_failed": "", "preview_stale": "" };
+    if ask.animation.is_none() {
+        unset.insert("animation", "");
+    }
+    match a.update_one(doc! { "_id": key, "kind": "model" }, doc! { "$set": set, "$unset": unset }).await {
         Ok(r) if r.matched_count == 1 => {}
         _ => return Reply::error(404, "no such model"),
     }
     // The site's, as the pictures a map's file gives (who made them:
     // `preview_by`): no one's room, and not content (`technical`).
     let _ = files.update_many(doc! { "_id": { "$in": &ids } }, doc! { "$set": { "owner": crate::files::FILE_BOT, "exempt": true, "charged": 0_i64, "technical": "model preview" } }).await;
+    // The old preview's files, not the new ones: gone.
+    for k in ["preview", "animation"] {
+        let Some(id) = old.as_ref().and_then(|o| o.get_str(k).ok()).filter(|id| !ids.iter().any(|n| n.as_str() == *id)) else { continue };
+        if let Ok(Some(f)) = files.find_one_and_delete(doc! { "_id": id, "technical": "model preview" }).await
+            && let Ok(sha) = f.get_str("sha256")
+        {
+            crate::files::release(id, sha).await;
+        }
+    }
     Reply::json(200, "null".into())
+}
+
+/// POST /api/previews/redo (`previews`): every model's preview to be made
+/// again (`preview_stale`; those not made, `preview_failed`, tried again
+/// too): how many are marked, `{marked}`.
+pub async fn redo(req: &Req) -> Reply {
+    if let Err(r) = crate::roles::need(req, Right::Previews).await {
+        return r;
+    }
+    let Some(a) = assets() else { return Reply::error(503, "no database") };
+    let marked = a.update_many(doc! { "kind": "model", "preview": { "$exists": true } }, doc! { "$set": { "preview_stale": true } }).await.map_or(0, |r| r.modified_count);
+    let failed = a.update_many(doc! { "kind": "model", "preview_failed": { "$exists": true } }, doc! { "$unset": { "preview_failed": "" } }).await.map_or(0, |r| r.modified_count);
+    Reply::json(200, serde_json::json!({ "marked": marked, "failed_again": failed }).to_string())
 }
 
 /// The previews of the models `keys`: key → (still, animation) file ids.

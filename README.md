@@ -1027,7 +1027,10 @@ editor, World Editor), the assets layer the launcher's and wc3-run's.
    /api/previews/<key> {still, animation}` or `{failed}`; the files
    `technical`, no one's room) on the asset: every post of the
    model shows them (a card's thumbnail goes round while hovered). The
-   game's models only for now.
+   game's models only for now. `POST /api/previews/redo` (`previews`)
+   marks every preview to be made again (`preview_stale`; those that
+   failed tried again): handed out like those without, the old one shown
+   till its new one comes, then its files gone.
 
 A post is a model's or a texture's by `<model></model>`,
 `<texture></texture>` (as a map's by `<map></map>`: `kind`, its tag

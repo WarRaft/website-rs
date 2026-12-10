@@ -684,7 +684,7 @@ pub fn is_sha(s: &str) -> bool {
 
 /// The file `id` has these bytes no more (made again: nothing); a blob
 /// of no files gone, and its bytes.
-async fn release(id: &str, sha: &str) {
+pub async fn release(id: &str, sha: &str) {
     let Some(b) = blobs() else { return };
     let _lock = disk().lock().await;
     if b.update_one(doc! { "_id": sha }, doc! { "$pull": { "files": id } }).await.is_ok() {
