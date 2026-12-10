@@ -915,7 +915,7 @@ editor, World Editor), the assets layer the launcher's and wc3-run's.
   JSON's length, `{sequences, sequence, textures: [{path, key, picture,
   post, variants}]}`, then mdx-rs `view::encode_objects`' body, the
   textures named without pixels; the newest 32 kept in memory);
-  public/js/viewer.mjs on a model's post (in its preview's place; drag
+  public/js/viewer.mjs on a model's post (in its preview's place, the post's whole width, its animations listed on the right; the camera from the front, framing its opaque geosets; drag
   turns, wheel nears, double click frames it; the choice in
   `?skin=<key>~<variant's key>,…`). The renderer is public/js/viewer/:
   the extension's webview/editor files copied by `viewer-sync.sh`,

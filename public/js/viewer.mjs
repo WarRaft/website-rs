@@ -78,23 +78,53 @@ export function modelViewer(key, poster) {
     const canvas = h('canvas.viewer-canvas')
     const stage = h('div.viewer-stage', {}, poster ? h('img.viewer-poster', {src: poster, alt: '', width: 256, height: 256}) : null, canvas)
     const status = h('span.text-muted.viewer-status', {}, tr('Загрузка модели…'))
-    const sequence = h('select.viewer-sequence', {'aria-label': tr('Анимация'), disabled: true})
+    // The animations: a list beside the model, the one shown marked.
+    const sequence = h('div.viewer-sequences', {role: 'listbox', 'aria-label': tr('Анимация')})
     const play = h('button.icon-button.small', {type: 'button', 'aria-label': tr('Пауза'), 'data-tip': tr('Пауза')}, icon('pause'))
     const slots = h('div.viewer-slots')
-    const el = h('section.viewer', {}, stage, h('div.viewer-bar', {}, sequence, play, status), slots)
+    const el = h('section.viewer', {}, h('div.viewer-main', {}, stage, h('div.viewer-side', {}, h('div.viewer-bar', {}, play, status), sequence)), slots)
     const gl = canvas.getContext('webgl2', {antialias: true, premultipliedAlpha: false, alpha: false})
     if (!gl) {
         status.textContent = tr('Браузер не рисует WebGL 2: только превью.')
         return el
     }
-    const state = {yaw: -Math.PI / 2 - 0.5, pitch: 0.35, distance: 300, target: [0, 0, 0], start: performance.now(), paused: 0, playing: true, seq: -1, info: null, objects: null, visible: false, frame: 0}
+    // From the front (a model faces +X), a little to its left, above.
+    const state = {yaw: 0.35, pitch: 0.25, distance: 300, target: [0, 0, 0], start: performance.now(), paused: 0, playing: true, seq: -1, info: null, objects: null, visible: false, frame: 0}
     const picked = skins()
 
+    /** The box `min`–`max` filling the view (60° high, the canvas' width). */
     const frame = (min, max) => {
         state.target = min.map((v, k) => (v + max[k]) / 2)
-        const radius = Math.max(Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2, 1)
-        state.distance = radius / Math.sin(30 * Math.PI / 180) * 1.1
+        const [w, d, hgt] = [0, 1, 2].map(k => Math.max(max[k] - min[k], 1))
+        const across = Math.hypot(w, d)
+        const tan = Math.tan(30 * Math.PI / 180)
+        const aspect = canvas.clientWidth / Math.max(canvas.clientHeight, 1) || 4 / 3
+        state.distance = Math.max(hgt / 2 / tan, across / 2 / (tan * aspect)) * 1.15 + across / 2
     }
+
+    /**
+     * The model's body: the box of its geosets drawn opaque or cut out
+     * (a glow, a shadow, a spell's planes left out: wide and flat, they'd
+     * make it small), else of all.
+     */
+    const body = m => {
+        const solid = m.geosets.filter(g => g.layers.some(l => l.filterMode <= 1))
+        const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity]
+        for (const g of solid.length ? solid : m.geosets) {
+            for (let i = 0; i < g.positions.length; i += 3) {
+                for (let k = 0; k < 3; k++) {
+                    min[k] = Math.min(min[k], g.positions[i + k])
+                    max[k] = Math.max(max[k], g.positions[i + k])
+                }
+            }
+        }
+        return min[0] <= max[0] ? [min, max] : [m.min, m.max]
+    }
+
+    const marked = () => [...sequence.children].forEach((b, i) => {
+        b.classList.toggle('chosen', i === state.seq)
+        b.setAttribute('aria-selected', String(i === state.seq))
+    })
 
     /** A slot's texture drawn: the picture `url`'s. */
     const put = async (i, url) => {
@@ -162,21 +192,19 @@ export function modelViewer(key, poster) {
         if (first) {
             const m = msg.models[0]
             if (m?.geosets.length) {
-                state.bounds = [m.min, m.max]
-                frame(m.min, m.max)
+                state.bounds = body(m)
+                frame(...state.bounds)
             }
-            sequence.replaceChildren(...info.sequences.map((s, i) => h('option', {value: String(i)}, s.name)))
-            sequence.disabled = !info.sequences.length
+            sequence.replaceChildren(...info.sequences.map((s, i) => h('button.viewer-sequence', {type: 'button', role: 'option', onclick: () => show(i).catch(e => { status.textContent = tr('Не загрузилось: {e}', {e: e.message}) })}, s.name)))
             slotsShown()
         }
-        sequence.value = String(state.seq)
+        marked()
         state.start = performance.now()
         state.paused = 0
         stage.classList.add('drawn')
         status.textContent = ''
     }
 
-    sequence.addEventListener('change', () => show(Number(sequence.value)).catch(e => { status.textContent = tr('Не загрузилось: {e}', {e: e.message}) }))
     play.addEventListener('click', () => {
         state.playing = !state.playing
         if (state.playing) state.start = performance.now() - state.paused

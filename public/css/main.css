@@ -3041,21 +3041,82 @@ button.chip {
     margin-bottom: 0;
 }
 
-/* The model viewer (viewer.mjs): the model turned about with the mouse,
-   its animation, each texture's variants under it. */
+/* The model viewer (viewer.mjs): the model turned about with the mouse
+   across the post's whole width, its animations beside it, each
+   texture's variants under it. */
 .viewer {
     display: grid;
     gap: 8px;
     margin: 8px 0;
 }
 
+.viewer-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 180px;
+    margin: 0 calc(-1 * var(--gap));
+    background-color: color-mix(in oklch, var(--blockBackground) 70%, var(--background));
+}
+
 .viewer-stage {
     position: relative;
     aspect-ratio: 4 / 3;
     max-height: 70vh;
-    border-radius: var(--radius);
     overflow: hidden;
     background-color: color-mix(in oklch, var(--blockBackground) 70%, var(--background));
+}
+
+.viewer-side {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: 8px;
+    gap: 6px;
+    border-left: 1px solid var(--border, color-mix(in oklch, var(--color) 12%, transparent));
+}
+
+.viewer-sequences {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    min-height: 0;
+    flex: 1 1 0;
+}
+
+.viewer-sequence {
+    text-align: left;
+    justify-content: flex-start;
+    background: none;
+    border: none;
+    border-radius: 4px;
+    padding: 4px 8px;
+    color: inherit;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+.viewer-sequence:hover {
+    background-color: color-mix(in oklch, var(--color) 8%, transparent);
+}
+
+.viewer-sequence.chosen {
+    background-color: color-mix(in oklch, var(--link) 22%, transparent);
+    color: var(--link);
+}
+
+/* Narrow: the animations under the model, in a row that wraps. */
+@media (max-width: 700px) {
+    .viewer-main {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .viewer-side {
+        border-left: none;
+    }
+
+    .viewer-sequences {
+        flex-direction: row;
+        flex-wrap: wrap;
+    }
 }
 
 .viewer-canvas {
@@ -3117,4 +3178,3 @@ button.chip {
 .viewer-slot .tile.chosen {
     border-color: var(--link);
 }
-
