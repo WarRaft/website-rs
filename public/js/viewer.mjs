@@ -227,6 +227,8 @@ export function modelViewer(key, poster) {
         drag = {x: e.clientX, y: e.clientY}
     })
     canvas.addEventListener('pointerup', () => { drag = null })
+    // The browser's menu not over the model (a drag with any button turns it).
+    canvas.addEventListener('contextmenu', e => e.preventDefault())
     canvas.addEventListener('pointercancel', () => { drag = null })
     canvas.addEventListener('wheel', e => {
         e.preventDefault()
