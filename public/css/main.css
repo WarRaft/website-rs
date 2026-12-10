@@ -1290,6 +1290,30 @@ textarea {
     padding: 6px 8px;
 }
 
+/* A colour's input: the colour itself filling it (the browser's swatch
+   is a thin bar inside the padding otherwise). */
+input[type="color"] {
+    width: 48px;
+    height: 32px;
+    padding: 2px;
+    cursor: pointer;
+    vertical-align: middle;
+}
+
+input[type="color"]::-webkit-color-swatch-wrapper {
+    padding: 0;
+}
+
+input[type="color"]::-webkit-color-swatch {
+    border: none;
+    border-radius: calc(var(--radius) - 2px);
+}
+
+input[type="color"]::-moz-color-swatch {
+    border: none;
+    border-radius: calc(var(--radius) - 2px);
+}
+
 button.tag {
     border: none;
     background: none;
