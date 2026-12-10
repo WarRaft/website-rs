@@ -545,6 +545,12 @@ void main() {
             }
         }
 
+        /**
+         * A layer's filter mode as the game draws it (Game.dll 0x6F5103F0
+         * and its OpenGL tables 0x6FA88FFC, 0x6FA89014): additive and add
+         * alpha the same, SRC_ALPHA, ONE; modulate DST_COLOR, ZERO;
+         * modulate 2x DST_COLOR, SRC_COLOR. One without a name came as 0.
+         */
         blend(mode) {
             const gl = this.gl
             if (mode <= 1) {
@@ -556,9 +562,9 @@ void main() {
             gl.depthMask(false)
             switch (mode) {
                 case 2: gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); break
-                case 3: gl.blendFunc(gl.ONE, gl.ONE); break
+                case 3:
                 case 4: gl.blendFunc(gl.SRC_ALPHA, gl.ONE); break
-                case 5: gl.blendFunc(gl.ZERO, gl.SRC_COLOR); break
+                case 5: gl.blendFunc(gl.DST_COLOR, gl.ZERO); break
                 default: gl.blendFunc(gl.DST_COLOR, gl.SRC_COLOR)
             }
         }
