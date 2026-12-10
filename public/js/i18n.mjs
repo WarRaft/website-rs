@@ -258,6 +258,7 @@ const STRINGS = {
     'Только common.ai': ['common.ai only', '仅限 common.ai'],
     'Где используется': ['Where it is used', '使用位置'],
     'Может заменить': ['Can stand for', '可替换'],
+    'вместо {t}': ['instead of {t}', '替代 {t}'],
     'Цвет игрока': ['The player\'s colour', '玩家颜色'],
     'Этой текстуры на сайте нет: не нарисована': ['This texture isn\'t on the site: not drawn', '网站上没有此贴图：未绘制'],
     'Загрузка модели…': ['Loading the model…', '正在加载模型…'],

@@ -349,9 +349,11 @@ function usedBy(p) {
     if (!p.used_by) return null
     return h('section.asset-links', {}, h('h3.text-muted', {}, tr('Где используется')),
         p.used_by.length
-            ? h('div.tiles.small', {}, ...p.used_by.map(m => h('a.tile', {href: `/post/${m.id}`},
+            ? h('div.tiles.small', {}, ...p.used_by.map(m => h('a.tile', {href: `/post/${m.id}${m.skin ? `?skin=${m.skin}` : ''}`},
                 h('span.tile-pic', {}, m.preview ? h('img', {src: m.preview, alt: '', loading: 'lazy'}) : icon('model')),
-                h('span.tile-title', {}, m.title ?? '…'))))
+                h('span.tile-title', {}, m.title ?? '…'),
+                // One it's used in by `<replaces>`: in whose place.
+                m.instead ? h('span.tile-title.text-muted', {}, tr('вместо {t}', {t: m.instead.title})) : null)))
             : h('p.text-muted', {}, tr('Ни одна модель на сайте её не использует.')))
 }
 

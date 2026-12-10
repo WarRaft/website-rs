@@ -224,7 +224,7 @@ pub async fn texture_posts(ids: &[mongodb::bson::oid::ObjectId]) -> Vec<serde_js
     if ids.is_empty() {
         return Vec::new();
     }
-    let Ok(cur) = db.collection::<Document>("post").find(doc! { "_id": { "$in": ids }, "deleted": { "$exists": false } }).projection(doc! { "title": 1, "files": 1 }).await else { return Vec::new() };
+    let Ok(cur) = db.collection::<Document>("post").find(doc! { "_id": { "$in": ids }, "deleted": { "$exists": false } }).projection(doc! { "title": 1, "files": 1, "gamepaths": 1 }).await else { return Vec::new() };
     let posts: Vec<Document> = cur.try_collect().await.unwrap_or_default();
     let files: Vec<String> = posts.iter().flat_map(|p| p.get_array("files").into_iter().flatten().filter_map(Bson::as_str).map(String::from)).collect();
     let by_id: HashMap<String, String> = crate::files::by_ids(&files).await.iter().filter_map(|f| Some((f.get_str("_id").ok()?.to_string(), f.get_str("sha256").ok()?.to_string()))).collect();
@@ -236,7 +236,8 @@ pub async fn texture_posts(ids: &[mongodb::bson::oid::ObjectId]) -> Vec<serde_js
             Some(k) => texture_url(k).await,
             None => None,
         };
-        out.push(serde_json::json!({ "id": id.to_hex(), "title": p.get_str("title").unwrap_or(""), "key": key, "picture": picture }));
+        let gamepaths: Vec<&str> = p.get_array("gamepaths").into_iter().flatten().filter_map(Bson::as_str).collect();
+        out.push(serde_json::json!({ "id": id.to_hex(), "title": p.get_str("title").unwrap_or(""), "key": key, "picture": picture, "gamepaths": gamepaths }));
     }
     out
 }

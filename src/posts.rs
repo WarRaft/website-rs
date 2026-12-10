@@ -386,11 +386,27 @@ pub async fn one(req: &Req, id: &str) -> Reply {
         Some((true, _)) if !keys.is_empty() => post["textures"] = json!(crate::assets::textures_of(&keys[0]).await),
         Some((_, true)) => {
             let paths: Vec<String> = post["gamepaths"].as_array().into_iter().flatten().filter_map(|g| g.as_str().map(String::from)).collect();
-            post["used_by"] = json!(crate::assets::models_using(&paths, &keys).await);
+            let mut used = crate::assets::models_using(&paths, &keys).await;
             // What it can stand for, and what can stand for it (`<replaces>`).
             let mut can = crate::assets::replacements(&keys).await;
             post["replaced_by"] = json!(keys.iter().flat_map(|k| can.remove(k).unwrap_or_default()).collect::<Vec<_>>());
-            post["replaces"] = json!(crate::assets::texture_posts(&replaces_posts).await);
+            let replaces = crate::assets::texture_posts(&replaces_posts).await;
+            // The models of what it stands for: used so, in its place
+            // (`instead`, the viewer's `skin` to show it on them).
+            for r in &replaces {
+                let (Some(theirs), Some(mine)) = (r["key"].as_str(), keys.first()) else { continue };
+                let paths: Vec<String> = r["gamepaths"].as_array().into_iter().flatten().filter_map(|g| g.as_str().map(String::from)).collect();
+                for mut m in crate::assets::models_using(&paths, &[theirs.to_string()]).await {
+                    if used.iter().any(|u| u["id"] == m["id"]) {
+                        continue;
+                    }
+                    m["instead"] = json!({ "id": r["id"], "title": r["title"] });
+                    m["skin"] = json!(format!("{theirs}~{mine}"));
+                    used.push(m);
+                }
+            }
+            post["used_by"] = json!(used);
+            post["replaces"] = json!(replaces);
         }
         _ => {}
     }

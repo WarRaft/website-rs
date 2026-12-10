@@ -902,6 +902,9 @@ editor, World Editor), the assets layer the launcher's and wc3-run's.
   retexture's. A texture's page shows both ways ("Может заменить",
   "Чем можно заменить"); a model's textures each their variants
   (`textures[].variants`), the model viewer's choice.
+  A texture's "Где используется" has the models of what it stands for
+  too (`used_by[].instead`, linked with the viewer's `?skin=` of it in
+  that place).
 - **The model viewer on the site** (user, 2026-12-10): the server makes
   what the viewer draws (the animation baked, as `wc3 model` makes it
   for the extension) and the page draws it with the extension's
