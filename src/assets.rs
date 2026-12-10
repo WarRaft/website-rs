@@ -181,6 +181,7 @@ pub async fn textures_of(key: &str) -> Vec<serde_json::Value> {
         if let Some((id, title, files)) = by_path.get(&k) {
             v["post"] = serde_json::json!({ "id": id, "title": title });
             if let Some(sha) = files.iter().find_map(|f| shas.get(f)) {
+                v["key"] = serde_json::json!(sha);
                 v["picture"] = serde_json::json!(texture_url(sha).await);
             }
         }
@@ -203,6 +204,65 @@ pub async fn textures_of(key: &str) -> Vec<serde_json::Value> {
             v["post"] = serde_json::json!({ "id": id, "title": title });
         }
         out.push(v);
+    }
+    // What can stand for each (`<replaces>`).
+    let keys: Vec<String> = out.iter().filter_map(|v| v["key"].as_str().map(String::from)).collect();
+    let mut can = replacements(&keys).await;
+    for v in &mut out {
+        if let Some(list) = v["key"].as_str().and_then(|k| can.remove(k)) {
+            v["variants"] = serde_json::json!(list);
+        }
+    }
+    out
+}
+
+/// Textures' posts by id (`<replaces>`'s, in its order): each `{id,
+/// title, key, picture}` (gone ones left out).
+pub async fn texture_posts(ids: &[mongodb::bson::oid::ObjectId]) -> Vec<serde_json::Value> {
+    use futures_util::TryStreamExt;
+    let Some(db) = crate::db() else { return Vec::new() };
+    if ids.is_empty() {
+        return Vec::new();
+    }
+    let Ok(cur) = db.collection::<Document>("post").find(doc! { "_id": { "$in": ids }, "deleted": { "$exists": false } }).projection(doc! { "title": 1, "files": 1 }).await else { return Vec::new() };
+    let posts: Vec<Document> = cur.try_collect().await.unwrap_or_default();
+    let files: Vec<String> = posts.iter().flat_map(|p| p.get_array("files").into_iter().flatten().filter_map(Bson::as_str).map(String::from)).collect();
+    let by_id: HashMap<String, String> = crate::files::by_ids(&files).await.iter().filter_map(|f| Some((f.get_str("_id").ok()?.to_string(), f.get_str("sha256").ok()?.to_string()))).collect();
+    let mut out = Vec::new();
+    for id in ids {
+        let Some(p) = posts.iter().find(|p| p.get_object_id("_id").ok() == Some(*id)) else { continue };
+        let key = p.get_array("files").into_iter().flatten().filter_map(Bson::as_str).find_map(|f| by_id.get(f));
+        let picture = match key {
+            Some(k) => texture_url(k).await,
+            None => None,
+        };
+        out.push(serde_json::json!({ "id": id.to_hex(), "title": p.get_str("title").unwrap_or(""), "key": key, "picture": picture }));
+    }
+    out
+}
+
+/// The textures that can stand for each of `keys` (their posts'
+/// `<replaces>`, posts.rs `replaces`), newest first: each `{id, title,
+/// key, picture}`.
+pub async fn replacements(keys: &[String]) -> HashMap<String, Vec<serde_json::Value>> {
+    use futures_util::TryStreamExt;
+    let mut out: HashMap<String, Vec<serde_json::Value>> = HashMap::new();
+    let Some(db) = crate::db() else { return out };
+    if keys.is_empty() {
+        return out;
+    }
+    let Ok(cur) = db.collection::<Document>("post").find(doc! { "replaces": { "$in": keys }, "kind": "texture", "deleted": { "$exists": false } }).sort(doc! { "_id": -1 }).projection(doc! { "title": 1, "files": 1, "replaces": 1 }).limit(500).await else { return out };
+    let posts: Vec<Document> = cur.try_collect().await.unwrap_or_default();
+    let files: Vec<String> = posts.iter().flat_map(|p| p.get_array("files").into_iter().flatten().filter_map(Bson::as_str).map(String::from)).collect();
+    let by_id: HashMap<String, String> = crate::files::by_ids(&files).await.iter().filter(|f| f.get_str("as") == Ok("asset")).filter_map(|f| Some((f.get_str("_id").ok()?.to_string(), f.get_str("sha256").ok()?.to_string()))).collect();
+    for p in &posts {
+        let Some(key) = p.get_array("files").into_iter().flatten().filter_map(Bson::as_str).find_map(|f| by_id.get(f)) else { continue };
+        let v = serde_json::json!({ "id": p.get_object_id("_id").map(|o| o.to_hex()).unwrap_or_default(), "title": p.get_str("title").unwrap_or(""), "key": key, "picture": texture_url(key).await });
+        for k in p.get_array("replaces").into_iter().flatten().filter_map(Bson::as_str) {
+            if keys.iter().any(|x| x == k) {
+                out.entry(k.to_string()).or_default().push(v.clone());
+            }
+        }
     }
     out
 }

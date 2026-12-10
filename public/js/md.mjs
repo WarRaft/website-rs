@@ -348,7 +348,7 @@ export const CALLOUTS = ['note', 'tip', 'important', 'warning', 'caution', 'para
  * (closed by `</tags>`, `</author>`). The server reads them by the same
  * rules (website-rs src/meta.rs).
  */
-export const META = ['title', 'tags', 'reply', 'files', 'preview', 'minimap', 'author', 'tags add', 'tags rm', 'author add', 'author rm', 'lang', 'translation', 'declaration', 'map', 'edit', 'sidebar', 'gamepath', 'model', 'texture']
+export const META = ['title', 'tags', 'reply', 'files', 'preview', 'minimap', 'author', 'tags add', 'tags rm', 'author add', 'author rm', 'lang', 'translation', 'declaration', 'map', 'edit', 'sidebar', 'gamepath', 'replaces', 'model', 'texture']
 
 /** The element starting at `a` (a line's start): its name and end, or null. */
 function metaAt(src, a, to) {

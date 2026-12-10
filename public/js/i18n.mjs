@@ -257,6 +257,8 @@ const STRINGS = {
     'Эффект': ['Effect', '副作用'],
     'Только common.ai': ['common.ai only', '仅限 common.ai'],
     'Где используется': ['Where it is used', '使用位置'],
+    'Может заменить': ['Can stand for', '可替换'],
+    'Чем можно заменить': ['Can be replaced with', '可替换为'],
     'ответ в ': ['an answer in ', '回复于 '],
     'обсуждении': ['a discussion', '讨论'],
     'Взять выбранное': ['Take the picked', '采用所选'],

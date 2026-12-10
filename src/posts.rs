@@ -31,7 +31,7 @@ fn posts() -> Option<mongodb::Collection<Document>> {
 /// The indexes the queries use (made once at start).
 pub async fn indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
     let c = db.collection::<Document>("post");
-    for keys in [doc! { "tags": 1, "_id": -1 }, doc! { "answers": 1, "_id": 1 }, doc! { "gamepaths": 1, "_id": -1 }] {
+    for keys in [doc! { "tags": 1, "_id": -1 }, doc! { "answers": 1, "_id": 1 }, doc! { "gamepaths": 1, "_id": -1 }, doc! { "replaces": 1, "_id": -1 }] {
         c.create_index(mongodb::IndexModel::builder().keys(keys).build()).await?;
     }
     Ok(())
@@ -378,6 +378,7 @@ pub async fn one(req: &Req, id: &str) -> Reply {
     // Its contents' posts (folded in its thread).
     let contents: Vec<String> = crate::series::items(&post).await.into_iter().flatten().map(|i| i.to_hex()).collect();
     let shown = shown(&post, req).await;
+    let replaces_posts: Vec<ObjectId> = post.get_array("replaces_posts").into_iter().flatten().filter_map(Bson::as_object_id).collect();
     let mut post = to_json(vec![post], &lang).await[0].clone();
     // A model's textures, a texture's models (assets.rs): shown under it.
     let keys: Vec<String> = post["files"].as_array().into_iter().flatten().filter_map(|f| f["asset"].as_str().map(String::from)).collect();
@@ -386,6 +387,10 @@ pub async fn one(req: &Req, id: &str) -> Reply {
         Some((_, true)) => {
             let paths: Vec<String> = post["gamepaths"].as_array().into_iter().flatten().filter_map(|g| g.as_str().map(String::from)).collect();
             post["used_by"] = json!(crate::assets::models_using(&paths, &keys).await);
+            // What it can stand for, and what can stand for it (`<replaces>`).
+            let mut can = crate::assets::replacements(&keys).await;
+            post["replaced_by"] = json!(keys.iter().flat_map(|k| can.remove(k).unwrap_or_default()).collect::<Vec<_>>());
+            post["replaces"] = json!(crate::assets::texture_posts(&replaces_posts).await);
         }
         _ => {}
     }
@@ -851,6 +856,32 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
         }
     }
     post.insert("gamepaths", gamepaths);
+    // The textures it can stand for (`<replaces>`: their posts): their
+    // files' keys, a model's texture found by its key (assets.rs).
+    let (mut replaces, mut replaces_posts) = (Vec::<String>::new(), Vec::<ObjectId>::new());
+    if !m.replaces.is_empty() && !m.texture {
+        return Err(Reply::error(400, "<replaces>: a texture's post (<texture></texture>) only"));
+    }
+    for id in &m.replaces {
+        // Its id, or its address (…/post/<id>).
+        let id = id.split('#').next().unwrap_or(id).trim_end_matches('/');
+        let id = id.rsplit('/').next().unwrap_or(id);
+        let Some(o) = oid(id) else { return Err(Reply::error(400, &format!("<replaces>{id}: a texture's post (its id)"))) };
+        let Ok(Some(t)) = c.find_one(doc! { "_id": o, "kind": "texture", "deleted": { "$exists": false } }).await else {
+            return Err(Reply::error(400, &format!("<replaces>{id}: no texture's post with that id")));
+        };
+        let files: Vec<String> = t.get_array("files").into_iter().flatten().filter_map(Bson::as_str).map(String::from).collect();
+        for f in crate::files::by_ids(&files).await {
+            if f.get_str("as") == Ok("asset") && let Ok(k) = f.get_str("sha256") && !replaces.iter().any(|x| x == k) {
+                replaces.push(k.to_string());
+            }
+        }
+        if !replaces_posts.contains(&o) {
+            replaces_posts.push(o);
+        }
+    }
+    post.insert("replaces", replaces);
+    post.insert("replaces_posts", replaces_posts);
     post.extend(pictures);
     Ok((post, m.body, answers, wanted))
 }

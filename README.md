@@ -893,11 +893,21 @@ editor, World Editor), the assets layer the launcher's and wc3-run's.
 - **A texture's perceptual hash** for textures alike: BLP sides are
   powers of two (DDS multiples of 4), so a level (or the picture made
   32×32) gives it straight (a DCT's, 64 bits), and its alpha apart.
-- **A retexture says what it replaces:** in a model (its hash), the
-  texture `<hash>` is replaced by mine `<hash>` (the Blademaster's skin:
-  his model found on the site, the post with the texture, the
-  replacement said). The model viewer shows every replacement each of
-  its textures has.
+- **A retexture says what it replaces: `<replaces>`** (user,
+  2026-12-10): the textures' posts it can stand for (ids or addresses,
+  as `<reply>`), the game's (Jaina.blp's post) or a custom model's
+  alike; kept as those posts' files' keys (`replaces`, indexed; their
+  ids `replaces_posts`), so it stands for that texture in every model
+  using it. `<gamepath>` is for the game's own files only, never a
+  retexture's. A texture's page shows both ways ("Может заменить",
+  "Чем можно заменить"); a model's textures each their variants
+  (`textures[].variants`), the model viewer's choice.
+- **The model viewer on the site** (user, 2026-12-10): the server makes
+  what the viewer draws (the animation baked, as `wc3 model` makes it
+  for the extension) and the page draws it with the extension's
+  renderer; the textures are the pictures the site has (their first
+  mip), each slot's variants picked on the page. The game's models
+  shown so too: what's drawn leaves the server, never their files.
 - **Picking a model anywhere one is named** (object editor, triggers,
   World Editor) opens one window: the game's files or the store.
 - **`assets.bni` in a map** says which models it uses with which files
@@ -1118,7 +1128,10 @@ user's, said nowhere.
 
 `/mcp/me`'s tools: `/mcp`'s (reading; `get_post` with the post's
 `source` and `rev`) and `whoami`, `create_post`, `edit_post`,
-`replace_in_post` (old → new, the rest not sent), `delete_post`, `upload_image` (base64, kept as pixels), `my_files`,
+`replace_in_post` (old → new, the rest not sent), `delete_post`, `upload_image` (base64, kept as pixels), `upload_url` (for an
+assistant with a shell: `POST /api/files` and a ticket, a token of the
+user's good for 15 minutes and for uploading only, `auth.rs`
+`upload_ticket`: a texture or a model as an asset, a map, curl's), `my_files`,
 `delete_file`, `deleted_posts`, `restore_post`; `get_post` gives a post's
 `images` too. Proposals: `proposals` (a post's, an edit's changes
 numbered with their - and + lines and whether taken), `propose` (tags

@@ -350,6 +350,22 @@ function usedBy(p) {
             : h('p.text-muted', {}, tr('Ни одна модель на сайте её не использует.')))
 }
 
+/** Textures' posts as small tiles (`{id, title, picture}`). */
+const textureTiles = list => h('div.tiles.small', {}, ...list.map(x => h('a.tile', {href: `/post/${x.id}`},
+    h('span.tile-pic', {}, x.picture ? h('img', {src: x.picture, alt: '', loading: 'lazy'}) : icon('image')),
+    h('span.tile-title', {}, x.title || '…'))))
+
+/**
+ * A texture's `<replaces>` both ways: the textures it can stand for, and
+ * those that can stand for it (wherever a model uses it).
+ */
+function replacing(p) {
+    return [
+        p.replaces?.length ? h('section.asset-links', {}, h('h3.text-muted', {}, tr('Может заменить')), textureTiles(p.replaces)) : null,
+        p.replaced_by?.length ? h('section.asset-links', {}, h('h3.text-muted', {}, tr('Чем можно заменить')), textureTiles(p.replaced_by)) : null,
+    ]
+}
+
 /**
  * Opened in VS Code (the WarRaft extension's `vscode://` link): a model
  * or a texture in its viewer, the game's from the user's own game.
@@ -639,6 +655,7 @@ export async function post(main, id) {
         openInCode(p),
         texturesOf(p),
         usedBy(p),
+        ...replacing(p),
         alikeOf(p),
         p.tags.length ? h('div.tags', {}, ...p.tags.map(t => tagLink([t]))) : null,
         usedIn(p),
