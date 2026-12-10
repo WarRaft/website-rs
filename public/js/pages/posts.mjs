@@ -562,17 +562,29 @@ export async function post(main, id) {
         dispatchEvent(new PopStateEvent('popstate'))
     }
     /**
-     * A reply's form put under `box` (once; a second click takes it
-     * away); the reply shown where it is: here, or deeper than this page
-     * nests, on its branch's page.
+     * One form under a post at a time (a reply, an edit proposed, its
+     * edit), each in a block of its own with its heading. Its button
+     * again: closed, its draft dropped; another's: that one closed (its
+     * draft kept: opened again, it's there) and this one opened.
+     * Returns whether to open it.
+     */
+    const swap = (box, kind, key) => {
+        const open = box.querySelector(':scope > .post-form')
+        if (open?.dataset.kind === kind) {
+            sessionStorage.removeItem(draftKey(key))
+            open.remove()
+            return false
+        }
+        open?.remove()
+        return true
+    }
+    /**
+     * A reply's form put under `box` (a second click takes it away); the
+     * reply shown where it is: here, or deeper than this page nests, on
+     * its branch's page.
      */
     const replyUnder = (box, to, depth, focus = true) => {
-        const open = box.querySelector(':scope > .post-form')
-        // Closed: its draft dropped.
-        if (open) {
-            sessionStorage.removeItem(draftKey({reply: to}))
-            return open.remove()
-        }
+        if (!swap(box, 'reply', {reply: to})) return
         const form = composer({reply: to, compact: true, focus, onDone: newId => {
             if (depth < NEST) return again(`p-${newId}`)
             history.pushState(null, '', `/post/${to}#p-${newId}`)
@@ -585,22 +597,12 @@ export async function post(main, id) {
      * (`<edit>` its id and version first); sent, its answer shown.
      */
     const proposeIn = (box, t) => {
-        const open = box.querySelector(':scope > .post-form.proposing')
-        if (open) {
-            sessionStorage.removeItem(draftKey({propose: t.id}))
-            return open.remove()
-        }
-        const form = composer({propose: t.id, start: `<edit>${t.id} ${t.rev}</edit>\n${t.text}`, compact: t.id !== p.id, onDone: () => {}})
-        form.classList.add('proposing')
-        box.append(form)
+        if (!swap(box, 'propose', {propose: t.id})) return
+        box.append(composer({propose: t.id, start: `<edit>${t.id} ${t.rev}</edit>\n${t.text}`, compact: t.id !== p.id, onDone: () => {}}))
     }
     /** The post's text in a form under it (a second click takes it away); saved: shown again. */
     const editIn = (box, t) => {
-        const open = box.querySelector(':scope > .post-form.editing')
-        if (open) {
-            sessionStorage.removeItem(draftKey({edit: t}))
-            return open.remove()
-        }
+        if (!swap(box, 'edit', {edit: t})) return
         const form = composer({edit: t, compact: t.id !== p.id, onDone: () => again(t.id === p.id ? '' : `p-${t.id}`)})
         box.append(form)
         return form
@@ -871,7 +873,13 @@ function composer(o) {
     const suggest = o.compact ? null : h('div.tags.suggest')
     if (suggest) api('tags').then(list => suggest.append(...list.slice(0, 30).map(t => h('button.tag', {type: 'button', onclick: () => addTo('tags', /^[\p{L}\p{N}_-]+$/u.test(t.name) ? t.name : t.id)}, '#' + t.name)))).catch(() => {})
     const code = s => h('code', {}, s)
-    const form = h(`form.post-form.block${o.compact ? '.compact' : ''}${o.edit ? '.editing' : ''}`, o.edit ? {'data-post': o.edit.id} : {},
+    // Under a post: what it is, its heading saying so (a reply, an edit
+    // proposed, the post's edit); a new post's page has its own.
+    const kind = o.edit ? 'edit' : o.propose ? 'propose' : o.translate ? 'translate' : o.reply ? 'reply' : 'new'
+    const heading = {edit: [tr('Изменить'), 'edit'], propose: [tr('Предложить правку'), 'edit'], reply: [tr('Ответить'), 'reply']}[kind]
+    const under = o.edit || o.propose || o.reply
+    const form = h(`form.post-form.block${o.compact ? '.compact' : ''}${under ? '.under' : ''}${o.edit ? '.editing' : ''}`, {'data-kind': kind, ...(o.edit ? {'data-post': o.edit.id} : {})},
+        under && heading ? h('div.form-head', {}, icon(heading[1]), heading[0]) : null,
         o.compact ? null : h('p.text-muted.post-help', {},
             tr('Пост — это текст (markdown как в Discord). Его поля — элементы в начале строки: '),
             code(`<title>${tr('Заголовок')}</title>`), tr(' (у комментария не нужен), '), code('<tags>map jass</tags>'), tr(' (через пробел, любое написание), '),

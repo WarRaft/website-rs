@@ -1243,6 +1243,32 @@ a.mention:hover {
     padding: 10px;
 }
 
+/* A form under a post (a reply, an edit proposed, the post's edit): a
+   block of its own, not the post's, its heading saying which. */
+.post-form.under {
+    margin-top: 12px;
+    border: 1px solid color-mix(in oklch, var(--muted) 45%, transparent);
+    background-color: color-mix(in oklch, var(--blockBackground) 92%, var(--color));
+}
+
+.post-form[data-kind="propose"],
+.post-form[data-kind="edit"] {
+    border-color: color-mix(in oklch, var(--link) 60%, transparent);
+}
+
+.post-form .form-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+    color: var(--muted);
+}
+
+.post-form[data-kind="propose"] .form-head,
+.post-form[data-kind="edit"] .form-head {
+    color: var(--link);
+}
+
 .post-form label {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
