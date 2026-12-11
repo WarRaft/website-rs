@@ -160,6 +160,7 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::GET, p) if p.starts_with("assets/") && p.ends_with("/alike") => assets::alike(&p["assets/".len()..p.len() - "/alike".len()]).await,
         (&Method::GET, "declarations") => declarations::list(req).await,
         (&Method::GET, "declarations/all") => declarations::all().await,
+        (&Method::GET, "declarations/version") => declarations::version().await,
         (&Method::POST, "declarations/lookup") if json => declarations::lookup(req).await,
         (&Method::GET, p) if p.starts_with("declarations/") => declarations::one(&p["declarations/".len()..]).await,
         (&Method::GET, p) if p.starts_with("books/") => series::get(&p["books/".len()..]).await,

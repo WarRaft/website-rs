@@ -513,6 +513,9 @@ pub async fn create(req: &Req) -> Reply {
                 crate::notify::post_made(id, &user.id, &body, &answers).await;
                 crate::maps::touched(id, &answers).await;
                 crate::series::sync(id).await;
+                if native.is_some() {
+                    crate::declarations::changed().await;
+                }
             }
             Reply::json(201, json!({ "id": id.map(|o| o.to_hex()), "code": crate::code::json(&crate::code::problems(&new.text)) }).to_string())
         }

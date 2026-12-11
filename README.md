@@ -379,8 +379,15 @@ gone, proposals) and moved.
   `[!PURE]`: `write`), `[!COMMONAI]`, with GitHub's
   `[!NOTE]` …: translated as any text, read back by the editor.
 - `GET /api/declarations/all`: every one with its post's text
-  (`[{name, declaration, post, text}]`): jass-rs's `natives.sh` makes
-  the editor's base of it (the editor needs no site).
+  (`[{name, declaration, post, text}]`).
+- The editor (wc3-rs's VS Code extension) asks only for those it wants,
+  and keeps them: `POST /api/declarations/lookup` `{names, text: true}`
+  (500 names at most a request: `[{name, declaration, post, rev,
+  text}]`, a name not there has no post); then `GET
+  /api/declarations/version` (`{version}`: on by one whenever a
+  declaration's post is written or goes, `meta` `declarations`), and
+  only when it's changed the `rev`s of those it keeps (`lookup`
+  without `text`), the changed asked again.
 - `/declarations` finds them by any part of the name. jassdoc's (common.j, common.ai, Blizzard.j with its code, the types)
   were posted so, in English (`<author>jassdoc</author>`).
 - Linked: in any post, a name of a ```jass (vjass, zinc) or ```lua

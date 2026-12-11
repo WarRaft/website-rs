@@ -162,20 +162,41 @@ pub async fn claim(post: ObjectId, line: &str) -> Result<bool, String> {
     Ok(true)
 }
 
+/// A declaration's post written or gone: the base's version on (after
+/// the post's written: one asking then gets its text).
+pub async fn changed() {
+    if let Some(db) = crate::db() {
+        let _ = db.collection::<Document>("meta").update_one(doc! { "_id": "declarations" }, doc! { "$inc": { "version": 1_i64 } }).upsert(true).await;
+    }
+}
+
 /// The post's row as its text says now (none: gone, or no `<declaration>`).
 pub async fn sync(post: ObjectId) {
     let (Some(c), Some(p)) = (table(), posts()) else { return };
     let line = p.find_one(doc! { "_id": post }).await.ok().flatten().and_then(|d| crate::meta::parse(d.get_str("text").unwrap_or("")).ok()).and_then(|m| m.declaration);
     match line {
         Some(l) => match claim(post, &l).await {
-            Ok(true) => {}
+            Ok(true) => changed().await,
             Ok(false) => eprintln!("[declarations] {post}: its name is another post's"),
             Err(e) => eprintln!("[declarations] {post}: {e}"),
         },
         None => {
-            let _ = c.delete_many(doc! { "post": post }).await;
+            if c.delete_many(doc! { "post": post }).await.is_ok_and(|r| r.deleted_count > 0) {
+                changed().await;
+            }
         }
     }
+}
+
+/// GET /api/declarations/version: `{version}`, a number on whenever a
+/// declaration's post is written or goes: a tool keeping some checks it,
+/// and only when it's changed asks for their `rev`s (`lookup`).
+pub async fn version() -> Reply {
+    let v = match crate::db() {
+        Some(db) => db.collection::<Document>("meta").find_one(doc! { "_id": "declarations" }).await.ok().flatten().and_then(|d| d.get_i64("version").ok().or_else(|| d.get_i32("version").ok().map(i64::from))).unwrap_or(0),
+        None => 0,
+    };
+    Reply::json(200, json!({ "version": v }).to_string())
 }
 
 /// The declaration a post describes: (its name, the declaration).
@@ -263,19 +284,41 @@ pub async fn used_in(name: &str, not: mongodb::bson::oid::ObjectId) -> Vec<serde
 #[derive(serde::Deserialize)]
 struct Lookup {
     names: Vec<String>,
+    #[serde(default)]
+    text: bool,
 }
 
-/// POST /api/declarations/lookup (`{names}`, 500 at most): those a post
-/// describes: `[{name, declaration, post}]` (code's names made links).
+/// POST /api/declarations/lookup (`{names, text}`, 500 names at most):
+/// those a post describes: `[{name, declaration, post, rev}]` (code's
+/// names made links; a tool keeping them compares `rev`), with `text`
+/// each post's text (a name not there: no post describes it).
 pub async fn lookup(req: &Req) -> Reply {
-    let Ok(l) = serde_json::from_slice::<Lookup>(&req.body) else { return Reply::error(400, "{names: [...]}") };
-    let Some(c) = table() else { return Reply::json(200, "[]".into()) };
+    let Ok(l) = serde_json::from_slice::<Lookup>(&req.body) else { return Reply::error(400, "{names: [...], text: false}") };
+    let (Some(c), Some(p)) = (table(), posts()) else { return Reply::json(200, "[]".into()) };
     let names: Vec<&String> = l.names.iter().take(500).collect();
     let list: Vec<Document> = match c.find(doc! { "_id": { "$in": names } }).await {
         Ok(cur) => cur.try_collect().await.unwrap_or_default(),
         Err(_) => return Reply::error(500, "the database"),
     };
-    let out: Vec<_> = list.iter().map(row_json).collect();
+    let ids: Vec<ObjectId> = list.iter().filter_map(|r| r.get_object_id("post").ok()).collect();
+    let fields = if l.text { doc! { "rev": 1, "text": 1 } } else { doc! { "rev": 1 } };
+    let found: std::collections::HashMap<ObjectId, Document> = match p.find(doc! { "_id": { "$in": &ids } }).projection(fields).await {
+        Ok(cur) => cur.try_collect::<Vec<Document>>().await.unwrap_or_default().into_iter().filter_map(|d| Some((d.get_object_id("_id").ok()?, d))).collect(),
+        Err(_) => return Reply::error(500, "the database"),
+    };
+    // A name claimed by a post not written yet (or gone meanwhile): not there.
+    let out: Vec<_> = list
+        .iter()
+        .filter_map(|r| {
+            let post = found.get(&r.get_object_id("post").ok()?)?;
+            let mut j = row_json(r);
+            j["rev"] = json!(crate::posts::rev_of(post));
+            if l.text {
+                j["text"] = json!(post.get_str("text").ok());
+            }
+            Some(j)
+        })
+        .collect();
     Reply::json(200, json!(out).to_string())
 }
 
