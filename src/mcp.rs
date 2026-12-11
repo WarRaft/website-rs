@@ -660,7 +660,7 @@ async fn call(name: &str, args: &Value, site: &str, who: As<'_>) -> Result<Value
         "find_declaration" => {
             let name = s("name");
             if name.is_empty() {
-                ask("declarations", &[("q", s("q"))], who).await
+                Ok(json!({ "declarations": ask("declarations", &[("q", s("q"))], who).await? }))
             } else {
                 let mut v = ask(&format!("declarations/{}", form_urlencoded::byte_serialize(name.as_bytes()).collect::<String>()), &[], who).await?;
                 v["url"] = json!(format!("{site}/post/{}", v["post"].as_str().unwrap_or("")));
@@ -1020,7 +1020,12 @@ async fn answer(m: &Value, site: &str, who: As<'_>) -> Option<Value> {
             let name = m["params"]["name"].as_str().unwrap_or("");
             let args = m["params"].get("arguments").cloned().unwrap_or(json!({}));
             match call(name, &args, site, who).await {
-                Ok(v) => ok(json!({ "content": [{ "type": "text", "text": v.to_string() }], "structuredContent": v, "isError": false })),
+                Ok(v) => {
+                    // structuredContent is an object (MCP): a tool giving
+                    // anything else gives it as `result`.
+                    let structured = if v.is_object() { v.clone() } else { json!({ "result": v }) };
+                    ok(json!({ "content": [{ "type": "text", "text": v.to_string() }], "structuredContent": structured, "isError": false }))
+                }
                 Err(e) => ok(json!({ "content": [{ "type": "text", "text": e }], "isError": true })),
             }
         }
