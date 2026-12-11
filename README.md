@@ -373,7 +373,7 @@ gone, proposals) and moved.
 - Its doc comment's tags are callouts (`@` is a user here): `> [!PARAM]
   x` (checked against its arguments), `[!BUG]`, `[!PATCH] Blizzard 1.00`
   (whose version first, then it, a note after: `UjAPI 1.0.12.57`,
-  `jass-vm 0.1`; one a version it came with there; checked),
+  `jvm 0.1`; one a version it came with there; checked),
   `[!EVENT]`, `[!ASYNC]`, `[!PURE]`, `[!EFFECT] read` (checked; what a call does
   besides its value: `read`, `create`, `write`, `wait`; none and no
   `[!PURE]`: `write`), `[!COMMONAI]`, with GitHub's
