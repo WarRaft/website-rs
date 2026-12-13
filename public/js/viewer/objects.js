@@ -145,6 +145,8 @@ void main() {
             vec2 q = a_uv * sc.xy;
             float ca = cos(ta.z), sa = sin(ta.z);
             uvAnimated = vec2(q.x * ca - q.y * sa, q.x * sa + q.y * ca) + ta.xy;
+            // The layer's own alpha, when it changes (view.anim.rs, Baked).
+            v_geoset.a *= 1.0 - sc.z;
         }
     }
     vec3 p = pos * a_scale;

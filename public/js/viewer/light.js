@@ -23,7 +23,8 @@ uniform vec3 u_fogColor;
 // without a day and night model, the view own light (own).
 vec3 lit(vec3 c, vec3 n, float own) {
     if (!u_daylight) return c * own;
-    return c * (u_ambient + u_diffuse * max(dot(-u_sun, normalize(n)), 0.0));
+    // No more than 1, as Direct3D's fixed lighting keeps it.
+    return c * min(u_ambient + u_diffuse * max(dot(-u_sun, normalize(n)), 0.0), 1.0);
 }
 // The fog at a distance (the game's units) from the camera.
 vec3 fogged(vec3 c, float dist) {
