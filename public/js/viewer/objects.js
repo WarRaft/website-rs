@@ -515,10 +515,12 @@ void main() {
                         for (const l of g.layers) {
                             const translucent = l.filterMode >= 2
                             if (translucent !== (pass === 1) || l.texture < TEAM_COLOR) continue
-                            this.blend(l.filterMode)
+                            // A frame's alpha (`camera.alpha`): what's opaque blended by it.
+                            const alpha = camera?.alpha ?? 1
+                            this.blend(alpha < 1 && !l.filterMode ? 2 : l.filterMode)
                             gl.uniform1i(p.u_source, l.texture === TEAM_COLOR ? 1 : l.glow ? 2 : 0)
                             gl.bindTexture(gl.TEXTURE_2D, l.texture >= 0 ? this.textures[l.texture] ?? this.white : this.white)
-                            gl.uniform1f(p.u_alpha, l.alpha)
+                            gl.uniform1f(p.u_alpha, l.alpha * alpha)
                             gl.uniform1i(p.u_texanim, m.anim && l.texanim >= 0 && l.texanim < m.anim.texanims ? m.anim.bones * 4 + m.anim.geosets + l.texanim * 2 : -1)
                             gl.uniform1i(p.u_cutout, l.filterMode === 1 ? 1 : 0)
                             gl.uniform1i(p.u_unshaded, l.shading & 1 ? 1 : 0)

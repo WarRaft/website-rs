@@ -93,7 +93,8 @@ void main() {
     vec4 r0 = texelFetch(u_frames, ivec2(0, frame), 0);
     vec4 r1 = texelFetch(u_frames, ivec2(1, frame), 0);
     vec4 r2 = texelFetch(u_frames, ivec2(2, frame), 0);
-    vec3 local = vec3(u_p[6] * 0.5 * rnd(s), u_p[5] * 0.5 * rnd(s), 0.0);
+    // Length along x, width along y (Game.dll 1.26a, 0x6F4F1A30).
+    vec3 local = vec3(u_p[5] * 0.5 * rnd(s), u_p[6] * 0.5 * rnd(s), 0.0);
     float rotY = u_p[2] * rnd(s);
     bool line = (int(u_p[11]) & 0x20000) != 0;
     float rotZ = line ? 0.0 : 3.14159265 * rnd(s);
@@ -374,7 +375,8 @@ void main() {
                     const p = x.e.params
                     this.common(u, x, mvp, time, texture(x.e.texture), x.e.texture === -1, p[10])
                     gl.uniform1fv(u.u_p, p)
-                    gl.uniform1fv(u.u_seg, x.e.segments)
+                    // Their sizes by `camera.particles` (a scaled sprite's keep their own).
+                    gl.uniform1fv(u.u_seg, camera.particles ? x.e.segments.map((v, i) => i < 12 ? v : v * camera.particles) : x.e.segments)
                     gl.uniform1fv(u.u_head, x.e.head)
                     gl.uniform1fv(u.u_tail, x.e.tail)
                     gl.uniform1f(u.u_fps, x.e.fps)
