@@ -169,6 +169,7 @@ precision highp float;
 uniform sampler2D u_texture;
 uniform int u_source;
 uniform float u_alpha;
+uniform vec3 u_colour;
 uniform bool u_cutout;
 uniform bool u_unshaded;
 uniform vec3 u_light;
@@ -198,7 +199,7 @@ void main() {
     color = u_source == 1 ? vec4(v_team, 1.0) : texture(u_texture, v_uv);
     // Team glow: TeamGlow00's (red's) shape, in the player's colour.
     if (u_source == 2) color = vec4(v_team * max(color.r, max(color.g, color.b)), color.a);
-    color.rgb *= v_tint * v_geoset.rgb;
+    color.rgb *= v_tint * v_geoset.rgb * u_colour;
     color.a *= u_alpha * v_geoset.a;
     if (u_cutout && color.a < 0.75) discard;
     vec3 n = v_normal;
@@ -262,7 +263,7 @@ void main() {
         if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p))
         const u = name => gl.getUniformLocation(p, name)
         const light = Object.fromEntries(['u_daylight', 'u_sun', 'u_diffuse', 'u_ambient', 'u_fog', 'u_fogStart', 'u_fogEnd', 'u_fogColor', 'u_eye'].map(n => [n, u(n)]))
-        return {...light, program: p, u_animated: u('u_animated'), u_skinned: u('u_skinned'), u_geoset: u('u_geoset'), u_texanim: u('u_texanim'), u_still: u('u_still'), u_once: u('u_once'), u_camRight: u('u_camRight'), u_camUp: u('u_camUp'), u_camForward: u('u_camForward'), u_matrices: u('u_matrices'), u_time: u('u_time'), u_fps: u('u_fps'), u_frames: u('u_frames'), u_mvp: u('u_mvp'), u_selected: u('u_selected'), u_texture: u('u_texture'), u_source: u('u_source'), u_alpha: u('u_alpha'), u_cutout: u('u_cutout'), u_unshaded: u('u_unshaded'), u_light: u('u_light'), u_hd: u('u_hd'), u_normalMap: u('u_normalMap'), u_orm: u('u_orm'), u_emissive: u('u_emissive'), u_reflections: u('u_reflections'), u_viewport: u('u_viewport')}
+        return {...light, program: p, u_animated: u('u_animated'), u_skinned: u('u_skinned'), u_geoset: u('u_geoset'), u_texanim: u('u_texanim'), u_still: u('u_still'), u_once: u('u_once'), u_camRight: u('u_camRight'), u_camUp: u('u_camUp'), u_camForward: u('u_camForward'), u_matrices: u('u_matrices'), u_time: u('u_time'), u_fps: u('u_fps'), u_frames: u('u_frames'), u_mvp: u('u_mvp'), u_selected: u('u_selected'), u_texture: u('u_texture'), u_source: u('u_source'), u_alpha: u('u_alpha'), u_colour: u('u_colour'), u_cutout: u('u_cutout'), u_unshaded: u('u_unshaded'), u_light: u('u_light'), u_hd: u('u_hd'), u_normalMap: u('u_normalMap'), u_orm: u('u_orm'), u_emissive: u('u_emissive'), u_reflections: u('u_reflections'), u_viewport: u('u_viewport')}
     }
 
     class Objects {
@@ -521,6 +522,8 @@ void main() {
                             gl.uniform1i(p.u_source, l.texture === TEAM_COLOR ? 1 : l.glow ? 2 : 0)
                             gl.bindTexture(gl.TEXTURE_2D, l.texture >= 0 ? this.textures[l.texture] ?? this.white : this.white)
                             gl.uniform1f(p.u_alpha, l.alpha * alpha)
+                            // Its colour (`camera.colour`).
+                            gl.uniform3fv(p.u_colour, camera?.colour ?? [1, 1, 1])
                             gl.uniform1i(p.u_texanim, m.anim && l.texanim >= 0 && l.texanim < m.anim.texanims ? m.anim.bones * 4 + m.anim.geosets + l.texanim * 2 : -1)
                             gl.uniform1i(p.u_cutout, l.filterMode === 1 ? 1 : 0)
                             gl.uniform1i(p.u_unshaded, l.shading & 1 ? 1 : 0)
