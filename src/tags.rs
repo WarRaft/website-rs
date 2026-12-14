@@ -4,11 +4,10 @@
 //! spelling that means it (the id, the names, other spellings: all
 //! normalized), so "Модели", "models" and "mdx" are one tag.
 //!
-//! `tags.json` (in the binary) is the tags the site starts with: at
-//! start each is put in Mongo if it isn't there yet (and its spellings
-//! added); after that tags are the admins' (names, spellings, merging:
-//! the right `Tags`). A tag not known yet is made by the first post with
-//! it: its id the spelling, its name in the poster's language (`lang`).
+//! They're the site's alone: no list of them in the code, nothing
+//! compared at start. A tag not known yet is made by the first post with
+//! it: its id the spelling, its name in the poster's language (`lang`);
+//! then it's the admins' (names, spellings, merging: the right `Tags`).
 
 use crate::http::Req;
 use futures_util::TryStreamExt;
@@ -39,40 +38,10 @@ pub fn lang(req: &Req) -> String {
     if l.len() == 2 { l } else { "en".into() }
 }
 
-/// tags.json into Mongo; spellings made into tags of their own merged.
-pub async fn canonical(db: &Database) -> mongodb::error::Result<()> {
+/// The table's index: a spelling means one tag. Nothing else is done to
+/// tags at start: they're the site's, changed on it alone.
+pub async fn indexes(db: &Database) -> mongodb::error::Result<()> {
     let c = db.collection::<Document>("tag");
-    let list: serde_json::Map<String, Value> = serde_json::from_str(include_str!("../tags.json")).expect("tags.json");
-    for (id, t) in &list {
-        let mut names = Document::new();
-        let mut keys = vec![id.clone()];
-        for (k, v) in t.as_object().expect("a tag of tags.json") {
-            if k == "also" {
-                keys.extend(v.as_array().into_iter().flatten().filter_map(|s| s.as_str().and_then(normalize)));
-            } else if let Some(name) = v.as_str() {
-                names.insert(k, name);
-                keys.extend(normalize(name));
-            }
-        }
-        keys.sort();
-        keys.dedup();
-        // Another tag with one of these spellings: merged into this one.
-        let others: Vec<Document> = c.find(doc! { "keys": { "$in": &keys }, "_id": { "$ne": id } }).await?.try_collect().await?;
-        for o in others {
-            if let Ok(old) = o.get_str("_id") {
-                merge(db, old, id).await?;
-            }
-        }
-        c.update_one(doc! { "_id": id }, doc! { "$setOnInsert": { "names": &names }, "$addToSet": { "keys": { "$each": keys } } }).upsert(true).await?;
-        // A language tags.json has that the tag lacks (one added since):
-        // set; the others as they are (an admin may have changed them).
-        if let Some(have) = c.find_one(doc! { "_id": id }).await?.and_then(|t| t.get_document("names").ok().cloned()) {
-            let missing: Document = names.iter().filter(|(k, _)| !have.contains_key(*k)).map(|(k, v)| (format!("names.{k}"), v.clone())).collect();
-            if !missing.is_empty() {
-                c.update_one(doc! { "_id": id }, doc! { "$set": missing }).await?;
-            }
-        }
-    }
     c.create_index(mongodb::IndexModel::builder().keys(doc! { "keys": 1 }).options(mongodb::options::IndexOptions::builder().unique(true).build()).build()).await?;
     Ok(())
 }
@@ -145,7 +114,7 @@ pub fn json(id: &str, names: &HashMap<String, String>) -> Value {
 }
 
 /// GET /api/tags: the tags in use, how many posts have each (the most
-/// first), and the site's own (tags.json's, the admins') with none yet.
+/// first), and the site's own (those not made by a post) with none yet.
 /// `?with=a,b` (canonical ids): the tags the posts with all those have
 /// beside them, how many such posts each (a list's page narrowed by one
 /// more: only what finds something). `&not=c`: of the posts without
@@ -261,13 +230,10 @@ struct Edit {
     into: Option<String>,
 }
 
-/// PUT /api/tags/<id> (Tags; JSON): its names and spellings, or merged
-/// into another tag.
 /// DELETE /api/tags/<id> (the right `tags`): a tag no post has (not even
 /// a deleted one, which may come back) and no open proposal proposes,
 /// deleted. One a post has: merged instead (`into`) or taken off its
-/// posts first; one of tags.json's: back at the next start (taken out of
-/// it first).
+/// posts first.
 pub async fn delete(req: &Req, id: &str) -> crate::http::Reply {
     use crate::http::Reply;
     if let Err(r) = crate::roles::need(req, crate::roles::Right::Tags).await {
@@ -277,10 +243,6 @@ pub async fn delete(req: &Req, id: &str) -> crate::http::Reply {
     let id: String = form_urlencoded::parse(format!("k={id}").as_bytes()).next().map(|(_, v)| v.into_owned()).unwrap_or_default();
     if c.find_one(doc! { "_id": &id }).await.ok().flatten().is_none() {
         return Reply::error(404, "no such tag");
-    }
-    let canonical: serde_json::Map<String, Value> = serde_json::from_str(include_str!("../tags.json")).unwrap_or_default();
-    if canonical.contains_key(&id) {
-        return Reply::error(409, "one of the site's own tags (tags.json): taken out of it first, else it's back at the next start");
     }
     let posts = db.collection::<Document>("post").count_documents(doc! { "tags": &id }).await.unwrap_or(1);
     if posts > 0 {
@@ -299,6 +261,8 @@ pub async fn delete(req: &Req, id: &str) -> crate::http::Reply {
     }
 }
 
+/// PUT /api/tags/<id> (Tags; JSON): its names and spellings, or merged
+/// into another tag.
 pub async fn edit(req: &Req, id: &str) -> crate::http::Reply {
     use crate::http::Reply;
     if let Err(r) = crate::roles::need(req, crate::roles::Right::Tags).await {

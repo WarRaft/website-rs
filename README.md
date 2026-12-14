@@ -183,10 +183,11 @@ Tags (`src/tags.rs`, the collection `tag`): a tag is its canonical id
 (what posts keep, `/t/model+asset`), its names one a language, and every
 spelling that means it (`keys`: "Модели", "models", "mdx" are `model`),
 so a post's tags are found however they're written and shown in the
-page's language (`X-Lang`). `tags.json` is what the site starts with
-(put in at start if not there); then admins edit names and spellings and
-merge one tag into another (its posts moved) at `/admin`. A tag nobody
-has yet is made by its first post, named in the poster's language. Kinds
+page's language (`X-Lang`). Tags are the site's alone: no list of them in
+the code, nothing compared or put back at start (a list there undid what
+was merged on the site). A tag nobody has yet is made by its first post,
+named in the poster's language; admins edit names and spellings and merge
+one tag into another (its posts moved) at `/admin` or by MCP. Kinds
 are tags too: `model` + `asset` and `model` + `article` are different
 searches.
 
@@ -682,8 +683,8 @@ written isn't lost: a post's form keeps its draft in the tab
 (`sessionStorage`) as it's typed, till it's sent or the form closed, and
 a form drawn again (another language, a reload, the page come back to)
 starts from it; a thread's reply forms with a draft open again. The API is told
-it (`X-Lang`) for tags' names (`tags.json`: `ru`, `en`, `uk`, `zh`; a
-language added there is added to the tags on the next start). What
+it (`X-Lang`) for tags' names (`ru`, `en`, `uk`, `zh`: given on the
+site, `/admin`). What
 users write stays as written.
 
 ## Games
@@ -1055,7 +1056,7 @@ editor, World Editor), the assets layer the launcher's and wc3-run's.
    Seer)"; a model shared, the melee's name, the rest "Also:"), its
    tags its race, unit/hero/building, portrait, campaign (only if only
    the campaign has it); a doodad's or a destructable's name, its
-   category's tag (WorldEditData, tags.json names them);
+   category's tag (WorldEditData; named on the site);
    variations, dead trees, portraits named after theirs, cliffs by
    their corners. A texture: its models' tags. `--update` writes the
    posts done again as they'd be now (only those that differ).

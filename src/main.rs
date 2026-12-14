@@ -270,7 +270,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         said("posts' indexes", posts::indexes(&db).await);
         said("declarations' index", declarations::indexes(&db).await);
         said("posts' history's indexes", history::indexes(&db).await);
-        said("tags", tags::canonical(&db).await);
+        said("tags' index", tags::indexes(&db).await);
         said("files' indexes", files::indexes(&db).await);
         said("assets' indexes", assets::indexes(&db).await);
         said("reports' indexes", reports::indexes(&db).await);
