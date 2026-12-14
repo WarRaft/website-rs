@@ -17,8 +17,14 @@
 //!
 //! A translation (translations.rs) is one too: accepted, it changes no
 //! text, its units are shown to the post's readers. An edit (edits.rs)
-//! isn't decided: it stays, its changes taken in pieces (`merge`, kept
-//! in `taken`), voted on.
+//! accepted: what of it wasn't taken yet put into the post, whole (none
+//! of it if some can't be); its changes can be taken in pieces too
+//! (`merge`, kept in `taken`): all taken, it's accepted. Rejected, it
+//! stays to be read, and taken from.
+//!
+//! Whose they are to see (`/proposals`, [`list`]; [`counts`]): those
+//! made to the user's posts, those to others' posts which their rights
+//! let them decide, those they made.
 //!
 //! `proposal`: `post` (the post changed), `from` (the answer), `by`,
 //! `what` (`tags`, `author`, `translation`), `op` (`add`, `rm`), `value`
@@ -192,6 +198,10 @@ async fn decide(id: ObjectId, user: &User, accept: bool) -> Result<(), Reply> {
         println!("[proposal] {} {state} {id}: translation into {}", user.id, pr.get_str("value").unwrap_or(""));
         return Ok(());
     }
+    // An edit: what wasn't taken of it put into the post.
+    if pr.get_str("what") == Ok("edit") {
+        return decide_edit(&pr, &post, user, accept).await;
+    }
     let w = Wanted {
         what: if pr.get_str("what") == Ok("tags") { "tags" } else { "author" },
         op: if pr.get_str("op") == Ok("add") { "add" } else { "rm" },
@@ -203,7 +213,7 @@ async fn decide(id: ObjectId, user: &User, accept: bool) -> Result<(), Reply> {
     if accept && changes(&post, &w) {
         crate::posts::rewrite(target, &user.id, |text| {
             let w = w.clone();
-            async move { applied(&text, &w).await }
+            async move { Ok(applied(&text, &w).await) }
         })
         .await?;
     }
@@ -211,6 +221,72 @@ async fn decide(id: ObjectId, user: &User, accept: bool) -> Result<(), Reply> {
     let _ = c.update_one(doc! { "_id": id, "state": "open" }, doc! { "$set": { "state": state, "decided_by": &user.id, "decided": mongodb::bson::DateTime::now() } }).await;
     println!("[proposal] {} {state} {id}: {} {} {}", user.id, w.what, w.op, w.value);
     Ok(())
+}
+
+/// An edit decided: accepted, those of its changes not taken yet put
+/// into the post as it is (one that can't be, its lines changed there
+/// since: none are, 409); rejected, the post's as it was.
+async fn decide_edit(pr: &Document, post: &Document, user: &User, accept: bool) -> Result<(), Reply> {
+    let (Some(c), Ok(id), Ok(target)) = (proposals(), pr.get_object_id("_id"), pr.get_object_id("post")) else { return Err(Reply::error(404, "no such proposal")) };
+    if !decides(user, post, pr).await {
+        return Err(Reply::error(403, "the post's author decides, or the right to"));
+    }
+    if accept {
+        let (was, text) = (pr.get_str("was").unwrap_or("").to_string(), pr.get_str("text").unwrap_or("").to_string());
+        let had = taken_of(pr);
+        let left: Vec<usize> = (0..crate::merge::changes(&was, &text).len()).filter(|n| !had.contains(n)).collect();
+        let before = crate::posts::rev_of(post);
+        let rev = crate::posts::rewrite(target, &user.id, |onto| {
+            let (now, states) = crate::merge::merge(&was, &text, &onto, Some(&left));
+            let stuck: Vec<usize> = left.iter().copied().filter(|&n| states.get(n) == Some(&crate::merge::State::Conflict)).collect();
+            async move {
+                if stuck.is_empty() {
+                    Ok(now)
+                } else {
+                    Err(Reply::error(409, &format!("the post changed since where {} of its changes go ({stuck:?}): take the others, or edit the post by hand", stuck.len())))
+                }
+            }
+        })
+        .await?;
+        taken(id, rev, &left, &user.id).await;
+        if rev > before {
+            crate::history::took(target, rev, vec![doc! { "proposal": id, "by": pr.get_str("by").unwrap_or("") }]).await;
+        }
+    }
+    let state = if accept { "accepted" } else { "rejected" };
+    let _ = c.update_one(doc! { "_id": id, "state": "open" }, doc! { "$set": { "state": state, "decided_by": &user.id, "decided": mongodb::bson::DateTime::now() } }).await;
+    println!("[proposal] {} {state} {id}: edit", user.id);
+    Ok(())
+}
+
+/// Which of an edit's changes were taken.
+fn taken_of(pr: &Document) -> std::collections::HashSet<usize> {
+    let lists = pr.get_array("taken").into_iter().flatten().filter_map(mongodb::bson::Bson::as_document).filter_map(|t| t.get_array("changes").ok());
+    lists.flatten().filter_map(|n| n.as_i64().or(n.as_i32().map(i64::from))).filter_map(|n| usize::try_from(n).ok()).collect()
+}
+
+/// An edit all of whose changes were taken: accepted, by who took the last.
+async fn settle(pr: &Document) {
+    let (Some(c), Ok(id)) = (proposals(), pr.get_object_id("_id")) else { return };
+    let had = taken_of(pr);
+    let all = crate::merge::changes(pr.get_str("was").unwrap_or(""), pr.get_str("text").unwrap_or("")).len();
+    if all == 0 || (0..all).any(|n| !had.contains(&n)) {
+        return;
+    }
+    let last = pr.get_array("taken").ok().and_then(|t| t.last()).and_then(mongodb::bson::Bson::as_document);
+    let by = last.and_then(|t| t.get_str("by").ok()).unwrap_or("");
+    let at = last.and_then(|t| t.get_datetime("at").ok().copied()).unwrap_or_else(mongodb::bson::DateTime::now);
+    let _ = c.update_one(doc! { "_id": id, "state": "open" }, doc! { "$set": { "state": "accepted", "decided_by": by, "decided": at } }).await;
+}
+
+/// At start: the edits taken whole before they were decided so.
+pub async fn start() {
+    let Some(c) = proposals() else { return };
+    if let Ok(cur) = c.find(doc! { "what": "edit", "state": "open", "taken": { "$exists": true } }).await {
+        for pr in cur.try_collect::<Vec<_>>().await.unwrap_or_default() {
+            settle(&pr).await;
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -248,11 +324,15 @@ pub async fn from_here(pr: &Document) -> bool {
     }
 }
 
-/// An edit's changes taken into its post's version `rev` by `by`.
+/// An edit's changes taken into its post's version `rev` by `by`; all
+/// taken now: it's accepted.
 pub async fn taken(id: ObjectId, rev: i64, changes: &[usize], by: &str) {
     if let Some(c) = proposals() {
         let changes: Vec<i64> = changes.iter().map(|&n| n as i64).collect();
         let _ = c.update_one(doc! { "_id": id }, doc! { "$push": { "taken": { "rev": rev, "changes": changes, "by": by, "at": mongodb::bson::DateTime::now() } } }).await;
+        if let Ok(Some(pr)) = c.find_one(doc! { "_id": id }).await {
+            settle(&pr).await;
+        }
     }
 }
 
@@ -280,8 +360,7 @@ pub async fn put(req: &Req, id: &str) -> Reply {
     if !from_here(&pr).await {
         return Reply::error(410, "the answer proposing it was deleted");
     }
-    // An edit isn't decided: it's taken from, in pieces (merge); voted on.
-    if pr.get_str("what") != Ok("edit") && decides(&user, &target, &pr).await {
+    if decides(&user, &target, &pr).await {
         return match decide(id, &user, d.accept).await {
             Ok(()) => Reply::json(200, json!({ "state": if d.accept { "accepted" } else { "rejected" } }).to_string()),
             Err(r) => r,
@@ -291,6 +370,146 @@ pub async fn put(req: &Req, id: &str) -> Reply {
         Ok(_) => Reply::json(200, json!({ "state": "open" }).to_string()),
         Err(_) => Reply::error(500, "the database"),
     }
+}
+
+/// Whose a proposal is to a user: made by them, to a post they write, or
+/// to another's which a right of theirs lets them decide; none else.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Side {
+    ToMe,
+    ByRight,
+    Sent,
+}
+
+const SIDES: [(Side, &str); 3] = [(Side::ToMe, "to_me"), (Side::ByRight, "by_right"), (Side::Sent, "sent")];
+
+/// At most so many looked through (the newest).
+const LOOKED: i64 = 5000;
+
+/// The user's proposals, open or decided, newest first: their id, whose.
+/// Those whose post or answer is gone aren't there.
+async fn of_user(user: &User, open: bool) -> Vec<(ObjectId, Side)> {
+    let (Some(c), Some(p)) = (proposals(), posts()) else { return Vec::new() };
+    let (which, sort) = if open { (doc! { "state": "open" }, doc! { "_id": -1 }) } else { (doc! { "state": { "$ne": "open" } }, doc! { "decided": -1, "_id": -1 }) };
+    // (Their texts left there: long.)
+    let list: Vec<Document> = match c.find(which).projection(doc! { "post": 1, "from": 1, "by": 1, "what": 1, "op": 1, "value": 1 }).sort(sort).limit(LOOKED).await {
+        Ok(cur) => cur.try_collect().await.unwrap_or_default(),
+        Err(_) => return Vec::new(),
+    };
+    let ids: Vec<ObjectId> = list.iter().flat_map(|d| [d.get_object_id("post").ok(), d.get_object_id("from").ok()]).flatten().collect();
+    let mut there: HashMap<ObjectId, Document> = HashMap::new();
+    if let Ok(cur) = p.find(doc! { "_id": { "$in": ids } }).projection(doc! { "author": 1, "credit_keys": 1 }).await {
+        for d in cur.try_collect::<Vec<_>>().await.unwrap_or_default() {
+            if let Ok(id) = d.get_object_id("_id") {
+                there.insert(id, d);
+            }
+        }
+    }
+    let mut writes: HashMap<ObjectId, bool> = HashMap::new();
+    let mut out = Vec::new();
+    for pr in &list {
+        let (Ok(id), Ok(target)) = (pr.get_object_id("_id"), pr.get_object_id("post")) else { continue };
+        let Some(post) = there.get(&target) else { continue };
+        if pr.get_object_id("from").is_ok_and(|f| !there.contains_key(&f)) {
+            continue;
+        }
+        if pr.get_str("by") == Ok(user.id.as_str()) {
+            out.push((id, Side::Sent));
+        } else if decides(user, post, pr).await {
+            let writer = match writes.get(&target) {
+                Some(w) => *w,
+                None => {
+                    let w = crate::authors::writers(post).await.contains(&user.id);
+                    writes.insert(target, w);
+                    w
+                }
+            };
+            out.push((id, if writer { Side::ToMe } else { Side::ByRight }));
+        }
+    }
+    out
+}
+
+fn counted(list: &[(ObjectId, Side)]) -> Value {
+    Value::Object(SIDES.iter().map(|(s, name)| (name.to_string(), json!(list.iter().filter(|x| x.1 == *s).count()))).collect())
+}
+
+/// GET /api/proposals/count: the user's open ones: `{to_me, by_right,
+/// sent}` (the first two wait for them).
+pub async fn counts(req: &Req) -> Reply {
+    let Some(user) = crate::roles::user(req).await else { return Reply::error(401, "sign in") };
+    Reply::json(200, counted(&of_user(&user, true).await).to_string())
+}
+
+/// GET /api/proposals?box=to_me|by_right|sent&state=open|decided&skip=&limit=:
+/// the user's, newest first (50 at most): `{counts, total, items}`:
+/// `counts` the open ones' of each box, `total` this list's. Each as
+/// [`json`] gives it, with its post (`of`: title, writer), its answer
+/// (`from`), why (the answer's text), whether the user decides it
+/// (`decides`), a translation's units
+/// (`translated`: `src` the text it's of, none if the post changed
+/// since, and `text`).
+pub async fn list(req: &Req) -> Reply {
+    let Some(user) = crate::roles::user(req).await else { return Reply::error(401, "sign in") };
+    let Some(side) = SIDES.iter().find(|s| s.1 == req.query("box").as_deref().unwrap_or("to_me")).map(|s| s.0) else { return Reply::error(400, "box: to_me, by_right or sent") };
+    let open = match req.query("state").as_deref().unwrap_or("open") {
+        "open" => true,
+        "decided" => false,
+        _ => return Reply::error(400, "state: open or decided"),
+    };
+    let number = |k: &str, or: usize| req.query(k).and_then(|n| n.parse().ok()).unwrap_or(or);
+    let (Some(c), Some(p)) = (proposals(), posts()) else { return Reply::error(503, "no database") };
+    let waiting = of_user(&user, true).await;
+    let counts = counted(&waiting);
+    let all = if open { waiting } else { of_user(&user, false).await };
+    let mine: Vec<ObjectId> = all.into_iter().filter(|x| x.1 == side).map(|x| x.0).collect();
+    let page: Vec<ObjectId> = mine.iter().copied().skip(number("skip", 0)).take(number("limit", 50).clamp(1, 50)).collect();
+    let mut got: Vec<Document> = match c.find(doc! { "_id": { "$in": &page } }).await {
+        Ok(cur) => cur.try_collect().await.unwrap_or_default(),
+        Err(_) => return Reply::error(500, "the database"),
+    };
+    got.sort_by_key(|d| d.get_object_id("_id").ok().and_then(|id| page.iter().position(|x| *x == id)));
+    let tag_ids: Vec<String> = got.iter().filter(|d| d.get_str("what") == Ok("tags")).filter_map(|d| d.get_str("value").ok().map(String::from)).collect();
+    let tag_names = crate::tags::names(&tag_ids, &crate::tags::lang(req)).await;
+    let users = users_of(&got).await;
+    let ids = |k: &str| -> Vec<ObjectId> { got.iter().filter_map(|d| d.get_object_id(k).ok()).collect() };
+    let authors = post_authors(ids("post")).await;
+    // The posts, and the answers proposing.
+    let mut texts: HashMap<ObjectId, Document> = HashMap::new();
+    let both: Vec<ObjectId> = ids("post").into_iter().chain(ids("from")).collect();
+    if let Ok(cur) = p.find(doc! { "_id": { "$in": both } }).await {
+        for d in cur.try_collect::<Vec<_>>().await.unwrap_or_default() {
+            if let Ok(id) = d.get_object_id("_id") {
+                texts.insert(id, d);
+            }
+        }
+    }
+    let words = |d: &Document, max: usize| {
+        let body = crate::meta::parse(d.get_str("text").unwrap_or("")).map(|m| m.body).unwrap_or_default();
+        crate::embed::cut(&crate::embed::plain(&body), max)
+    };
+    let mut items = Vec::new();
+    for d in &got {
+        let mut v = json(d, &tag_names, &authors, &users);
+        if let Some(post) = d.get_object_id("post").ok().and_then(|id| texts.get(&id)) {
+            let title = post.get_str("title").ok().filter(|t| !t.is_empty()).map(String::from).unwrap_or_else(|| words(post, 80).replace('\n', " "));
+            v["of"] = json!({ "title": title });
+            v["decides"] = json!(decides(&user, post, d).await);
+        }
+        // Why: its answer's words (a translation's are the translation).
+        if let Some(a) = d.get_object_id("from").ok().and_then(|id| texts.get(&id)).filter(|_| d.get_str("what") != Ok("translation")) {
+            v["why"] = json!(words(a, 1000));
+        }
+        if let Ok(units) = d.get_array("units") {
+            let of = match d.get_object_id("post").ok().and_then(|id| texts.get(&id).map(|p| (id, p))) {
+                Some((id, p)) => crate::translations::originals(p.get_str("text").unwrap_or(""), p.get_str("lang").unwrap_or(""), &crate::translations::table(id).await),
+                None => HashMap::new(),
+            };
+            v["translated"] = units.iter().filter_map(mongodb::bson::Bson::as_document).map(|u| json!({ "src": of.get(u.get_str("src").unwrap_or("")), "text": u.get_str("text").unwrap_or("") })).collect();
+        }
+        items.push(v);
+    }
+    Reply::json(200, json!({ "counts": counts, "total": mine.len(), "items": items }).to_string())
 }
 
 /// GET /api/proposals/log (who decides some: `PostTags`, `Authors`): the
@@ -398,6 +617,9 @@ pub fn json(d: &Document, tag_names: &HashMap<String, String>, authors: &HashMap
         "decided": d.get_datetime("decided").ok().map(|t| t.timestamp_millis()),
         "id": d.get_object_id("_id").map(|o| o.to_hex()).unwrap_or_default(),
         "post": post.map(|o| o.to_hex()),
+        // The answer proposing it; when.
+        "from": d.get_object_id("from").ok().map(|o| o.to_hex()),
+        "at": d.get_object_id("_id").ok().map(|o| o.timestamp().timestamp_millis()),
         "post_writers": post.and_then(|p| authors.get(&p)),
         "what": what,
         "op": d.get_str("op").unwrap_or(""),

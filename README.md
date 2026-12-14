@@ -247,6 +247,16 @@ the vote of who decides (the post's author, the right `post_tags` or
 it) or rejects it, who and when shown on it and in the changes log
 (`GET /api/proposals/log`, at `/admin`).
 
+`/proposals` ("Правки", from the user's header, how many wait for them on
+its button): every kind in one place, in three lists: made to the user's
+posts (`to_me`), to others' posts where a right of theirs decides
+(`by_right`), made by them (`sent`); open or decided, each with its post,
+its answer's words, a translation's units beside what they translate, and
+decided there. `GET /api/proposals?box=&state=&skip=&limit=`;
+`GET /api/proposals/count` the open ones of each list. One is counted
+once (their own in `sent` alone); those whose post or answer is deleted
+aren't there. The newest 5000 of the site are looked through.
+
 ### Translations
 
 `src/translations.rs`, `src/units.rs`. The author writes in their own
@@ -295,10 +305,12 @@ an author added to a post edits it too (its authors: see Authors). Anyone else p
 an edit under the post opens its text with `<edit><id> <rev></edit>`
 first; sent, it's an answer (`<reply>` to the post alone) and a
 proposal (`what: edit`) holding the whole new text and the text it was
-made of. Proposals are kept for good and shown to all as a diff under
-their answer, and never closed (voted on, not decided): a new version
-isn't all good, so the post's writers (or the right `edits`) take it
-in pieces. A click picks a change; Take the picked (or Take all) puts
+made of. Edits are kept for good and shown to all as a diff under
+their answer. Decided as the other proposals are: accepted, what of it
+wasn't taken yet is put into the post as it is now (if the post changed
+where some of it goes: 409, nothing put); rejected, it's only read.
+And as a new version isn't all good, the post's writers (or the right
+`edits`) may take it in pieces instead; all taken, it's accepted. A click picks a change; Take the picked (or Take all) puts
 them into the post's edit form (`POST /api/proposals/<id>/merge`,
 `{onto, take}` → `{text, states}`, `src/merge.rs`: a change goes where
 the lines it changes are, if they're there unchanged), so the text is
@@ -1161,14 +1173,17 @@ user's, said nowhere.
 `replace_in_post` (old → new, the rest not sent), `delete_post`, `upload_image` (base64, kept as pixels), `edit_author` (an author's record: names, Hive, XGM, e-mail; what's not given kept; the right `authors`), `my_files`,
 `delete_file`, `deleted_posts`, `restore_post`; `get_post` gives a post's
 `images` too. Proposals: `proposals` (a post's, an edit's changes
-numbered with their - and + lines and whether taken), `propose` (tags
+numbered with their - and + lines and whether taken; without a post the
+user's, as `/proposals` lists them), `propose` (tags
 and an author added or taken away, by an answer), `propose_edit` (a new
 text, whole or old → new), `decide_proposal` (a vote, or deciding it
 for who may), `take_edit` (an edit's changes merged onto the post as it
 is now and saved with `took`; a conflict saves nothing). Tags (the right
 `tags`): `edit_tag` (names by language, spellings, or merged into
 another, as at `/admin`). `whoami` gives
-the rights the token has.
+the rights the token has and how many proposals are open in each list; any
+other tool's answer says how many wait for the user, if some do
+(`proposals_waiting`).
 
 ## Bots
 

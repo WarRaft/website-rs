@@ -594,20 +594,25 @@ pub async fn edit(req: &Req, id: &str) -> Reply {
 /// A post changed by an accepted proposal (proposals.rs): `change` made
 /// to its text as it is, read as its author's edit is (what it answers,
 /// its versions as they were); made again on the text written meanwhile
-/// if it was.
-pub async fn rewrite<F, Fut>(id: ObjectId, by: &str, change: F) -> Result<(), Reply>
+/// if it was. Its version after (the same, if nothing changed); what
+/// `change` refuses, refused.
+pub async fn rewrite<F, Fut>(id: ObjectId, by: &str, change: F) -> Result<i64, Reply>
 where
     F: Fn(String) -> Fut,
-    Fut: std::future::Future<Output = String>,
+    Fut: std::future::Future<Output = Result<String, Reply>>,
 {
     let Some(c) = posts() else { return Err(Reply::error(503, "no database")) };
     for _ in 0..5 {
         let Ok(Some(was)) = c.find_one(doc! { "_id": id }).await else { return Err(Reply::error(404, "no such post")) };
-        let text = change(was.get_str("text").unwrap_or("").to_string()).await;
+        let old = was.get_str("text").unwrap_or("");
+        let text = change(old.to_string()).await?;
+        if text.trim() == old.trim() {
+            return Ok(rev_of(&was));
+        }
         let owner = crate::roles::User { id: was.get_str("author").unwrap_or("").to_string(), rights: Vec::new(), superadmin: false, assistant: false };
         let (set, _, _, _) = read(&c, &text, &owner, "en", Some(&was)).await?;
         if store(&c, &was, set, by, crate::history::How::Proposal).await? {
-            return Ok(());
+            return Ok(rev_of(&was) + 1);
         }
     }
     Err(Reply::error(409, "the post keeps changing: try again"))

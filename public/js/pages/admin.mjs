@@ -7,6 +7,7 @@ import {icon} from '../icons.mjs'
 import {h, api, me} from '../dom.mjs'
 import {t as tr, locale} from '../i18n.mjs'
 import {meter, size} from './files.mjs'
+import {proposalSays} from './posts.mjs'
 
 export async function admin(main) {
     document.title = `${tr('Управление')} · WarRaft`
@@ -150,7 +151,7 @@ async function changesLog(main) {
         h('span.text-muted', {}, new Date(pr.decided).toLocaleString(locale(), {dateStyle: 'medium', timeStyle: 'short'})),
         h('span.grow', {},
             h('b', {}, pr.decided_by?.name ?? '?'), ' ', tr(pr.state === 'accepted' ? 'применил' : 'отверг'), ': ',
-            pr.what === 'tags' ? `${pr.op === 'add' ? '+' : '−'} #${pr.name}` : `${pr.op === 'add' ? tr('автор: ') : tr('убрать автора: ')}${pr.name}`,
+            ...proposalSays(pr),
             ' → ', h('a', {href: `/post/${pr.post}`}, tr('пост')),
             h('span.text-muted', {}, ` (${tr('предложил {name}', {name: pr.by?.name ?? '?'})})`))))
 }

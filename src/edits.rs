@@ -7,11 +7,12 @@
 //!
 //! The answer made for it is `<reply>` to the post alone (its text is in
 //! the proposal: the post's title and tags in it aren't the answer's).
-//! It's a proposal (proposals.rs, `what: edit`), never closed: a new
-//! version isn't all good, so its writers (or the right `edits`) take
-//! its changes in pieces (merge.rs: into the post, or into a text being
-//! written of it, so pieces of several are put together) and save the
-//! text as their edit, which says what it took (`took`).
+//! It's a proposal (proposals.rs, `what: edit`), accepted whole or
+//! rejected as the others are; and, as a new version isn't all good,
+//! the post's writers (or the right `edits`) may take its changes in
+//! pieces (merge.rs: into the post, or into a text being written of it,
+//! so pieces of several are put together) and save the text as their
+//! edit, which says what it took (`took`); all taken, it's accepted.
 //! What it can't change: what the post answers, its authors (proposed
 //! apart: `<author add>`, `<author rm>`), its files (the author's; taken
 //! away, yes).

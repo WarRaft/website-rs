@@ -406,7 +406,7 @@ function editProposed(pr, target, user, openEdit) {
     const taken = new Set((pr.taken ?? []).flatMap(t => t.changes))
     const diff = diffView(pr.diff ?? [])
     const said = h('span.text-muted')
-    const may = user && target && (target.writers?.includes(user.id) || user.rights?.includes('edits'))
+    const may = user && target && openEdit && (target.writers?.includes(user.id) || user.rights?.includes('edits'))
     const picked = new Set()
     const lines = c => diff.querySelectorAll(`[data-c="${c}"]`)
     for (const c of taken) lines(c).forEach(l => l.classList.add('taken'))
@@ -458,47 +458,51 @@ function editProposed(pr, target, user, openEdit) {
     return box
 }
 
+/** What a proposal asks, said; `target`, `openEdit`: an edit's, to take its changes in pieces (a post's page). */
+export const proposalSays = (pr, user, target = null, openEdit = null) => pr.what === 'tags'
+    ? [pr.op === 'add' ? '+ ' : '− ', h('a.tag', {href: `/t/${encodeURIComponent(pr.value)}`}, `#${pr.name}`)]
+    : pr.what === 'translation'
+        ? [tr('перевод {from} → {into}, блоков: {n}', {from: pr.source, into: pr.value, n: pr.units})]
+        : pr.what === 'edit'
+            ? [editProposed(pr, target, user, openEdit)]
+            : [pr.op === 'add' ? tr('автор: ') : tr('убрать автора: '), h('b', {}, pr.name)]
+
+/** The right that decides each kind (roles.rs). */
+const DECIDES = {tags: 'post_tags', author: 'authors', translation: 'translations', edit: 'edits'}
+
 /**
- * What an answer proposes to the post it answers (`<tags add>` …, kept
- * apart from its text), above it: each with its votes; anyone signed in
- * votes, the vote of who decides it (the post's author, the right to)
- * applies or rejects it; a decided one says who decided it.
+ * A proposal and its votes; anyone signed in votes, the vote of who
+ * decides it (the post's writers, its poster alone its authors, the
+ * right to) applies or rejects it; a decided one says who decided it.
  */
+export function proposalRow(pr, user, onDecided, target = null, openEdit = null) {
+    const decides = pr.decides ?? (user && ((pr.what === 'author' ? pr.post_writers?.[0] === user.id : pr.post_writers?.includes(user.id)) || user.rights?.includes(DECIDES[pr.what])))
+    const mine = user && (pr.for.includes(user.id) ? true : pr.against.includes(user.id) ? false : null)
+    const failed = h('span.failed.text-muted')
+    const vote = accept => async () => {
+        try {
+            await api(`proposals/${pr.id}`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({accept})})
+            onDecided()
+        } catch (e) {
+            failed.textContent = e.status === 409 && pr.what === 'edit' && e.message !== 'decided already' ? tr('Пост с тех пор изменился там же: возьмите остальное по частям на странице поста.') : e.message
+        }
+    }
+    const button = (name, n, accept) => {
+        const tip = decides ? (accept ? tr('Применить') : tr('Отвергнуть')) : (accept ? tr('Голос за') : tr('Голос против'))
+        return h(`button.vote${mine === accept ? '.mine' : ''}`, {type: 'button', 'aria-label': tip, 'data-tip': tip, disabled: !user, onclick: vote(accept)}, icon(name), h('span', {}, String(n)))
+    }
+    const when = pr.decided ? new Date(pr.decided).toLocaleString(locale(), {dateStyle: 'medium', timeStyle: 'short'}) : ''
+    return h(`div.proposal.${pr.state}`, {},
+        h('span.what', {}, ...proposalSays(pr, user, target, openEdit)), failed,
+        pr.state === 'open'
+            ? h('span.votes', {}, button('check', pr.for.length, true), button('close', pr.against.length, false))
+            : h('span.text-muted', {'data-tip': when}, tr(pr.state === 'accepted' ? 'применил {name}' : 'отверг {name}', {name: pr.decided_by?.name ?? '?'})))
+}
+
+/** What an answer proposes to the post it answers (`<tags add>` …, kept apart from its text), above it. */
 function proposalsOf(p, user, onDecided, posts = {}, openEdit = null) {
     if (!p.proposals?.length) return null
-    const says = pr => pr.what === 'tags'
-        ? [pr.op === 'add' ? '+ ' : '− ', h('a.tag', {href: `/t/${encodeURIComponent(pr.value)}`}, `#${pr.name}`)]
-        : pr.what === 'translation'
-            ? [tr('перевод {from} → {into}, блоков: {n}', {from: pr.source, into: pr.value, n: pr.units})]
-        : pr.what === 'edit'
-            ? [editProposed(pr, posts[pr.post], user, openEdit)]
-            : [pr.op === 'add' ? tr('автор: ') : tr('убрать автора: '), h('b', {}, pr.name)]
-    const right = {tags: 'tags', translation: 'translations', edit: 'edits'}
-    const row = pr => {
-        // An edit isn't decided (its pieces are taken): voted on.
-        const decides = pr.what !== 'edit' && user && ((pr.what === 'author' ? pr.post_writers?.[0] === user.id : pr.post_writers?.includes(user.id)) || user.rights?.includes(right[pr.what] ?? 'authors'))
-        const mine = user && (pr.for.includes(user.id) ? true : pr.against.includes(user.id) ? false : null)
-        const vote = accept => async () => {
-            try {
-                await api(`proposals/${pr.id}`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({accept})})
-                onDecided()
-            } catch (e) {
-                el.append(h('span.text-muted', {}, ` ${e.message}`))
-            }
-        }
-        const button = (name, n, accept) => {
-            const tip = decides ? (accept ? tr('Применить') : tr('Отвергнуть')) : (accept ? tr('Голос за') : tr('Голос против'))
-            return h(`button.vote${mine === accept ? '.mine' : ''}`, {type: 'button', 'aria-label': tip, 'data-tip': tip, disabled: !user, onclick: vote(accept)}, icon(name), h('span', {}, String(n)))
-        }
-        const when = pr.decided ? new Date(pr.decided).toLocaleString(locale(), {dateStyle: 'medium', timeStyle: 'short'}) : ''
-        const el = h(`div.proposal.${pr.state}`, {},
-            h('span.what', {}, ...says(pr)),
-            pr.state === 'open'
-                ? h('span.votes', {}, button('check', pr.for.length, true), button('close', pr.against.length, false))
-                : h('span.text-muted', {'data-tip': when}, tr(pr.state === 'accepted' ? 'применил {name}' : 'отверг {name}', {name: pr.decided_by?.name ?? '?'})))
-        return el
-    }
-    return h('div.proposals', {}, h('div.text-muted', {}, tr('Предлагает изменить пост:')), ...p.proposals.map(row))
+    return h('div.proposals', {}, h('div.text-muted', {}, tr('Предлагает изменить пост:')), ...p.proposals.map(pr => proposalRow(pr, user, onDecided, posts[pr.post], openEdit)))
 }
 
 /**

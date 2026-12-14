@@ -1,6 +1,6 @@
 // /u/<Discord name or id>: a user's page: its header (who, since when,
 // their Discord profile, outside; on one's own, what's theirs:
-// notifications, files, management, signing out; the header on those
+// notifications, changes proposed, files, management, signing out; the header on those
 // pages too, its button of the page shown pressed); their rights behind
 // a button (public: rights.mjs; #rights opens them); their posts,
 // narrowed by tags one after another as /t/ narrows (the chain kept in
@@ -58,6 +58,7 @@ export async function profileHeader(u, active = null, rights = null) {
     const actions = [
         u.discord ? button('discord', 'Профиль в Discord', {href: u.discord, target: '_blank', rel: 'noopener noreferrer'}, false) : null,
         own ? button('bell', 'Уведомления', {href: '/notifications'}, active === 'notifications') : null,
+        own ? proposalsButton(button, active === 'proposals') : null,
         own ? button('folder', 'Мои файлы', {href: '/files'}, active === 'files') : null,
         // (No management without rights: what's not there left out.)
         own && (who.rights?.length || who.superadmin) ? button('shield', 'Управление', {href: '/admin'}, active === 'admin') : null,
@@ -70,6 +71,25 @@ export async function profileHeader(u, active = null, rights = null) {
             h(rights ? 'h1' : 'p.profile-name', {}, rights ? u.name : h('a', {href: page}, u.name), u.bot ? h('span.bot-badge', {}, t('бот')) : null),
             h('p.text-muted', {}, u.username ? `@${u.username}` : '', u.joined ? ` · ${t('на сайте с {date}', {date: new Date(u.joined).toLocaleDateString(locale(), {dateStyle: 'long'})})}` : ''),
             h('div.profile-actions', {}, ...actions)))
+}
+
+/** The changes proposed, how many wait for the user on it (counted after). */
+function proposalsButton(button, current) {
+    const el = button('edit', 'Правки', {href: '/proposals'}, current)
+    el.classList.add('proposals-button')
+    api('proposals/count').then(n => proposalsWaiting(n, el)).catch(() => {})
+    return el
+}
+
+/** How many wait (`proposals/count`'s answer), shown on the header's button. */
+export function proposalsWaiting(n, el = document.querySelector('.proposals-button')) {
+    if (!el) return
+    const waiting = n.to_me + n.by_right
+    const said = waiting ? t('Правки: {n} ждут решения', {n: waiting}) : t('Правки')
+    el.querySelector('.badge')?.remove()
+    if (waiting) el.append(h('span.badge', {}, waiting > 99 ? '99+' : String(waiting)))
+    el.setAttribute('data-tip', said)
+    el.setAttribute('aria-label', said)
 }
 
 /** The signed-in user's header atop one of their pages (`active`). */

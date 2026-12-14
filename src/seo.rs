@@ -26,7 +26,7 @@ pub fn without_www(method: &hyper::Method, host: &str, path: &str) -> Option<Str
 }
 
 /// Pages with nothing for a search: a user's own, the sign-in's.
-const OWN: [&str; 7] = ["/new", "/settings", "/admin", "/files", "/notifications", "/link", "/oauth/authorize"];
+const OWN: [&str; 8] = ["/new", "/settings", "/admin", "/files", "/notifications", "/proposals", "/link", "/oauth/authorize"];
 
 /// The head's tags for search engines alone: a page's one address (no
 /// query, no `/` at the end; a post's history is its post's), or that it

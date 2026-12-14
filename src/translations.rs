@@ -133,6 +133,23 @@ pub fn compose(src: &str, base: &str, table: &Table, chain: &[String]) -> (Strin
     (text, langs)
 }
 
+/// The post's units' texts by their hash, in its language and in those
+/// it's translated into: what a translation's units (`src`) are of. One
+/// not there: the post changed since.
+pub fn originals(src: &str, base: &str, table: &Table) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    for u in units(src) {
+        let text = u.text(src);
+        for l in table.langs() {
+            if let Some(t) = table.resolve(text, base, &l) {
+                out.insert(hash(&t), t);
+            }
+        }
+        out.insert(hash(text), text.to_string());
+    }
+    out
+}
+
 /// How much of the post each language has (the original's 100): per
 /// cent of its units' letters, the original's.
 pub fn progress(src: &str, base: &str, table: &Table) -> Vec<(String, u32)> {

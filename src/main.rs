@@ -174,6 +174,8 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::GET, "authors") => authors::search(req).await,
         (&Method::GET, p) if p.starts_with("authors/") => authors::one(req, &p["authors/".len()..]).await,
         (&Method::GET, "users") => roles::list(req).await,
+        (&Method::GET, "proposals") => proposals::list(req).await,
+        (&Method::GET, "proposals/count") => proposals::counts(req).await,
         (&Method::GET, "proposals/log") => proposals::log(req).await,
         (&Method::GET, "users/search") => roles::search(req).await,
         (&Method::GET, p) if p.starts_with("users/") && p.ends_with("/grants") => roles::grants_of(req, &p["users/".len()..p.len() - "/grants".len()]).await,
@@ -280,6 +282,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         // After DB: it reads posts and files, writes the history.
         said("maps (kinds of posts, the maps' table)", maps::start(&db).await);
         roles::start().await;
+        proposals::start().await;
         said("declarations' table", declarations::start(&db).await);
         said("books' links", series::start(&db).await);
         said("the Discord bot's state", bot::start(&db).await);

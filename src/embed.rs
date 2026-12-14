@@ -48,6 +48,7 @@ fn tr(lang: &str, ru: &'static str) -> &'static str {
         "Авторы" => ["Authors", "作者"],
         "Пользователи" => ["Users", "用户"],
         "Уведомления" => ["Notifications", "通知"],
+        "Правки" => ["Edits", "修改"],
         "Объявления" => ["Declarations", "声明"],
         "Нативы, функции, типы и глобальные переменные JASS для Warcraft III." => ["JASS natives, functions, types and globals for Warcraft III.", "Warcraft III 的 JASS 原生函数、函数、类型和全局变量。"],
         "Новый пост" => ["New post", "新帖子"],
@@ -88,7 +89,7 @@ fn site(lang: &str) -> Embed {
 /// What `path` shows (the database asked for posts, tags, users).
 /// The site's pages (public/js/main.mjs's `routes`; those with a part,
 /// its `prefixed`, are [`of`]'s: a test keeps both the same).
-pub const PAGES: [&str; 16] = ["/", "/games", "/maps", "/models", "/textures", "/tags", "/authors", "/users", "/declarations", "/new", "/settings", "/admin", "/files", "/notifications", "/link", "/oauth/authorize"];
+pub const PAGES: [&str; 17] = ["/", "/games", "/maps", "/models", "/textures", "/tags", "/authors", "/users", "/declarations", "/new", "/settings", "/admin", "/files", "/notifications", "/proposals", "/link", "/oauth/authorize"];
 
 /// What `path` shows, and whether it's a page at all (else the SPA says
 /// "not found", and the answer is 404: no address of nothing kept by
@@ -110,6 +111,7 @@ pub async fn of(path: &str, req: &Req) -> (Embed, bool) {
         "/new" => Some(page(tr(lang, "Новый пост"), "")),
         "/settings" => Some(page(tr(lang, "Настройки"), "")),
         "/notifications" => Some(page(tr(lang, "Уведомления"), "")),
+        "/proposals" => Some(page(tr(lang, "Правки"), "")),
         _ => {
             if PAGES.contains(&path) {
                 Some(site(lang))

@@ -1011,9 +1011,25 @@ body:not(.has-book) .book {
 /* A user's header's buttons: only their icons, square; the page's shown
    pressed. */
 .profile-actions .button.icon-only {
+    position: relative;
     padding: 0;
     width: 36px;
     height: 36px;
+}
+
+.profile-actions .button .badge {
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    min-width: 16px;
+    padding: 0 4px;
+    border-radius: 8px;
+    background: oklch(0.6 0.2 25);
+    color: white;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 16px;
+    text-align: center;
 }
 
 .profile-actions .button[aria-current="page"],
@@ -2251,6 +2267,70 @@ a.credit {
 .proposal.rejected > span:first-child {
     text-decoration: line-through;
     opacity: .6;
+}
+
+/* /proposals: whose, open or decided; each with its post, why, its votes. */
+.proposal-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 8px 0;
+    padding: 0;
+}
+
+.proposal-tabs button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.proposals-list {
+    display: grid;
+    gap: 8px;
+}
+
+.proposal-item {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+    padding: 10px 12px;
+    overflow-wrap: anywhere;
+}
+
+.proposal-item .proposal {
+    align-items: flex-start;
+    flex-wrap: wrap;
+}
+
+.proposal-item .failed {
+    flex-basis: 100%;
+    order: 1;
+}
+
+.proposal-item .failed:empty {
+    display: none;
+}
+
+.proposal-item .what {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.proposal-item .why {
+    margin: 0;
+    white-space: pre-line;
+}
+
+.translated-units {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 12px;
+    margin-top: 6px;
+    white-space: pre-line;
+}
+
+.translated-units > div {
+    min-width: 0;
 }
 
 /* A user's rights on their page (rights.mjs): a toggle each, its name

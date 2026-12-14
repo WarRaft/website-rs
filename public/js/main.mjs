@@ -20,6 +20,7 @@ import {user} from './pages/user.mjs'
 import {authorsPage, author} from './pages/authors.mjs'
 import {usersPage} from './pages/users.mjs'
 import {notificationsPage} from './pages/notifications.mjs'
+import {proposalsPage} from './pages/proposals.mjs'
 import {declarationsPage} from './pages/declarations.mjs'
 import {chat, chatMap, chatSeen, chatStart} from './chat.mjs'
 
@@ -42,6 +43,7 @@ const routes = {
     '/admin': admin,
     '/files': files,
     '/notifications': notificationsPage,
+    '/proposals': proposalsPage,
     '/link': link,
     '/oauth/authorize': authorize,
 }

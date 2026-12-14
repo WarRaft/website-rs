@@ -63,3 +63,14 @@ fn shown_in_the_readers_languages_and_dropped_when_changed() {
     let (text, _) = compose(&changed, "ru", &table, &["zh".into(), "en".into(), "ru".into()]);
     assert!(text.contains("Второй абзац, исправлен.") && !text.contains("第二段"));
 }
+
+#[test]
+fn what_a_translation_is_of() {
+    let src = "Первая.\n\nВторая.";
+    let t = Table::of(&[doc! { "value": "en", "units": [{ "lang": "ru", "src": hash("Первая."), "text": "First." }] }]);
+    let of = originals(src, "ru", &t);
+    // The post's own texts, and those it's translated into (one into `uk` may be from `en`).
+    assert_eq!(of.get(&hash("Вторая.")).map(String::as_str), Some("Вторая."));
+    assert_eq!(of.get(&hash("First.")).map(String::as_str), Some("First."));
+    assert_eq!(of.get(&hash("Была другая.")), None);
+}
