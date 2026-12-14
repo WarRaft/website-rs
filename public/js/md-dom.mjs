@@ -7,6 +7,7 @@ import {icon} from './icons.mjs'
 import {tex} from './tex.mjs'
 import {diagram} from './diagram.mjs'
 import {decorate, codeBlock} from './code.mjs'
+import {PLATFORMS, platformPart} from './platforms.mjs'
 
 /** A formula's MathML (tex.mjs's tree) as elements; its TeX kept as its text for a screen reader and a copy. */
 function mathml(n, source) {
@@ -178,6 +179,7 @@ export function render(src, o = {}) {
                 el = document.createElement('table')
                 break
             case 'callout':
+                if (PLATFORMS[n.kind]) return platformPart(add(document.createElement('div'), n), n.kind)
                 el = document.createElement('div')
                 el.className = `callout callout-${n.kind}`
                 el.setAttribute('role', 'note')
@@ -185,6 +187,10 @@ export function render(src, o = {}) {
             case 'callout-title': {
                 // Its kind's icon, then its own title, else the kind's name.
                 el = add(document.createElement('div'), n)
+                if (PLATFORMS[n.kind]) {
+                    el.className = 'platform-title'
+                    return el
+                }
                 const kind = CALLOUT[n.kind ?? 'note']
                 if (!el.textContent.trim()) el.replaceChildren(tr(kind[1]))
                 el.className = 'callout-title'

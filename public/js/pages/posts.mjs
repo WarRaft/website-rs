@@ -1,5 +1,6 @@
 // Posts: lists by tags, a post with what it answers and its answers, a
 // new post, every tag.
+import {platformBar} from '../platforms.mjs'
 import {icon} from '../icons.mjs'
 import {listHead, chips} from '../list-head.mjs'
 import {chatMap} from '../chat.mjs'
@@ -37,7 +38,7 @@ function versionBadge(p) {
 }
 
 /** Tags by their ids (any spelling works too), named in the page's language. */
-const tagsOf = ids => Promise.all(ids.map(id => api(`tags/${encodeURIComponent(id)}`).catch(() => null).then(t => t ?? {id, name: id})))
+export const tagsOf = ids => Promise.all(ids.map(id => api(`tags/${encodeURIComponent(id)}`).catch(() => null).then(t => t ?? {id, name: id})))
 
 /** A post's files: images shown, the rest as downloads. */
 function filesOf(p) {
@@ -180,7 +181,7 @@ export async function postList(box, {q, tags = [], not = [], author, credit, kin
 }
 
 /** The tags the posts of `scope` have (`{kind, author, credit}`) beside `on`, without `off`'s, of those `q` finds: each with how many. */
-const tagsBeside = ({q, on, off}, scope = {}) => {
+export const tagsBeside = ({q, on, off}, scope = {}) => {
     const ask = new URLSearchParams(Object.entries(scope).filter(([, v]) => v))
     if (q?.trim()) ask.set('q', q.trim())
     if (on.length) ask.set('with', on.map(t => t.id).join(','))
@@ -653,6 +654,7 @@ export async function post(main, id) {
     sessionStorage.removeItem('note')
     if (note) main.append(h('div.callout.block', {}, note))
     openers.set(p.id, () => editIn(head, p))
+    const body = p.text ? render(p.shown?.text ?? p.text, {post: p.id, by: p.author?.id}) : null
     const head = h('article.post.block', {},
         title ? h('div.post-head', {}, h('h1', {}, title), versionBadge(p)) : null,
         p.declaration ? render(`\`\`\`jass\n${p.declaration}\n\`\`\``, {post: p.id}) : null,
@@ -661,7 +663,8 @@ export async function post(main, id) {
         proposalsOf(p, user, () => again(), byId, openEdit),
         languagesOf(p, user, () => head),
         pictures(p),
-        p.text ? render(p.shown?.text ?? p.text, {post: p.id, by: p.author?.id}) : null,
+        body && platformBar(body),
+        body,
         filesOf(p),
         openInCode(p),
         texturesOf(p),

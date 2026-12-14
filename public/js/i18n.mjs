@@ -117,6 +117,9 @@ const STRINGS = {
     'строка {n}': ['line {n}', '第 {n} 行'],
     'Опубликовать как есть': ['Publish as it is', '照原样发布'],
     'Сохранить как есть': ['Save as it is', '照原样保存'],
+    'Платформы': ['Platforms', '平台'],
+    'Свернуть всё о {name}': ['Fold all about {name}', '收起所有 {name} 内容'],
+    'Развернуть всё о {name}': ['Unfold all about {name}', '展开所有 {name} 内容'],
     // A callout's kinds (md-dom.mjs).
     'Заметка': ['Note', '注意'],
     'Совет': ['Tip', '提示'],

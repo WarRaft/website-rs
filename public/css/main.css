@@ -1570,6 +1570,87 @@ button.tag {
     --hue: 150;
 }
 
+/* What's of one platform alone (platforms.mjs): the text's own look, a
+   thin line of the platform's hue, its name; no box, so a long one reads
+   as the text around it. `.callout-…`: the server's (md-rs). */
+.platform-jvm,
+.md .callout-jvm {
+    --hue: 150;
+}
+
+.platform-ujapi,
+.md .callout-ujapi {
+    --hue: 300;
+}
+
+.platform-reforged,
+.md .callout-reforged {
+    --hue: 60;
+}
+
+.md :is(.callout-jvm, .callout-ujapi, .callout-reforged),
+.md .platform {
+    --tint: oklch(from var(--link) l c var(--hue));
+    margin: 0.8em 0;
+    padding: 0 0 0 12px;
+    border-left: 2px solid var(--tint);
+    border-radius: 0;
+    background: none;
+}
+
+.md .platform > summary {
+    cursor: pointer;
+    width: fit-content;
+    max-width: 100%;
+    font-weight: 600;
+    list-style: none;
+}
+
+.md .platform > summary::-webkit-details-marker {
+    display: none;
+}
+
+.platform-name {
+    display: inline-block;
+    padding: 0 7px;
+    border-radius: 9px;
+    font-size: 0.8em;
+    font-weight: 600;
+    line-height: 1.5;
+    color: var(--tint);
+    background: color-mix(in oklch, var(--tint) 15%, transparent);
+}
+
+.md .platform:not([open]) > summary .platform-name::after {
+    content: ' …';
+}
+
+.platform-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 8px 0;
+}
+
+.platform-switch {
+    --tint: oklch(from var(--link) l c var(--hue));
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 10px;
+    font-size: 0.85em;
+    border-radius: 12px;
+}
+
+.platform-switch[aria-pressed="true"] {
+    color: var(--tint);
+    border-color: var(--tint);
+}
+
+.platform-switch[aria-pressed="false"] {
+    opacity: 0.6;
+}
+
 .md .callout-title {
     display: flex;
     align-items: center;

@@ -395,13 +395,60 @@ pub async fn one(name: &str) -> Reply {
     Reply::json(200, j.to_string())
 }
 
+/// The rows whose names have `q` in them (any case; none: all).
+fn named(q: &str) -> Document {
+    if q.is_empty() { doc! {} } else { doc! { "_id": { "$regex": regex_escape(q), "$options": "i" } } }
+}
+
+/// The posts of the names `q` is in: what narrows their tags (tags.rs).
+pub async fn posts_named(q: &str) -> Vec<ObjectId> {
+    let Some(c) = table() else { return Vec::new() };
+    let Ok(cur) = c.find(named(q)).projection(doc! { "post": 1 }).await else { return Vec::new() };
+    cur.try_collect::<Vec<Document>>().await.unwrap_or_default().iter().filter_map(|r| r.get_object_id("post").ok()).collect()
+}
+
+/// The declarations' posts with the tags asked (`tags` all, `not` none);
+/// none asked: None.
+async fn tagged(req: &Req) -> Result<Option<Vec<ObjectId>>, Reply> {
+    let list = |k: &str| req.query(k).unwrap_or_default().split(',').map(str::trim).filter(|t| !t.is_empty()).map(String::from).collect::<Vec<_>>();
+    let mut on = Document::new();
+    let (mut all, mut none) = (Vec::new(), Vec::new());
+    for t in list("tags") {
+        // A tag nobody has: nothing has it either.
+        let Some(id) = crate::tags::find(&t).await else { return Ok(Some(Vec::new())) };
+        all.push(id);
+    }
+    for t in list("not") {
+        none.extend(crate::tags::find(&t).await);
+    }
+    if !all.is_empty() {
+        on.insert("$all", all);
+    }
+    if !none.is_empty() {
+        on.insert("$nin", none);
+    }
+    if on.is_empty() {
+        return Ok(None);
+    }
+    let Some(p) = posts() else { return Ok(Some(Vec::new())) };
+    let bad = |_| Reply::error(500, "the database");
+    let found: Vec<Document> = p.find(doc! { "kind": "declaration", "tags": on }).projection(doc! { "_id": 1 }).await.map_err(bad)?.try_collect().await.map_err(bad)?;
+    Ok(Some(found.iter().filter_map(|d| d.get_object_id("_id").ok()).collect()))
+}
+
 /// GET /api/declarations?q=<part>&from=<n>: the names described containing it
 /// (any case; none: all), those starting with it first, then by name;
-/// 50 from the `from`th.
+/// 50 from the `from`th. `tags`, `not` (spellings, comma-separated): those
+/// whose posts have all of the first, none of the second.
 pub async fn list(req: &Req) -> Reply {
     let Some(c) = table() else { return Reply::json(200, "[]".into()) };
     let q = req.query("q").unwrap_or_default();
-    let filter = if q.is_empty() { doc! {} } else { doc! { "_id": { "$regex": regex_escape(&q), "$options": "i" } } };
+    let mut filter = named(&q);
+    match tagged(req).await {
+        Ok(Some(ids)) => drop(filter.insert("post", doc! { "$in": ids })),
+        Ok(None) => {}
+        Err(r) => return r,
+    }
     let from: usize = req.query("from").and_then(|f| f.parse().ok()).unwrap_or(0);
     let list: Vec<Document> = match c.find(filter).sort(doc! { "_id": 1 }).await {
         Ok(cur) => cur.try_collect().await.unwrap_or_default(),

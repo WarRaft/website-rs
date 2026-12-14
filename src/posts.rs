@@ -591,12 +591,13 @@ pub async fn edit(req: &Req, id: &str) -> Reply {
     }
 }
 
-/// A post changed by an accepted proposal (proposals.rs): `change` made
+/// A post changed by an accepted proposal or a change of many posts'
+/// tags (proposals.rs; `how`: which, in its history): `change` made
 /// to its text as it is, read as its author's edit is (what it answers,
 /// its versions as they were); made again on the text written meanwhile
 /// if it was. Its version after (the same, if nothing changed); what
 /// `change` refuses, refused.
-pub async fn rewrite<F, Fut>(id: ObjectId, by: &str, change: F) -> Result<i64, Reply>
+pub async fn rewrite<F, Fut>(id: ObjectId, by: &str, how: fn() -> crate::history::How, change: F) -> Result<i64, Reply>
 where
     F: Fn(String) -> Fut,
     Fut: std::future::Future<Output = Result<String, Reply>>,
@@ -611,7 +612,7 @@ where
         }
         let owner = crate::roles::User { id: was.get_str("author").unwrap_or("").to_string(), rights: Vec::new(), superadmin: false, assistant: false };
         let (set, _, _, _) = read(&c, &text, &owner, "en", Some(&was)).await?;
-        if store(&c, &was, set, by, crate::history::How::Proposal).await? {
+        if store(&c, &was, set, by, how()).await? {
             return Ok(rev_of(&was) + 1);
         }
     }

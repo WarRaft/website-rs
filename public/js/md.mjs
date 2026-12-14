@@ -333,8 +333,10 @@ function tableAt(src, a, to) {
  * tags (jassdoc's `@param x`, `@bug` …: `@` is a user here): `> [!PARAM]
  * x` (its title the argument), `[!BUG]`, `[!PATCH] 1.00`, `[!EVENT]`,
  * `[!ASYNC]`, `[!PURE]`, `[!EFFECT] read`, `[!COMMONAI]`: what the editor's tips are made of.
+ * And what's of one platform alone (`[!JVM]`, `[!UJAPI]`, `[!REFORGED]`): shown as the text
+ * around it is, its platform's name beside (platforms.mjs).
  */
-export const CALLOUTS = ['note', 'tip', 'important', 'warning', 'caution', 'param', 'bug', 'patch', 'event', 'async', 'pure', 'effect', 'commonai']
+export const CALLOUTS = ['note', 'tip', 'important', 'warning', 'caution', 'param', 'bug', 'patch', 'event', 'async', 'pure', 'effect', 'commonai', 'jvm', 'ujapi', 'reforged']
 
 /** The blocks of `src` from `from` to `to` (`quotes`: whether `>` quotes here). */
 /**

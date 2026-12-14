@@ -171,6 +171,7 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::GET, "include") => include::get(req).await,
         (&Method::POST, "code/check") if json => code::check_text(req),
         (&Method::GET, "tags") => tags::list(req).await,
+        (&Method::POST, "posts/tags") if json => proposals::tag_many(req).await,
         (&Method::GET, "authors") => authors::search(req).await,
         (&Method::GET, p) if p.starts_with("authors/") => authors::one(req, &p["authors/".len()..]).await,
         (&Method::GET, "users") => roles::list(req).await,

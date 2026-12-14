@@ -380,7 +380,9 @@ At start, once, what was `<native>` (the table `natives`, the kind
 gone, proposals) and moved.
 
 - `GET /api/declarations/<name>`: `{name, declaration, post, title}`, 404 if none.
-- `GET /api/declarations?q=<part>&from=<n>`: names containing it (any case), those
+- `/declarations`: the menu's head as everywhere, found by name and by
+  the posts' tags (`jvm`: what jvm gives, wc3-run's `jvm.j`).
+- `GET /api/declarations?q=<part>&tags=&not=&from=<n>`: names containing it (any case), those
   starting with it first, 50 from the `from`th (lists load more as they are scrolled: dom.mjs `moreButton`).
 - Its doc comment's tags are callouts (`@` is a user here): `> [!PARAM]
   x` (checked against its arguments), `[!BUG]`, `[!PATCH] Blizzard 1.00`
@@ -527,7 +529,13 @@ text here is its tree; what the server says about a text is what the page
 shows), `public/js/md.mjs` (no DOM: the extension may use it too) follows
 it, and md-rs's check-js.sh compares the two: `#`, `##`,
 `###` headings, `-#` small text, `>` and `>>>` quotes, `-`, `*`, `1.`
-lists, callouts (a quote whose first line is `> [!NOTE]`, `[!TIP]`,
+lists, what's of one platform alone (`> [!JVM]`, `> [!UJAPI]`,
+`> [!REFORGED]`, a title after it or none: `platforms.mjs`; the game's own
+text around it. Shown as that text is, beside a thin line and the
+platform's name, never a filled box: there's much of it. Folded by its
+name; a post with some has each platform's switch above its text, kept
+for every post in the browser: off, its parts are folded to their names,
+not hidden), callouts (a quote whose first line is `> [!NOTE]`, `[!TIP]`,
 `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]`, GitHub's and Obsidian's,
 then its own title if it has one: a box of its kind's colour and icon),
 code blocks with a language (closed by as many backticks as they
@@ -1179,7 +1187,9 @@ and an author added or taken away, by an answer), `propose_edit` (a new
 text, whole or old → new), `decide_proposal` (a vote, or deciding it
 for who may), `take_edit` (an edit's changes merged onto the post as it
 is now and saved with `took`; a conflict saves nothing). Tags (the right
-`tags`): `edit_tag` (names by language, spellings, or merged into
+`tags`): `tag_posts` (`POST /api/posts/tags`: tags put on, taken off up
+to 200 posts at once, by ids or declarations' names; each post's writers'
+or the right `post_tags`; no answers made), `edit_tag` (names by language, spellings, or merged into
 another, as at `/admin`). `whoami` gives
 the rights the token has and how many proposals are open in each list; any
 other tool's answer says how many wait for the user, if some do

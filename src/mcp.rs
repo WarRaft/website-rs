@@ -230,6 +230,18 @@ fn write_tools() -> Value {
             "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": true },
         },
         {
+            "name": "tag_posts",
+            "title": "Tag many WarRaft posts",
+            "description": "Tags put on posts and taken off them at once (the user's own posts, others' by the right post_tags), 200 posts at most a call: `posts` their ids, `names` the declarations' names whose posts they are. Changes the posts themselves, no answer made (one post others decide: propose). Gives those changed, those that had them so already (same), those refused and why.",
+            "inputSchema": { "type": "object", "properties": {
+                "posts": { "type": "array", "items": { "type": "string" } },
+                "names": { "type": "array", "items": { "type": "string" }, "description": "Declarations: CreateUnit ..." },
+                "add": { "type": "array", "items": { "type": "string" } },
+                "rm": { "type": "array", "items": { "type": "string" } }
+            } },
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": true },
+        },
+        {
             "name": "edit_tag",
             "title": "Edit a WarRaft tag",
             "description": "A tag's names and spellings, as /admin edits them (the right tags, the site's tags: whoami's rights). `names` by language (two letters: en, ru, uk, zh), over those it has; `also` other spellings, added to those it has. Or `into`: the tag merged into another (its id or a spelling), its posts moved. Gives the tag as kept after.",
@@ -874,6 +886,10 @@ async fn call(name: &str, args: &Value, site: &str, who: As<'_>) -> Result<Value
             let r = send(hyper::Method::PUT, &format!("proposals/{id}"), &json!({ "accept": accept }), who).await?;
             let state = r["state"].clone();
             Ok(json!({ "id": id, "state": state, "note": if state == "open" { "voted: deciding it isn't the user's (the post's writers, or the right; whoami gives this connection's rights)" } else { "" } }))
+        }
+        "tag_posts" => {
+            let list = |k: &str| if args[k].is_array() { args[k].clone() } else { json!([]) };
+            send(hyper::Method::POST, "posts/tags", &json!({ "posts": list("posts"), "names": list("names"), "add": list("add"), "rm": list("rm") }), who).await
         }
         "edit_tag" => {
             let urlencoding = |s: &str| form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>().replace('+', "%20");

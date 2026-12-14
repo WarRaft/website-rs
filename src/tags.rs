@@ -183,7 +183,14 @@ pub async fn list(req: &Req) -> crate::http::Reply {
         first.insert("credit_keys", doc! { "$in": crate::authors::keys_of(name).await });
     }
     // Of the posts words find (search.rs).
-    if let Some(ids) = req.query("q").filter(|q| !q.trim().is_empty()).and_then(|q| crate::search::find(&q)) {
+    // The declarations' page finds them by name, not by words (declarations.rs).
+    let q = req.query("q").map(|q| q.trim().to_string()).filter(|q| !q.is_empty());
+    let found = match &q {
+        Some(q) if kind.as_deref() == Some("declaration") => Some(crate::declarations::posts_named(q).await),
+        Some(q) => crate::search::find(q),
+        None => None,
+    };
+    if let Some(ids) = found {
         first.insert("_id", doc! { "$in": ids });
     }
     let narrowing = !first.is_empty();

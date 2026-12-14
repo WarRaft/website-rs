@@ -178,6 +178,90 @@ async fn applied(text: &str, w: &Wanted) -> String {
     }
 }
 
+/// POST /api/posts/tags `{posts: [id], names: [a declaration's name],
+/// add: [tag], rm: [tag]}`: tags put on many posts, taken off them, at
+/// once (200 posts at most): those the user may (each post's writers,
+/// the right `post_tags`), each its own new version. `{changed: [id],
+/// same: [id] (had them so already), refused: [{post, error}]}`.
+pub async fn tag_many(req: &Req) -> Reply {
+    #[derive(Deserialize)]
+    struct Asked {
+        #[serde(default)]
+        posts: Vec<String>,
+        #[serde(default)]
+        names: Vec<String>,
+        #[serde(default)]
+        add: Vec<String>,
+        #[serde(default)]
+        rm: Vec<String>,
+    }
+    let Some(user) = crate::roles::user(req).await else { return Reply::error(401, "sign in") };
+    let Ok(a) = serde_json::from_slice::<Asked>(&req.body) else { return Reply::error(400, "{posts, names, add, rm}") };
+    let Some(p) = posts() else { return Reply::error(503, "no database") };
+    if a.posts.len() + a.names.len() > 200 {
+        return Reply::error(400, "up to 200 posts");
+    }
+    let meta = Meta { tags_add: a.add, tags_rm: a.rm, reply: vec![String::new()], ..Default::default() };
+    // Whether any of the posts may be changed is asked before a new tag is made.
+    let mut refused: Vec<Value> = Vec::new();
+    let mut theirs: Vec<Document> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for (asked, by_name) in a.posts.iter().map(|x| (x, false)).chain(a.names.iter().map(|x| (x, true))) {
+        let post = if by_name {
+            crate::declarations::owner(asked).await
+        } else {
+            match ObjectId::parse_str(asked) {
+                Ok(id) => p.find_one(doc! { "_id": id }).await.ok().flatten(),
+                Err(_) => None,
+            }
+        };
+        let Some(post) = post else {
+            refused.push(json!({ "post": asked, "error": "no such post" }));
+            continue;
+        };
+        if !decides(&user, &post, &doc! { "what": "tags" }).await {
+            refused.push(json!({ "post": asked, "error": "its writers' to tag, or the right post_tags" }));
+            continue;
+        }
+        if post.get_object_id("_id").is_ok_and(|id| seen.insert(id)) {
+            theirs.push(post);
+        }
+    }
+    let (mut changed, mut same) = (Vec::new(), Vec::new());
+    if !theirs.is_empty() {
+        let wanted = match wanted(&meta, &crate::tags::lang(req)).await {
+            Ok(w) if w.is_empty() => return Reply::error(400, "no tags: add or rm"),
+            Ok(w) => w,
+            Err(r) => return r,
+        };
+        for post in &theirs {
+            let Ok(id) = post.get_object_id("_id") else { continue };
+            let wants: Vec<Wanted> = wanted.iter().filter(|w| changes(post, w)).cloned().collect();
+            if wants.is_empty() {
+                same.push(id.to_hex());
+                continue;
+            }
+            let done = crate::posts::rewrite(id, &user.id, || crate::history::How::Edit, |text| {
+                let wants = wants.clone();
+                async move {
+                    let mut text = text;
+                    for w in &wants {
+                        text = applied(&text, w).await;
+                    }
+                    Ok(text)
+                }
+            })
+            .await;
+            match done {
+                Ok(_) => changed.push(id.to_hex()),
+                Err(_) => refused.push(json!({ "post": id.to_hex(), "error": "couldn't be written: its text isn't taken as it is, or it keeps changing" })),
+            }
+        }
+        println!("[tags] {} tagged {} posts ({} as they were)", user.id, changed.len(), same.len());
+    }
+    Reply::json(200, json!({ "changed": changed, "same": same, "refused": refused }).to_string())
+}
+
 /// A proposal decided by `user` (who may: else an error): accepted
 /// (the post changed), or rejected. Only an open one.
 async fn decide(id: ObjectId, user: &User, accept: bool) -> Result<(), Reply> {
@@ -211,7 +295,7 @@ async fn decide(id: ObjectId, user: &User, accept: bool) -> Result<(), Reply> {
         return Err(Reply::error(403, "the post's author decides, or the right to"));
     }
     if accept && changes(&post, &w) {
-        crate::posts::rewrite(target, &user.id, |text| {
+        crate::posts::rewrite(target, &user.id, || crate::history::How::Proposal, |text| {
             let w = w.clone();
             async move { Ok(applied(&text, &w).await) }
         })
@@ -236,7 +320,7 @@ async fn decide_edit(pr: &Document, post: &Document, user: &User, accept: bool) 
         let had = taken_of(pr);
         let left: Vec<usize> = (0..crate::merge::changes(&was, &text).len()).filter(|n| !had.contains(n)).collect();
         let before = crate::posts::rev_of(post);
-        let rev = crate::posts::rewrite(target, &user.id, |onto| {
+        let rev = crate::posts::rewrite(target, &user.id, || crate::history::How::Proposal, |onto| {
             let (now, states) = crate::merge::merge(&was, &text, &onto, Some(&left));
             let stuck: Vec<usize> = left.iter().copied().filter(|&n| states.get(n) == Some(&crate::merge::State::Conflict)).collect();
             async move {
