@@ -15,6 +15,35 @@ pub fn origin(req: &Req) -> String {
     format!("https://{}", req.header("host").unwrap_or("warraft.org"))
 }
 
+/// Where a page asked at `www.` is: at the same address without it (the
+/// site's one address: else it's there twice for search engines). Only
+/// what's read by an address: the API, the assistants', files stay.
+pub fn without_www(method: &hyper::Method, host: &str, path: &str) -> Option<String> {
+    let host = host.strip_prefix("www.")?;
+    let read = matches!(*method, hyper::Method::GET | hyper::Method::HEAD);
+    let page = !["/api/", "/mcp", "/.well-known/", "/files/", "/d/"].iter().any(|p| path.starts_with(p));
+    (read && page).then(|| format!("https://{host}{path}"))
+}
+
+/// Pages with nothing for a search: a user's own, the sign-in's.
+const OWN: [&str; 7] = ["/new", "/settings", "/admin", "/files", "/notifications", "/link", "/oauth/authorize"];
+
+/// The head's tags for search engines alone: a page's one address (no
+/// query, no `/` at the end; a post's history is its post's), or that it
+/// isn't to be found. None for what's no page (it's 404).
+pub fn index_tags(origin: &str, path: &str, page: bool) -> String {
+    let path = path.trim_end_matches('/');
+    if !page {
+        return String::new();
+    }
+    if OWN.contains(&path) {
+        return "\n    <meta name=\"robots\" content=\"noindex\">".into();
+    }
+    let path = if path.starts_with("/post/") { path.strip_suffix("/history").unwrap_or(path) } else { path };
+    let path = if path.is_empty() { "/" } else { path };
+    format!("\n    <link rel=\"canonical\" href=\"{}\">", text(&format!("{origin}{path}")))
+}
+
 /// GET /robots.txt.
 pub fn robots(req: &Req) -> Reply {
     Reply::new(200, "text/plain; charset=utf-8", format!("User-agent: *\nAllow: /\n\nSitemap: {}/sitemap.xml\n", origin(req)))

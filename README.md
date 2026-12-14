@@ -1121,7 +1121,11 @@ only: for everyone else it's a phone browser's bar).
 `src/seo.rs`. No tracker on the site: ownership in Google's Search
 Console is proved by a DNS TXT record. `/robots.txt` allows everything
 and names `/sitemap.xml` (Cloudflare's managed robots.txt puts its lines
-before ours). The sitemap: the sections, every post with a title (its
+before ours). The site has one address: pages asked at `www.` go for good
+(301) to the same without it (the API, the assistants', files stay), and
+each page names its own (`canonical`: no query, no `/` at the end; a post's
+history names the post); a user's own pages (`/settings`, `/new` ...) are
+`noindex`. The sitemap: the sections, every post with a title (its
 `lastmod` its last edit, else when it was made; the newest 45,000) and
 every tag's page. A post's page has its text as HTML in `<main
 id="page">` (its title, who made it, its tags as links, a native's

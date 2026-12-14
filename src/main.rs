@@ -72,6 +72,10 @@ async fn handle(req: hyper::Request<hyper::body::Incoming>) -> Result<Response<h
     }
     let (parts, body) = req.into_parts();
     let mut req = Req::head(&parts);
+    // One address for the site: www's pages are the same without it.
+    if let Some(to) = seo::without_www(&req.method, req.header("host").unwrap_or(""), parts.uri.path_and_query().map_or("/", |p| p.as_str())) {
+        return Ok(Reply::new(301, "text/plain", "").header("Location", to).into_response());
+    }
     // An upload: the body to the disk as it comes.
     if req.method == Method::POST && req.path == "/api/files" {
         return Ok(files::upload(&req, body).await.into_response());
@@ -110,7 +114,7 @@ async fn handle(req: hyper::Request<hyper::body::Incoming>) -> Result<Response<h
                     status = if page { 200 } else { 404 };
                     let origin = format!("https://{}", req.header("host").unwrap_or("warraft.org"));
                     let url = format!("{origin}{}", req.path);
-                    let html = embed::into_index(&String::from_utf8_lossy(&f.bytes), &embed::head(&e, &origin, &url, embed::discord(&req)));
+                    let html = embed::into_index(&String::from_utf8_lossy(&f.bytes), &format!("{}{}", embed::head(&e, &origin, &url, embed::discord(&req)), seo::index_tags(&origin, &req.path, page)));
                     f.bytes = embed::with_body(&html, &e.body).into_bytes();
                     Some(f)
                 }
