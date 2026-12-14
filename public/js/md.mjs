@@ -504,7 +504,15 @@ export function blocks(src, from = 0, to = src.length, quotes = true, top = fals
                         k = e
                         qb = eb
                     }
-                } else q.parts.push({mark: [qa, m]}, ...blocks(src, m, qb, false))
+                } else {
+                    const line = blocks(src, m, qb, false)
+                    const list = q.parts.at(-2)
+                    if (line.length === 1 && line[0].type === 'list' && list?.type === 'list' && list.ordered === line[0].ordered && q.parts.at(-1).text) {
+                        // An item after an item: the same list's.
+                        list.parts.push(q.parts.pop(), {mark: [qa, m]}, ...line[0].parts)
+                        list.to = qb
+                    } else q.parts.push({mark: [qa, m]}, ...line)
+                }
                 q.to = qb
                 k++
                 if (k < ls.length && (src.startsWith('> ', ls[k][0]) || (src[ls[k][0]] === '>' && ls[k][0] + 1 === ls[k][1]))) pushText(q.parts, qb, qb + 1)
