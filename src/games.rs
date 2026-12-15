@@ -11,6 +11,11 @@
 //! binary messages are the game's TCP bytes, carried by the launcher; once
 //! all are in (or a minute went by), the bot starts it at once: no
 //! countdown of its own, the game loads.
+//!
+//! A quick game (`quick`: the launcher's Play on a map): whoever asks to
+//! play a map joins its quick lobby with room in it (the fullest), else
+//! one is made for them; once its slots are all taken the countdown
+//! starts by itself (its owner, the first in, may still start it sooner).
 
 use crate::http::{Reply, Req};
 use mongodb::bson::{Document, doc};
@@ -73,6 +78,8 @@ struct Hosted {
     slots: Slots,
     /// Since when the lobby has had nobody in it.
     empty_since: Option<Instant>,
+    /// A quick game's: filled by whoever plays the map, started when full.
+    quick: bool,
 }
 
 impl Hosted {
@@ -91,6 +98,11 @@ impl Hosted {
                 (true, Some(t)) if t.elapsed() > IDLE => self.game.end(),
                 _ => {}
             }
+        }
+        // A quick game full: its countdown.
+        if self.quick && self.lobby == Lobby::Open && !self.members.is_empty() && self.slots.room() == 0 {
+            self.lobby = Lobby::Countdown(Instant::now());
+            self.say("", "Everyone's in: the game starts in 5 seconds");
         }
         if let Lobby::Countdown(t) = self.lobby {
             if t.elapsed() >= COUNTDOWN {
@@ -250,6 +262,7 @@ fn json_of(h: &Hosted) -> Value {
         // The forces' names (custom forces; melee: "Team 1" ... the launcher's).
         "teams": if h.slots.melee() { Vec::new() } else { h.slots.forces.clone() },
         "lobby_slots": slots_json(h),
+        "quick": h.quick,
         "lobby": match h.lobby { Lobby::Open => "open", Lobby::Countdown(_) => "countdown", Lobby::Go => "go" },
         "left": match h.lobby { Lobby::Countdown(t) => COUNTDOWN.saturating_sub(t.elapsed()).as_secs_f32().ceil() as u64, _ => 0 },
     })
@@ -349,16 +362,26 @@ pub fn one_value(id: &str, user: Option<&str>, seat: &str) -> Option<Value> {
     Some(j)
 }
 
-/// POST /api/games (JSON `{file, name}`): a map of the site hosted for
-/// the signed-in user (a file of theirs or anyone's: a map's file).
+/// POST /api/games (JSON `{file, name, quick}`): a map of the site hosted
+/// for the signed-in user (a file of theirs or anyone's: a map's file);
+/// `quick`: the fullest quick lobby of that file with room (200, joined
+/// next as any), else a quick one made (201).
 pub async fn create(req: &Req) -> Reply {
     let Some(user) = crate::auth::user_id(req).await else { return Reply::error(401, "sign in") };
     let Ok(body) = serde_json::from_slice::<Value>(&req.body) else { return Reply::error(400, "JSON") };
     let Some(file) = body["file"].as_str() else { return Reply::error(400, "file: a map's file") };
     let name: String = body["name"].as_str().unwrap_or("").trim().chars().take(31).collect();
+    let quick = body["quick"].as_bool().unwrap_or(false);
     {
         let mut g = games().lock().expect("the games");
         prune(&mut g);
+        // Quick: the fullest of the map's quick lobbies with room (the
+        // asker joins it next, as any game).
+        if quick
+            && let Some(h) = g.iter().filter(|h| h.quick && h.file == file && h.lobby == Lobby::Open && h.slots.room() > 0).max_by_key(|h| h.members.len())
+        {
+            return Reply::json(200, json_of(h).to_string());
+        }
         if g.len() >= MAX_GAMES {
             return Reply::error(503, "too many games now");
         }
@@ -392,7 +415,12 @@ pub async fn create(req: &Req) -> Reply {
         Ok(Err(e)) => return Reply::error(400, &e),
         Err(_) => return Reply::error(500, "the map"),
     };
-    let name = if name.is_empty() { format!("{} ({})", wc3_host::map::plain(&map.name).split_whitespace().collect::<Vec<_>>().join(" ").chars().take(16).collect::<String>(), owner_name) } else { name };
+    let plain = wc3_host::map::plain(&map.name).split_whitespace().collect::<Vec<_>>().join(" ").chars().take(16).collect::<String>();
+    let name = match (name.is_empty(), quick) {
+        (false, _) => name,
+        (true, true) => format!("{plain} (quick)"),
+        (true, false) => format!("{plain} ({owner_name})"),
+    };
     let (map_slots, map_forces) = (map.slots.clone(), map.forces.clone());
     let game = {
         let _rt = runtime().enter();
@@ -420,6 +448,7 @@ pub async fn create(req: &Req) -> Reply {
         lobby: Lobby::Open,
         slots: Slots::new(&map_slots, &map_forces),
         empty_since: None,
+        quick,
     };
     h.enter(&user, &seat(req), &owner_name);
     g.push(h);

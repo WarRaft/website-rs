@@ -736,7 +736,11 @@ each player joining is put in the slot of their name.
   the launcher puts in its own). Asked by a player of its lobby, it keeps
   them in it and says their name in the game (`you`).
 - `POST /api/games` (`{file, name}`, signed in): hosted, its owner in its
-  lobby; one game a user at a time, 32 at most.
+  lobby; one game a user at a time, 32 at most. `quick: true` (the
+  launcher's Play on a map): the fullest quick lobby of that file with
+  room in it is answered (200; joined next by `/join`), else a quick one
+  is made; a quick lobby's countdown starts by itself once its slots are
+  all taken (`"quick": true` in its JSON).
 - `POST /api/games/<id>/join`, `/leave`, `/say` (`{text}`), `/start` (the
   owner's: the countdown).
 - `POST /api/games/<id>/slot` (`{slot}`): the player into a free slot;
