@@ -9,8 +9,8 @@
 //! (`claimed`: who, when) so two makers don't make the same; a mark older
 //! than [`CLAIM_MINUTES`] is free again (a maker gone). One that couldn't
 //! be made is marked so (`preview_failed`: why), not handed out again.
-//! For now the game's models only (a post with `<gamepath>`: the maker's
-//! game has its files).
+//! For now the game's models only (known by their keys, game_files.rs:
+//! the maker's game has its files).
 //!
 //! A preview to be made again (the viewer drawing it better) is marked
 //! `preview_stale` (POST /api/previews/redo): handed out as one without,
@@ -58,10 +58,10 @@ pub async fn claim(req: &Req) -> Reply {
         let got = a.find_one_and_update(f, doc! { "$set": { "claimed": { "by": &me.id, "at": DateTime::now() } } }).await;
         let Ok(Some(asset)) = got else { break };
         let Ok(key) = asset.get_str("_id") else { continue };
-        match post_of(&db, key).await {
+        match post_of(key).await {
             Some((post, gamepath)) => out.push(serde_json::json!({ "key": key, "post": post, "gamepath": gamepath })),
             None => {
-                let _ = a.update_one(doc! { "_id": key }, doc! { "$set": { "preview_failed": "no post with <gamepath>" }, "$unset": { "claimed": "" } }).await;
+                let _ = a.update_one(doc! { "_id": key }, doc! { "$set": { "preview_failed": "no post" }, "$unset": { "claimed": "" } }).await;
             }
         }
     }
@@ -69,15 +69,11 @@ pub async fn claim(req: &Req) -> Reply {
     Reply::json(200, serde_json::json!({ "models": out, "left": left }).to_string())
 }
 
-/// The post of the game's model `key` (its file's), and its `<gamepath>`.
-async fn post_of(db: &mongodb::Database, key: &str) -> Option<(String, String)> {
-    use futures_util::TryStreamExt;
-    let ids: Vec<Bson> = db.collection::<Document>("file").distinct("_id", doc! { "sha256": key, "as": "asset", "gone": { "$ne": true } }).await.ok()?;
-    let posts: Vec<Document> = db.collection::<Document>("post").find(doc! { "files": { "$in": ids }, "deleted": { "$exists": false } }).projection(doc! { "text": 1 }).await.ok()?.try_collect().await.ok()?;
-    posts.iter().find_map(|p| {
-        let m = crate::meta::parse(p.get_str("text").ok()?).ok()?;
-        Some((p.get_object_id("_id").ok()?.to_hex(), m.gamepaths.first()?.clone()))
-    })
+/// The post of the game's model `key` (its file's), and its path in the game.
+async fn post_of(key: &str) -> Option<(String, String)> {
+    let path = crate::game_files::path(key)?.to_string();
+    let (post, ..) = crate::assets::posts_of(&[key.to_string()]).await.remove(key)?;
+    Some((post, path))
 }
 
 /// PUT /api/previews/<key> (`previews`; JSON `{still, animation}`: ids

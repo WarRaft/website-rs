@@ -22,6 +22,7 @@ mod mcp;
 mod merge;
 mod meta;
 mod declarations;
+mod moved;
 mod notify;
 mod oauth;
 mod pixels;

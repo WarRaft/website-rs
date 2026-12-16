@@ -70,6 +70,9 @@ function rgb(css) {
     return [d[0] / 255, d[1] / 255, d[2] / 255]
 }
 
+/** What a texture is called: its own post's title (in its model's post: its file's name, none here). */
+const named = t => t.post?.kind === 'texture' ? t.post.title : null
+
 /**
  * The viewer of the model `key` (a store key), `poster` shown till it's
  * drawn (and if it can't be): an element. `worn`: what it's dressed in
@@ -91,7 +94,7 @@ export function modelViewer(key, poster, worn = '') {
         return el
     }
     // From the front (a model faces +X), a little to its left, above.
-    const state = {yaw: 0.35, pitch: 0.25, distance: 300, target: [0, 0, 0], start: performance.now(), paused: 0, playing: true, seq: -1, info: null, objects: null, visible: false, frame: 0}
+    const state = {yaw: 0.35, pitch: 0.25, distance: 300, target: [0, 0, 0], start: performance.now(), paused: 0, playing: true, seq: -1, info: null, objects: null, visible: false, frame: 0, fov: Math.PI / 3}
     const picked = skins()
 
     /** The box `min`–`max` filling the view (60° high, the canvas' width). */
@@ -123,6 +126,18 @@ export function modelViewer(key, poster, worn = '') {
         return min[0] <= max[0] ? [min, max] : [m.min, m.max]
     }
 
+    /** Where it's looked at from first: a portrait's own camera, else framed. */
+    const home = () => {
+        const c = state.info?.camera
+        if (!c) return state.bounds && frame(...state.bounds)
+        const v = c.position.map((p, k) => p - c.target[k])
+        state.target = [...c.target]
+        state.distance = Math.max(1, Math.hypot(...v))
+        state.yaw = Math.atan2(v[1], v[0])
+        state.pitch = Math.asin(v[2] / state.distance)
+        state.fov = c.fov || Math.PI / 4
+    }
+
     const marked = () => [...sequence.children].forEach((b, i) => {
         b.classList.toggle('chosen', i === state.seq)
         b.setAttribute('aria-selected', String(i === state.seq))
@@ -148,7 +163,7 @@ export function modelViewer(key, poster, worn = '') {
             const chosen = picked.get(t.key) ?? t.key
             const tile = (x, original) => h(`button.tile${x.key === chosen ? '.chosen' : ''}`, {
                 type: 'button',
-                'data-tip': original ? (t.post?.title ?? t.path) : x.title,
+                'data-tip': original ? (named(t) ?? t.path) : x.title,
                 onclick: async () => {
                     if (original) picked.delete(t.key)
                     else picked.set(t.key, x.key)
@@ -156,11 +171,11 @@ export function modelViewer(key, poster, worn = '') {
                     slotsShown()
                     await put(i, x.picture)
                 },
-            }, h('span.tile-pic', {}, h('img', {src: x.picture, alt: '', loading: 'lazy'})), h('span.tile-title', {}, original ? (t.post?.title ?? t.path.split(/[\\/]/).pop()) : x.title))
+            }, h('span.tile-pic', {}, h('img', {src: x.picture, alt: '', loading: 'lazy'})), h('span.tile-title', {}, original ? (named(t) ?? t.path.split(/[\\/]/).pop()) : x.title))
             // The post of the one drawn.
             const to = chosen === t.key ? t.post : t.variants?.find(v => v.key === chosen)
             return h('div.viewer-slot', {},
-                h('div.text-muted.viewer-slot-head', {}, t.path, ...(to ? [' · ', h('a', {href: `/post/${to.id}`}, tr('пост'))] : [])),
+                h('div.text-muted.viewer-slot-head', {}, t.path, ...(to && !location.pathname.endsWith(`/${to.id}`) ? [' · ', h('a', {href: `/post/${to.id}`}, tr('пост'))] : [])),
                 h('div.tiles.small', {}, tile(t, true), ...(t.variants ?? []).map(v => tile(v, false))))
         }))
     }
@@ -195,7 +210,7 @@ export function modelViewer(key, poster, worn = '') {
             const m = msg.models[0]
             if (m?.geosets.length) {
                 state.bounds = body(m)
-                frame(...state.bounds)
+                home()
             }
             sequence.replaceChildren(...info.sequences.map((s, i) => h('button.viewer-sequence', {type: 'button', role: 'option', onclick: () => show(i).catch(e => { status.textContent = tr('Не загрузилось: {e}', {e: e.message}) })}, s.name)))
             slotsShown()
@@ -237,7 +252,7 @@ export function modelViewer(key, poster, worn = '') {
         state.distance = Math.max(1, state.distance * Math.exp(e.deltaY * 0.001))
     }, {passive: false})
     canvas.addEventListener('dblclick', () => {
-        if (state.bounds) frame(...state.bounds)
+        home()
     })
 
     const draw = () => {
@@ -260,7 +275,7 @@ export function modelViewer(key, poster, worn = '') {
         const right = rr.map(v => v / rl)
         const up = [right[1] * forward[2] - right[2] * forward[1], right[2] * forward[0] - right[0] * forward[2], right[0] * forward[1] - right[1] * forward[0]]
         const {mat4} = EditorCamera
-        const projection = mat4.perspective(60 * Math.PI / 180, canvas.clientWidth / Math.max(canvas.clientHeight, 1), Math.max(distance / 1000, 0.1), distance * 20 + 1000)
+        const projection = mat4.perspective(state.fov, canvas.clientWidth / Math.max(canvas.clientHeight, 1), Math.max(distance / 1000, 0.1), distance * 20 + 1000)
         const mvp = mat4.multiply(projection, mat4.lookAt(eye, target, [0, 0, 1]))
         const seconds = (state.playing ? performance.now() - state.start : state.paused) / 1000
         state.objects.animate = true

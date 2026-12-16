@@ -29,8 +29,8 @@ repository is **public**.
   production yet, but **deploy only with the user's OK**.
 - **Related:** md-rs (Markdown rules, the server's truth), wc3-host (the
   host bot, built in), discord-rs, wc3-launcher (the lobby's client).
-- **Next:** the asset store's bundles ("Asset store", "Bundles": step 1
-  built, not deployed; 2 next).
+- **Next:** the asset store's bundles ("Asset store", "Bundles": steps 1
+  and 2 built, not deployed; 3 next).
 
 ## Rules
 
@@ -172,7 +172,9 @@ was made is its id's time.
   under its title (`#tag n`, a line above saying they narrow it), each narrowing it by one more tag, only
   what finds something.
 - `POST /api/posts` (JSON `{text}`, signed in), `DELETE /api/posts/<id>`
-  (the author's own).
+  (the author's own). `?into=<another>`: what it had is in that post now
+  (src/moved.rs, the table `moved`): its address, its answers and the
+  `<replaces>` of it lead there; restored, it's its own again.
 - `PUT /api/posts/<id>` (JSON `{text, rev}`, the author's own): the
   post written anew, read as a new one (its `edited` time kept, shown
   as "edited"); only if it's still the version `rev` it was edited from
@@ -898,7 +900,7 @@ What's decided, what's built ("Steps") and what's still open. The store
 is the site's; the model picker is wc3-rs's (object editor, World
 Editor), the assets layer the launcher's and wc3-run's. 1.26a only.
 
-### Bundles (decided 2026-12-16, step 1 built)
+### Bundles (decided 2026-12-16, steps 1 and 2 built)
 
 The store's next shape, the user's idea: files, what they're for, and
 posts are three things apart. Where "Decided" or "Steps" below say
@@ -999,11 +1001,16 @@ as they like; the store is apart, and has only what's been marked up.
   textures, those shared, the game's, those missing, those nothing uses.
 
 **The game's posts** are put together by the importer, not by hand: a
-model with its portrait, its own textures and its icon. Counted on 1.26a:
-2315 models, 334 of them portraits, 325 with their model by the name
-(9 by hand); 945 textures, 583 of one model only (in its post), 362
-shared (posts of their own, outside the store, named by bundles). The old
-posts' addresses lead to the new ones.
+model with its portrait, its own textures and its icon. On 1.26a
+(`import-game.sh <game> --plan`): 2315 models are 1974 elements, 2 of
+them with a variant (the same model in other textures: Blood Mage and
+Kael, Warden and Maiev); 376 have an icon; of 1197 textures and icons 648
+are one element's (in its post), the rest have posts of their own,
+outside the store, named by bundles. Portraits by the name, the
+destructables' by their table (`portraitmodel`; one several have: in the
+first's post), one by hand. An element of more files than a post takes
+(the Arthas and Illidan cinematic: 134 textures) leaves its textures
+their posts. The old posts' addresses lead to the new ones.
 
 **Previews and reports**
 
@@ -1024,15 +1031,17 @@ To do, in order:
 1. Done (2026-12-16, the local site): the model's new key, `<bundle>`,
    files kept by bundles; the models' keys moved at start, the previews
    kept; `game-files.tsv` made again.
-2. The game's posts put together by the importer. On the local site first.
+2. Done (2026-12-16, a copy of the site's): the game's posts put together
+   by the importer.
 3. Bundles made: on the site, in the extension, by MCP; the card; the
    map's assets file.
 4. The preview queue by variants; reports and their notes on posts.
 
-Until 2, the asset store as it is on `main` isn't deployed. Then the
-server and the pages go together, and the extension after them.
+To deploy: the server and the pages together (the models are moved as it
+starts), then `import-game.sh` with the state file the site's import
+left, then the extension.
 
-**Built** (step 1)
+**Built** (steps 1 and 2)
 
 - **A model is kept without its paths** (assets.rs `model`, mdx-rs
   `undress`); what an upload of it is dressed in is the file's `slots`:
@@ -1065,7 +1074,15 @@ server and the pages go together, and the extension after them.
 - **The store:** `GET /api/posts?store=1`, the posts with a `<bundle>`;
   a post's page has its variants as buttons over the viewer.
 - **The viewer** takes what the model wears: `view?file=<id>`,
-  `view?post=<id>&bundle=<n>[&portrait=1]`, else as usual.
+  `view?post=<id>&bundle=<n>[&portrait=1]`, else as usual. A portrait is
+  looked at by its own camera. The answer is asked again each time
+  (`ETag`): a bundle edited shows at once.
+- **`<replaces>` takes a texture's key too** (a texture in its model's
+  post has none of its own); a post's id means its one texture, one put
+  into another since the texture it had.
+- **The importer** (examples/import_game, elements.rs) puts posts made one
+  a file before together: the model's stays, the rest go `?into=` it. One
+  that somebody else edited is left, with its element, and said.
 - **A file lives while something is made of it** (`assets::used`: a
   bundle, a deleted post's that may be restored, a model's upload): its
   last upload deleted, it's the site's (`kept`), gone by the sweep once
@@ -1254,10 +1271,10 @@ put in a map and by the launcher.
    /api/posts/<id>/report {why}`, one open a user's a post); the right
    `reports` sees and closes them ("Administration"), gone with the post.
 5. 1.26a's unit and doodad models and the textures they name put in
-   (`import-game.sh`, examples/import_game.rs: a bot with `game_files`
-   and `files`; each the game's, exempt, a post with `<model></model>` or
-   `<texture></texture>`, author Blizzard, `<gamepath>`; resumable by its
-   state file). Done on the site: 2317 models and their textures.
+   (`import-game.sh`, examples/import_game: a bot with `game_files`
+   and `files`; each the game's, exempt, a post an element ("Bundles"),
+   author Blizzard, `<gamepath>`; resumable by its state file). On the
+   site still a post a file (2315 models, 931 textures).
    Their texts from the game's tables (examples/import_game/game_data.rs):
    a unit's name and tooltip (UnitStrings; a campaign hero "Thrall (Far
    Seer)"; a model shared, the melee's name, the rest "Also:"), its

@@ -166,6 +166,26 @@ pub async fn indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
     Ok(())
 }
 
+/// An old model's record (`start`'s) and all of it kept anew.
+async fn moved(was: &Document) -> Result<(), String> {
+    let key = was.get_str("_id").unwrap_or("").to_string();
+    let at = crate::files::path_of(&key);
+    let made = tokio::task::spawn_blocking(move || {
+        let b = std::fs::read(at).map_err(|e| e.to_string())?;
+        // What it named by a key: that asset.
+        let m = mdx_rs::parse(&b).map_err(|e| e.to_string())?;
+        let named = mdx_rs::parts::files(&m).into_iter().filter_map(|(_, p)| Some((mdx_rs::parts::game_path(&p), p.rsplit_once('.').map(|(s, _)| s.to_string()).filter(|s| crate::files::is_sha(s))?))).collect();
+        model(&b, "mdx", &named)
+    });
+    let (mut made, slots) = made.await.map_err(|e| e.to_string())??;
+    for k in ["preview", "animation", "preview_by", "preview_at", "preview_stale", "preview_failed"] {
+        if let Some(v) = was.get(k) {
+            made.record.insert(k, v);
+        }
+    }
+    crate::files::rekey(&key, made, &slots).await.map_err(String::from)
+}
+
 /// At start: models kept with the paths they name in them (before
 /// 2026-12-16: `uses`, `paths`) kept without, each by its new key: the
 /// bytes written, its files given their `slots`, its preview moved, the
@@ -174,35 +194,22 @@ pub async fn start(db: &mongodb::Database) -> mongodb::error::Result<()> {
     use futures_util::TryStreamExt;
     let c = db.collection::<Document>("asset");
     let old: Vec<Document> = c.find(doc! { "kind": "model", "places": { "$exists": false } }).await?.try_collect().await?;
-    let mut done = 0;
-    for was in &old {
-        let key = was.get_str("_id").unwrap_or("");
-        let made = std::fs::read(crate::files::path_of(key)).map_err(|e| e.to_string()).and_then(|b| {
-            // What it named by a key: that asset.
-            let m = mdx_rs::parse(&b).map_err(|e| e.to_string())?;
-            let named = mdx_rs::parts::files(&m).into_iter().filter_map(|(_, p)| Some((mdx_rs::parts::game_path(&p), p.rsplit_once('.').map(|(s, _)| s.to_string()).filter(|s| crate::files::is_sha(s))?))).collect();
-            model(&b, "mdx", &named)
-        });
-        let (mut made, slots) = match made {
-            Ok(m) => m,
-            Err(e) => {
-                eprintln!("[assets] {key}: not kept anew: {e}");
-                continue;
-            }
-        };
-        for k in ["preview", "animation", "preview_by", "preview_at", "preview_stale", "preview_failed"] {
-            if let Some(v) = was.get(k) {
-                made.record.insert(k, v);
-            }
-        }
-        match crate::files::rekey(key, made, &slots).await {
-            Ok(()) => done += 1,
-            Err(e) => eprintln!("[assets] {key}: not kept anew: {e}"),
+    // Several at a time (it's the database that's waited for, and nobody
+    // is served yet); one that failed (two of one new key at once) again, alone.
+    use futures_util::StreamExt;
+    let again: Vec<&Document> = futures_util::stream::iter(&old).map(|was| async move { if moved(was).await.is_ok() { None } else { Some(was) } }).buffer_unordered(16).filter_map(|r| async move { r }).collect().await;
+    let mut left = 0;
+    for was in again {
+        if let Err(e) = moved(was).await {
+            eprintln!("[assets] {}: not kept anew: {e}", was.get_str("_id").unwrap_or(""));
+            left += 1;
         }
     }
+    let done = old.len() - left;
     if !old.is_empty() {
         println!("[assets] {done} of {} models kept without the paths they name", old.len());
     }
+    let _ = c.update_many(doc! { "$or": [{ "uses": { "$exists": true } }, { "paths": { "$exists": true } }, { "path_keys": { "$exists": true } }] }, doc! { "$unset": { "uses": "", "paths": "", "path_keys": "" } }).await?;
     // What isn't there any more.
     for i in ["uses_1", "path_keys_1"] {
         let _ = c.drop_index(i).await;
@@ -268,8 +275,8 @@ pub async fn textures_of(slots: &[Slot]) -> Vec<serde_json::Value> {
                 let enc: String = form_urlencoded::byte_serialize(name.as_bytes()).collect::<String>().replace('+', "%20");
                 v["file"] = serde_json::json!({ "url": format!("/files/{id}/{enc}"), "name": name });
             }
-            if let Some((id, title, _)) = posts.get(k) {
-                v["post"] = serde_json::json!({ "id": id, "title": title });
+            if let Some((id, title, kind)) = posts.get(k) {
+                v["post"] = serde_json::json!({ "id": id, "title": title, "kind": kind });
             }
             if let Some(list) = can.remove(k) {
                 v["variants"] = serde_json::json!(list);
@@ -280,28 +287,22 @@ pub async fn textures_of(slots: &[Slot]) -> Vec<serde_json::Value> {
     out
 }
 
-/// Textures' posts by id (`<replaces>`'s, in its order): each `{id,
-/// title, key, picture}` (gone ones left out).
-pub async fn texture_posts(ids: &[mongodb::bson::oid::ObjectId]) -> Vec<serde_json::Value> {
-    use futures_util::TryStreamExt;
-    let Some(db) = crate::db() else { return Vec::new() };
-    if ids.is_empty() {
-        return Vec::new();
-    }
-    let Ok(cur) = db.collection::<Document>("post").find(doc! { "_id": { "$in": ids }, "deleted": { "$exists": false } }).projection(doc! { "title": 1, "files": 1, "gamepaths": 1 }).await else { return Vec::new() };
-    let posts: Vec<Document> = cur.try_collect().await.unwrap_or_default();
-    let files: Vec<String> = posts.iter().flat_map(|p| p.get_array("files").into_iter().flatten().filter_map(Bson::as_str).map(String::from)).collect();
-    let by_id: HashMap<String, String> = crate::files::by_ids(&files).await.iter().filter_map(|f| Some((f.get_str("_id").ok()?.to_string(), f.get_str("sha256").ok()?.to_string()))).collect();
+/// What a texture can stand for (`<replaces>`: the textures `keys`, in
+/// its order): each `{id, title, key, picture, gamepaths}`, its post's
+/// `id` and `title` (a texture in no post: left out).
+pub async fn texture_posts(keys: &[String]) -> Vec<serde_json::Value> {
+    let posts = posts_of(keys).await;
     let mut out = Vec::new();
-    for id in ids {
-        let Some(p) = posts.iter().find(|p| p.get_object_id("_id").ok() == Some(*id)) else { continue };
-        let key = p.get_array("files").into_iter().flatten().filter_map(Bson::as_str).find_map(|f| by_id.get(f));
-        let picture = match key {
-            Some(k) => texture_url(k).await,
-            None => None,
+    for k in keys {
+        let Some((id, title, kind)) = posts.get(k) else { continue };
+        let path = crate::game_files::path(k);
+        // In its model's post: called by its file too.
+        let title = match path.filter(|_| kind == "model").and_then(|p| p.rsplit('\\').next()) {
+            Some(f) => format!("{title}: {f}"),
+            None => title.clone(),
         };
-        let gamepaths: Vec<&str> = p.get_array("gamepaths").into_iter().flatten().filter_map(Bson::as_str).collect();
-        out.push(serde_json::json!({ "id": id.to_hex(), "title": p.get_str("title").unwrap_or(""), "key": key, "picture": picture, "gamepaths": gamepaths }));
+        let gamepaths: Vec<String> = path.and_then(|p| path_key(p).ok()).into_iter().collect();
+        out.push(serde_json::json!({ "id": id, "title": title, "key": k, "picture": texture_url(k).await, "gamepaths": gamepaths }));
     }
     out
 }
@@ -379,6 +380,16 @@ pub async fn used(key: &str) -> bool {
         }
     }
     false
+}
+
+/// What the asset `key` is (`texture`, `model`): the store's, or the
+/// game's nobody sent yet (known all the same); none: no such asset.
+pub async fn kind(key: &str) -> Option<String> {
+    if let Some(r) = record(key).await {
+        return r.get_str("kind").ok().map(String::from);
+    }
+    let path = path_key(crate::game_files::path(key)?).ok()?;
+    Some(if path.starts_with("t:") { "texture" } else { "model" }.into())
 }
 
 /// The record of the asset `key`.

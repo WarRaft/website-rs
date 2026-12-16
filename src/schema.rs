@@ -109,6 +109,19 @@ pub fn all() -> Vec<(&'static str, &'static str, Document)> {
             ),
         ),
         (
+            "moved",
+            "A post put into another: its address leads there (moved.rs).",
+            obj(
+                &["_id", "to", "keys", "at"],
+                vec![
+                    ("_id", f(&["objectId"], "the post that was")),
+                    ("to", f(&["objectId"], "the post it is in now")),
+                    ("keys", list(&["string"], "the assets it had: which of the other's a <replaces> of it means")),
+                    ("at", f(&["date"], "when")),
+                ],
+            ),
+        ),
+        (
             "post_gone",
             "A deleted post, restorable for 30 days, then swept with its tails (history.rs).",
             obj(

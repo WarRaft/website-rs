@@ -22,11 +22,14 @@ use serde_json::{Value, json};
 use crate::http::{Reply, Req};
 
 /// The models' views kept, newest last.
-static KEPT: Mutex<Vec<((String, i64), bytes::Bytes)>> = Mutex::new(Vec::new());
+static KEPT: Mutex<Vec<((String, i64), std::sync::Arc<Made>)>> = Mutex::new(Vec::new());
 const KEEP: usize = 32;
 /// Frames baked a second, at most frames an animation (the extension's
 /// viewer's `RATE`).
 const RATE: mdx_rs::view::anim::Rate = mdx_rs::view::anim::Rate::Play(60.0, 1800);
+
+/// A model made ([`made`]).
+type Made = (Value, Vec<String>, Vec<u8>);
 
 /// A store key: 64 hex digits.
 fn is_key(k: &str) -> bool {
@@ -46,41 +49,51 @@ pub async fn view(req: &Req, key: &str) -> Reply {
     };
     let kept_as = (worn.iter().map(|s| format!("{key} {}={}:{}", s.slot, s.name, s.key.as_deref().unwrap_or(""))).collect::<Vec<_>>().join("\n"), seq);
     let kept_as = if kept_as.0.is_empty() { (key.to_string(), seq) } else { kept_as };
-    if let Some(b) = KEPT.lock().unwrap().iter().find(|(k, _)| *k == kept_as).map(|(_, b)| b.clone()) {
-        return Reply::new(200, "application/octet-stream", b).header("Cache-Control", "public, max-age=3600".into());
-    }
-    let Some(db) = crate::db() else { return Reply::error(503, "no database") };
-    if !matches!(db.collection::<Document>("asset").find_one(doc! { "_id": key, "kind": "model" }).await, Ok(Some(_))) {
-        return Reply::error(404, "no such model");
-    }
-    let Ok(bytes) = tokio::fs::read(crate::files::path_of(key)).await else { return Reply::error(404, "the model's file is gone") };
-    // Each place its asset's key, so the textures drawn say which they are.
-    let names: HashMap<String, String> = worn.iter().map(|s| (s.slot.clone(), s.key.as_ref().map_or(s.name.clone(), |k| format!("{k}.{}", if s.slot.starts_with('e') { "mdx" } else { "blp" })))).collect();
     let paths_of: HashMap<String, String> = worn.iter().filter_map(|s| Some((s.key.clone()?, s.path()))).collect();
-    let made = tokio::task::spawn_blocking(move || made(&crate::assets::dressed(&bytes, |at| names.get(at).cloned()).ok_or("not read")?, seq)).await;
-    let Ok(Ok((mut info, paths, objects))) = made else { return Reply::error(422, "not a model the viewer reads") };
-    info["textures"] = json!(textures(&paths, &paths_of).await);
+    let kept = KEPT.lock().unwrap().iter().find(|(k, _)| *k == kept_as).map(|(_, m)| m.clone());
+    let m = match kept {
+        Some(m) => m,
+        None => {
+            let Some(db) = crate::db() else { return Reply::error(503, "no database") };
+            if !matches!(db.collection::<Document>("asset").find_one(doc! { "_id": key, "kind": "model" }).await, Ok(Some(_))) {
+                return Reply::error(404, "no such model");
+            }
+            let Ok(bytes) = tokio::fs::read(crate::files::path_of(key)).await else { return Reply::error(404, "the model's file is gone") };
+            // Each place its asset's key, so the textures drawn say which they are.
+            let names: HashMap<String, String> = worn.iter().map(|s| (s.slot.clone(), s.key.as_ref().map_or(s.name.clone(), |k| format!("{k}.{}", if s.slot.starts_with('e') { "mdx" } else { "blp" })))).collect();
+            let made = tokio::task::spawn_blocking(move || made(&crate::assets::dressed(&bytes, |at| names.get(at).cloned()).ok_or("not read")?, seq)).await;
+            let Ok(Ok(m)) = made else { return Reply::error(422, "not a model the viewer reads") };
+            let m = std::sync::Arc::new(m);
+            let mut kept = KEPT.lock().unwrap();
+            kept.retain(|(k, _)| *k != kept_as);
+            kept.push((kept_as, m.clone()));
+            if kept.len() > KEEP {
+                kept.remove(0);
+            }
+            m
+        }
+    };
+    // Its textures as they are now (a skin posted since is among them).
+    let (info, paths, objects) = &*m;
+    let mut info = info.clone();
+    info["textures"] = json!(textures(paths, &paths_of).await);
     let info = info.to_string();
     let mut out = Vec::with_capacity(4 + info.len() + objects.len());
     out.extend_from_slice(&(info.len() as u32).to_le_bytes());
     out.extend_from_slice(info.as_bytes());
-    out.extend_from_slice(&objects);
-    let out = bytes::Bytes::from(out);
-    {
-        let mut kept = KEPT.lock().unwrap();
-        kept.retain(|(k, _)| *k != kept_as);
-        kept.push((kept_as, out.clone()));
-        if kept.len() > KEEP {
-            kept.remove(0);
-        }
+    out.extend_from_slice(objects);
+    // Asked again each time, sent only if it's another (a bundle edited).
+    let tag = format!("\"{}\"", &crate::files::sha_hex(&out)[..32]);
+    if req.header("if-none-match").is_some_and(|t| t.trim_start_matches("W/") == tag) {
+        return Reply::new(304, "application/octet-stream", "").header("ETag", tag).header("Cache-Control", "no-cache".into());
     }
-    Reply::new(200, "application/octet-stream", out).header("Cache-Control", "public, max-age=3600".into())
+    Reply::new(200, "application/octet-stream", out).header("ETag", tag).header("Cache-Control", "no-cache".into())
 }
 
 /// The model drawn at its animation `seq` (-1: its Stand, else its
 /// first): the JSON's start (its animations, which is shown), the
 /// textures' paths in their order, the `OBJECTS` body.
-fn made(bytes: &[u8], seq: i64) -> Result<(Value, Vec<String>, Vec<u8>), String> {
+fn made(bytes: &[u8], seq: i64) -> Result<Made, String> {
     use mdx_rs::view;
     let m = mdx_rs::parse_file(bytes).map_err(|e| e.to_string())?;
     let seqs = m.sequences();
@@ -110,7 +123,10 @@ fn made(bytes: &[u8], seq: i64) -> Result<(Value, Vec<String>, Vec<u8>), String>
     let textures: Vec<view::Texture> = paths.iter().map(|p| view::Texture { path: p.clone(), ..Default::default() }).collect();
     let objects = view::encode_objects(0, 0, &textures, &[model], &[]);
     let sequences: Vec<Value> = seqs.iter().map(|s| json!({ "name": s.name.text(), "start": s.start, "end": s.end, "looping": s.flags & 1 == 0 })).collect();
-    Ok((json!({ "sequences": sequences, "sequence": chosen }), paths, objects))
+    // A portrait's own camera: what the game shows it by.
+    let portrait = seqs.iter().any(|s| s.name.text().to_ascii_lowercase().starts_with("portrait"));
+    let camera = m.cameras().into_iter().next().filter(|_| portrait).map(|c| json!({ "position": c.position, "target": c.target, "fov": c.field_of_view }));
+    Ok((json!({ "sequences": sequences, "sequence": chosen, "camera": camera }), paths, objects))
 }
 
 /// What the model is asked dressed in: `file=<id>` an upload of it,
@@ -123,7 +139,7 @@ async fn worn(req: &Req, key: &str) -> Option<Vec<crate::assets::Slot>> {
     }
     let post = mongodb::bson::oid::ObjectId::parse_str(req.query("post")?).ok()?;
     let n: usize = req.query("bundle").and_then(|n| n.parse().ok()).unwrap_or(0);
-    let p = crate::db()?.collection::<Document>("post").find_one(doc! { "_id": post }).await.ok()??;
+    let p = crate::moved::post(post).await.ok()??;
     let b = crate::bundles::of_post(&p).into_iter().nth(n)?;
     let (model, slots) = crate::bundles::dressed(&b, req.query("portrait").as_deref() == Some("1")).await?;
     (model == key).then_some(slots)
@@ -148,8 +164,8 @@ async fn textures(paths: &[String], named: &HashMap<String, String>) -> Vec<Valu
             continue;
         };
         let mut v = json!({ "path": named.get(&k).unwrap_or(p), "picture": crate::assets::texture_url(&k).await, "key": k });
-        if let Some((id, title, _)) = posts.get(&k) {
-            v["post"] = json!({ "id": id, "title": title });
+        if let Some((id, title, kind)) = posts.get(&k) {
+            v["post"] = json!({ "id": id, "title": title, "kind": kind });
         }
         if let Some(list) = can.remove(&k) {
             v["variants"] = json!(list);

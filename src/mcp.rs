@@ -115,8 +115,8 @@ fn write_tools() -> Value {
         {
             "name": "delete_post",
             "title": "Delete a WarRaft post",
-            "description": "The user's own post deleted (its answers stay). Only when the user asked for it.",
-            "inputSchema": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] },
+            "description": "The user's own post deleted (its answers stay). `into`: what it had is in another of the user's posts now; its address and its answers lead there. Only when the user asked for it.",
+            "inputSchema": { "type": "object", "properties": { "id": { "type": "string" }, "into": { "type": "string", "description": "The post it is in now (its id)" } }, "required": ["id"] },
             "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": true },
         },
         {
@@ -764,7 +764,11 @@ async fn call(name: &str, args: &Value, site: &str, who: As<'_>) -> Result<Value
         "import_docs" => import_docs(args, site, who).await,
         "delete_post" => {
             let id = post_id("id")?;
-            let req = who.req(&format!("posts/{id}"), &[]).with(hyper::Method::DELETE, "");
+            let into: Vec<(&str, String)> = match args["into"].as_str().filter(|i| !i.is_empty()) {
+                Some(_) => vec![("into", post_id("into")?)],
+                None => Vec::new(),
+            };
+            let req = who.req(&format!("posts/{id}"), &into).with(hyper::Method::DELETE, "");
             reply(&format!("posts/{id}"), req).await?;
             Ok(json!({ "deleted": id }))
         }

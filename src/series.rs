@@ -242,7 +242,8 @@ pub async fn sync(id: ObjectId) {
 /// again.
 pub async fn linking(id: ObjectId) {
     let Some(c) = crate::db().map(|d| d.collection::<Document>("post")) else { return };
-    let Ok(cur) = c.find(doc! { "$or": [{ "book_links": id }, { "book_links": mongodb::bson::Bson::Null }] }).projection(doc! { "_id": 1 }).await else { return };
+    // (A null in it: `null` alone would be every post without the field.)
+    let Ok(cur) = c.find(doc! { "$or": [{ "book_links": id }, { "book_links": { "$type": "null" } }] }).projection(doc! { "_id": 1 }).await else { return };
     for d in cur.try_collect::<Vec<_>>().await.unwrap_or_default() {
         if let Ok(b) = d.get_object_id("_id") {
             sync(b).await;

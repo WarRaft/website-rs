@@ -144,7 +144,7 @@ fn decode(s: &str) -> String {
 /// its preview, else its minimap, else its first picture.
 async fn post(id: &str, lang: &str) -> Option<Embed> {
     let db = crate::db()?;
-    let p = db.collection::<Document>("post").find_one(doc! { "_id": ObjectId::parse_str(id).ok()? }).await.ok()??;
+    let p = crate::moved::post(ObjectId::parse_str(id).ok()?).await.ok()??;
     let author = p.get_str("author").unwrap_or("");
     let poster = match db.collection::<Document>("user").find_one(doc! { "_id": author }).await {
         Ok(Some(u)) => u.get_str("global_name").or_else(|_| u.get_str("username")).unwrap_or("").to_string(),

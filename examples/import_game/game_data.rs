@@ -20,6 +20,8 @@ pub struct Info {
     pub tags: BTreeSet<String>,
     /// Others that use it too (their names).
     pub also: Vec<String>,
+    /// Its button in the game (`Art`: a path, lowercase, with its extension).
+    pub icon: Option<String>,
 }
 
 /// A profile (`[id]` sections of `Key=Value`), several files over each
@@ -176,6 +178,13 @@ pub fn infos(read: impl Fn(&str) -> Option<Vec<u8>>) -> HashMap<String, Info> {
         units.add(&text(&format!("Units\\{race}UnitStrings.txt")));
     }
 
+    // Their buttons (`Art`, the first of several).
+    let mut func = Profile::default();
+    for race in ["Human", "Orc", "Undead", "NightElf", "Neutral", "Campaign"] {
+        func.add(&text(&format!("Units\\{race}UnitFunc.txt")));
+    }
+    let mut icons: HashMap<String, Vec<(String, String)>> = HashMap::new();
+
     // (Each a model's, in order: units first, by id.)
     let mut found: BTreeMap<String, Vec<(String, String, BTreeSet<String>)>> = BTreeMap::new();
     let mut add = |path: String, title: String, about: String, tags: BTreeSet<String>| found.entry(path).or_default().push((title, about, tags));
@@ -207,6 +216,10 @@ pub fn infos(read: impl Fn(&str) -> Option<Vec<u8>>) -> HashMap<String, Info> {
         let proper = units.get(id, "propernames").map(|n| plain(n.split(',').next().unwrap_or(""))).unwrap_or_default();
         let name = if hero && r.get("campaign") == "1" && !proper.is_empty() && proper != name { format!("{proper} ({name})") } else { name };
         let path = path_of(r.get("file"));
+        if let Some(art) = func.get(id, "art").map(|a| a.split(',').next().unwrap_or("").trim().replace('/', "\\").to_lowercase()).filter(|a| !a.is_empty()) {
+            let art = if art.ends_with(".blp") || art.ends_with(".tga") { art } else { format!("{art}.blp") };
+            icons.entry(path.clone()).or_default().push((name.clone(), art));
+        }
         add(path.clone(), name.clone(), about, tags.clone());
         let mut portrait = tags;
         portrait.insert("portrait".into());
@@ -261,9 +274,27 @@ pub fn infos(read: impl Fn(&str) -> Option<Vec<u8>>) -> HashMap<String, Info> {
                 }
                 info.tags.extend(tags);
             }
+            // The button of the one it's named after.
+            info.icon = icons.get(&path).and_then(|l| l.iter().find(|(n, _)| *n == info.title).or(l.first())).map(|(_, a)| a.clone());
             (path, info)
         })
         .collect()
+}
+
+/// The portraits the destructables' table gives (`portraitmodel`): whose
+/// (a model's path: its portrait's), each variation's.
+pub fn portraits(read: impl Fn(&str) -> Option<Vec<u8>>) -> BTreeMap<String, String> {
+    let t = Slk::read(&read("Units\\DestructableData.slk").map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default());
+    let mut out = BTreeMap::new();
+    for r in t.rows().filter(|r| !r.get("portraitmodel").is_empty() && !r.get("file").is_empty()) {
+        let (model, portrait) = (path_of(r.get("file")), path_of(r.get("portraitmodel")));
+        let stem = model.strip_suffix(".mdx").unwrap_or(&model).to_string();
+        let n: usize = r.get("numVar").parse().unwrap_or(1).max(1);
+        for m in std::iter::once(model.clone()).chain((0..n).map(|i| format!("{stem}{i}.mdx"))) {
+            out.entry(m).or_insert_with(|| portrait.clone());
+        }
+    }
+    out
 }
 
 /// The models `names` the tables don't name, named after one they do:
@@ -299,7 +330,7 @@ pub fn fill(infos: &mut HashMap<String, Info>, names: &[String]) {
                 if what.contains("portrait") {
                     tags.insert("portrait".into());
                 }
-                Info { title: format!("{} ({what})", i.title), about: String::new(), tags, also: Vec::new() }
+                Info { title: format!("{} ({what})", i.title), about: String::new(), tags, also: Vec::new(), icon: if what.contains("portrait") { None } else { i.icon.clone() } }
             }
             None => {
                 let folder = l.split('\\').nth(2).unwrap_or("");
@@ -313,7 +344,7 @@ pub fn fill(infos: &mut HashMap<String, Info>, names: &[String]) {
                 // Its corners' heights and its variation: CliffsCCAC0 → CCAC 0.
                 let code: String = file.chars().rev().take_while(|c| c.is_ascii_digit()).collect::<String>().chars().rev().collect();
                 let corners: String = file[..file.len() - code.len()].chars().rev().take_while(|c| c.is_ascii_uppercase()).collect::<String>().chars().rev().collect();
-                Info { title: format!("{what} {corners} {code}").trim().to_string(), about: String::new(), tags: BTreeSet::from([kind.to_string(), "terrain".to_string()]), also: Vec::new() }
+                Info { title: format!("{what} {corners} {code}").trim().to_string(), about: String::new(), tags: BTreeSet::from([kind.to_string(), "terrain".to_string()]), also: Vec::new(), icon: None }
             }
         };
         infos.insert(l, info);

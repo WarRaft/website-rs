@@ -9,7 +9,7 @@
 //! shows it changed.
 
 use crate::http::{Reply, Req};
-use mongodb::bson::{Document, doc, oid::ObjectId};
+use mongodb::bson::oid::ObjectId;
 use serde_json::json;
 
 /// A heading's words as an anchor: lower case, joined by `-` (md.mjs's `slug`).
@@ -38,8 +38,7 @@ pub fn section(body: &str, anchor: &str) -> Option<(String, String)> {
 /// text}`, the part (404: no such post or heading).
 pub async fn get(req: &Req) -> Reply {
     let Some(id) = req.query("id").and_then(|i| ObjectId::parse_str(&i).ok()) else { return Reply::error(400, "id: a post's") };
-    let Some(db) = crate::db() else { return Reply::error(503, "no database") };
-    let Ok(Some(p)) = db.collection::<Document>("post").find_one(doc! { "_id": id }).await else { return Reply::error(404, "no such post") };
+    let Ok(Some(p)) = crate::moved::post(id).await else { return Reply::error(404, "no such post") };
     let text = p.get_str("text").unwrap_or("");
     let body = crate::meta::parse(text).map(|m| m.body).unwrap_or_else(|_| text.to_string());
     match section(&body, &req.query("h").unwrap_or_default()) {

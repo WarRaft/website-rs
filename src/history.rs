@@ -440,6 +440,7 @@ pub async fn restore(req: &Req, id: &str) -> Reply {
         Err(_) => return Reply::error(500, "the database"),
     }
     let _ = r.update_many(doc! { "post": id }, doc! { "$unset": { "gone": "" } }).await;
+    crate::moved::back(id).await;
     crate::series::sync(id).await;
     crate::series::linking(id).await;
     let _ = g.delete_one(doc! { "_id": id }).await;
@@ -504,6 +505,7 @@ pub async fn sweep() {
             let b = proposals.delete_many(doc! { "from": id, "state": "open" }).await;
             let c = r.delete_many(doc! { "post": id }).await;
             let d = crate::reports::forget(id).await;
+            crate::moved::forget(id).await;
             crate::series::linking(id).await;
             if a.is_err() || b.is_err() || c.is_err() || !d {
                 continue;

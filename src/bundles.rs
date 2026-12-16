@@ -225,9 +225,11 @@ impl Bundle {
     async fn check(&self) -> Result<(), String> {
         let mut records = std::collections::HashMap::new();
         for k in self.keys() {
-            // A texture of the game's nobody sent yet: known all the same.
-            let game = || crate::game_files::path(&k).filter(|p| crate::assets::path_key(p).is_ok_and(|p| p.starts_with("t:"))).map(|_| doc! { "kind": "texture" });
-            let Some(r) = crate::assets::record(&k).await.or_else(game) else { return Err(format!("<bundle>: {k}: no such asset (a file uploaded as one: its `asset`)")) };
+            let r = match crate::assets::record(&k).await {
+                Some(r) => Some(r),
+                None => crate::assets::kind(&k).await.map(|kind| doc! { "kind": kind }),
+            };
+            let Some(r) = r else { return Err(format!("<bundle>: {k}: no such asset (a file uploaded as one: its `asset`)")) };
             records.insert(k, r);
         }
         let kind = |k: &String| records.get(k).and_then(|r| r.get_str("kind").ok()).unwrap_or("").to_string();

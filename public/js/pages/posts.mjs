@@ -86,18 +86,20 @@ function alikeOf(p) {
  * more beside it): the one picked in the viewer.
  */
 function bundled(p, variants) {
+    // Its buttons in the game (a variant's `icon`), beside its name.
+    const pic = b => b.icon_picture ? h('img.bundle-icon', {src: b.icon_picture, alt: '', width: 24, height: 24}) : null
     const all = variants.flatMap(b => [
-        {name: b.name ?? p.title ?? '…', key: b.model, worn: `post=${p.id}&bundle=${b.n}`},
+        {name: b.name ?? p.title ?? '…', icon: pic(b), key: b.model, worn: `post=${p.id}&bundle=${b.n}`},
         ...(b.portrait ? [{name: `${b.name ?? p.title ?? '…'} · ${tr('портрет')}`, key: b.portrait, worn: `post=${p.id}&bundle=${b.n}&portrait=1`}] : []),
     ])
     const place = h('div')
     const show = v => {
-        place.replaceChildren(modelViewer(v.key, null, v.worn))
+        place.replaceChildren(modelViewer(v.key, v === all[0] ? (p.animation ?? p.preview)?.url : null, v.worn))
         buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(all[i] === v)))
     }
-    const buttons = all.map(v => h('button.small', {type: 'button', 'aria-pressed': 'false', onclick: () => show(v)}, v.name))
+    const buttons = all.map(v => h('button.small', {type: 'button', 'aria-pressed': 'false', onclick: () => show(v)}, v.icon, v.name))
     show(all[0])
-    return h('div', {}, all.length > 1 ? h('div.buttons', {}, ...buttons) : null, place)
+    return h('div', {}, all.length > 1 || all[0].icon ? h('div.buttons', {}, ...buttons) : null, place)
 }
 
 /**
@@ -360,7 +362,7 @@ function keepInPlace(el, top) {
 /** A model's textures (assets.rs): each a small tile (its post's, else its path). */
 function texturesOf(p) {
     // A model the viewer draws: its textures are its (with their variants).
-    if (!p.textures?.length || p.files?.some(f => f.asset && /\.(mdx|mdl)$/i.test(f.name))) return null
+    if (!p.textures?.length || p.bundles?.some(b => b.model) || p.files?.some(f => f.asset && /\.(mdx|mdl)$/i.test(f.name))) return null
     return h('section.asset-links', {}, h('h3.text-muted', {}, tr('Текстуры')),
         h('div.tiles.small', {}, ...p.textures.map(x => {
             const body = [h('span.tile-pic', {}, x.picture ? h('img', {src: x.picture, alt: '', loading: 'lazy'}) : icon('image')), h('span.tile-title', {}, x.post?.title ?? x.path ?? '…')]
@@ -600,6 +602,11 @@ export async function post(main, id) {
         return
     }
     const p = v.post
+    // Put into another since (src/moved.rs): that one's address.
+    if (p.id !== id) {
+        history.replaceState(history.state, '', `/post/${p.id}${location.search}${location.hash}`)
+        id = p.id
+    }
     const title = p.shown?.title ?? p.title
     document.title = `${title ?? tr('Пост')} · WarRaft`
     // A book's (its sidebar): its tree beside the page.

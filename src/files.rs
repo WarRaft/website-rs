@@ -731,7 +731,7 @@ pub async fn release(id: &str, sha: &str) {
 /// the old asset is still there, and it's done again.
 pub async fn rekey(old: &str, made: crate::assets::Made, slots: &[crate::assets::Slot]) -> Result<(), &'static str> {
     let (Some(c), Some(b)) = (files(), blobs()) else { return Err("no database") };
-    let _lock = disk().lock().await;
+    // (No lock: at start only, nothing else writes.)
     let (sha, len) = (made.key.clone(), made.bytes.len() as i64);
     if sha != old {
         let dest = path_of(&sha);

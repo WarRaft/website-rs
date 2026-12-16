@@ -81,7 +81,9 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
         let mut animation = None;
         if preview.is_none() && p.get_str("kind") == Ok("model") {
             let keys: Vec<String> = all.iter().filter_map(|f| f["asset"].as_str().map(String::from)).collect();
-            if let Some((still, anim)) = crate::previews::of(&keys).await.into_values().next() {
+            let mut made = crate::previews::of(&keys).await;
+            // (The first model's that has one: the model before its portrait.)
+            if let Some((still, anim)) = keys.iter().find_map(|k| made.remove(k)) {
                 let ids: Vec<Bson> = std::iter::once(&still).chain(&anim).cloned().map(Bson::String).collect();
                 let got = crate::files::json_of(&ids).await;
                 let find = |id: &str| got.iter().find(|f| f["id"].as_str() == Some(id)).cloned();
@@ -201,8 +203,14 @@ pub async fn link_names(asked: &[(String, String)]) -> std::collections::HashMap
     let projection = if texts { doc! { "title": 1, "text": 1 } } else { doc! { "title": 1 } };
     let Ok(cur) = db.collection::<Document>("post").find(doc! { "_id": { "$in": ids } }).projection(projection).await else { return out };
     let found: Vec<Document> = cur.try_collect().await.unwrap_or_default();
+    let mut elsewhere: std::collections::HashMap<&str, Document> = std::collections::HashMap::new();
+    for (id, _) in asked.iter().filter(|(id, _)| !found.iter().any(|p| p.get_object_id("_id").is_ok_and(|o| o.to_hex() == *id))) {
+        if let Some(o) = oid(id) && !elsewhere.contains_key(id.as_str()) && let Ok(Some(p)) = crate::moved::post(o).await {
+            elsewhere.insert(id, p);
+        }
+    }
     for (id, anchor) in asked {
-        let Some(p) = found.iter().find(|p| p.get_object_id("_id").is_ok_and(|o| o.to_hex() == *id)) else { continue };
+        let Some(p) = found.iter().find(|p| p.get_object_id("_id").is_ok_and(|o| o.to_hex() == *id)).or(elsewhere.get(id.as_str())) else { continue };
         let Ok(title) = p.get_str("title") else { continue };
         let name = if anchor.is_empty() {
             title.to_string()
@@ -347,7 +355,9 @@ const THREAD: usize = 1000;
 pub async fn one(req: &Req, id: &str) -> Reply {
     let lang = crate::tags::lang(req);
     let (Some(c), Some(id)) = (posts(), oid(id)) else { return Reply::error(404, "no such post") };
-    let Ok(Some(post)) = c.find_one(doc! { "_id": id }).await else { return Reply::error(404, "no such post") };
+    // (One put into another since: that one, its own id in it.)
+    let Ok(Some(post)) = crate::moved::post(id).await else { return Reply::error(404, "no such post") };
+    let id = post.get_object_id("_id").unwrap_or(id);
     let answered: Vec<Bson> = post.get_array("answers").cloned().unwrap_or_default();
     let Ok(to) = find(doc! { "_id": { "$in": answered } }, false).await else { return Reply::error(500, "the database") };
     // A level at a time: the answers to the last level's posts.
@@ -382,7 +392,7 @@ pub async fn one(req: &Req, id: &str) -> Reply {
     // Its contents' posts (folded in its thread).
     let contents: Vec<String> = crate::series::items(&post).await.into_iter().flatten().map(|i| i.to_hex()).collect();
     let shown = shown(&post, req).await;
-    let replaces_posts: Vec<ObjectId> = post.get_array("replaces_posts").into_iter().flatten().filter_map(Bson::as_object_id).collect();
+    let replaces_keys: Vec<String> = post.get_array("replaces").into_iter().flatten().filter_map(Bson::as_str).map(String::from).collect();
     let bundles = crate::bundles::json(&post).await;
     let mut post = to_json(vec![post], &lang).await[0].clone();
     post["bundles"] = bundles;
@@ -404,7 +414,7 @@ pub async fn one(req: &Req, id: &str) -> Reply {
             // What it can stand for, and what can stand for it (`<replaces>`).
             let mut can = crate::assets::replacements(&keys).await;
             post["replaced_by"] = json!(keys.iter().flat_map(|k| can.remove(k).unwrap_or_default()).collect::<Vec<_>>());
-            let replaces = crate::assets::texture_posts(&replaces_posts).await;
+            let replaces = crate::assets::texture_posts(&replaces_keys).await;
             // The models of what it stands for: used so, in its place
             // (`instead`, the viewer's `skin` to show it on them).
             for r in &replaces {
@@ -824,7 +834,7 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
     let mut answers: Vec<ObjectId> = Vec::new();
     for a in &m.reply {
         let Some(id) = oid(a) else { return Err(Reply::error(400, &format!("<reply>: {a} isn't a post's id"))) };
-        answers.push(id);
+        answers.push(crate::moved::to(id).await.map_or(id, |(to, _)| to));
     }
     answers.sort();
     answers.dedup();
@@ -894,8 +904,9 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
         }
     }
     post.insert("gamepaths", gamepaths);
-    // The textures it can stand for (`<replaces>`: their posts): their
-    // files' keys, a model's texture found by its key (assets.rs).
+    // The textures it can stand for (`<replaces>`: a texture's post, a
+    // post with one texture, or the texture's key): their keys, a
+    // model's texture found by its key (assets.rs).
     let (mut replaces, mut replaces_posts) = (Vec::<String>::new(), Vec::<ObjectId>::new());
     if !m.replaces.is_empty() && !m.texture {
         return Err(Reply::error(400, "<replaces>: a texture's post (<texture></texture>) only"));
@@ -904,17 +915,42 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
         // Its id, or its address (…/post/<id>).
         let id = id.split('#').next().unwrap_or(id).trim_end_matches('/');
         let id = id.rsplit('/').next().unwrap_or(id);
-        let Some(o) = oid(id) else { return Err(Reply::error(400, &format!("<replaces>{id}: a texture's post (its id)"))) };
-        let Ok(Some(t)) = c.find_one(doc! { "_id": o, "kind": "texture", "deleted": { "$exists": false } }).await else {
-            return Err(Reply::error(400, &format!("<replaces>{id}: no texture's post with that id")));
+        let key = id.to_ascii_lowercase();
+        let (keys, at) = if crate::files::is_sha(&key) {
+            if crate::assets::kind(&key).await.as_deref() != Some("texture") {
+                return Err(Reply::error(400, &format!("<replaces>{id}: no such texture")));
+            }
+            let at = crate::assets::posts_of(std::slice::from_ref(&key)).await.remove(&key).and_then(|(id, ..)| oid(&id));
+            (vec![key], at)
+        } else {
+            let Some(o) = oid(id) else { return Err(Reply::error(400, &format!("<replaces>{id}: a texture's post (its id), or the texture's key"))) };
+            match crate::moved::to(o).await {
+                // A texture's post put into its model's: that texture.
+                Some((to, keys)) if !keys.is_empty() => (keys, Some(to)),
+                _ => {
+                    let Ok(Some(t)) = c.find_one(doc! { "_id": o, "kind": { "$in": ["model", "texture"] }, "deleted": { "$exists": false } }).await else {
+                        return Err(Reply::error(400, &format!("<replaces>{id}: no texture's post with that id")));
+                    };
+                    let files: Vec<String> = t.get_array("files").into_iter().flatten().filter_map(Bson::as_str).map(String::from).collect();
+                    let mut keys = Vec::new();
+                    for f in crate::files::by_ids(&files).await {
+                        if f.get_str("as") == Ok("asset") && let Ok(k) = f.get_str("sha256") && !f.contains_key("slots") {
+                            keys.push(k.to_string());
+                        }
+                    }
+                    if t.get_str("kind") == Ok("model") && keys.len() != 1 {
+                        return Err(Reply::error(400, &format!("<replaces>{id}: a model's post with {} textures: say which, by the texture's key (its page's `textures`)", keys.len())));
+                    }
+                    (keys, Some(o))
+                }
+            }
         };
-        let files: Vec<String> = t.get_array("files").into_iter().flatten().filter_map(Bson::as_str).map(String::from).collect();
-        for f in crate::files::by_ids(&files).await {
-            if f.get_str("as") == Ok("asset") && let Ok(k) = f.get_str("sha256") && !replaces.iter().any(|x| x == k) {
-                replaces.push(k.to_string());
+        for k in keys {
+            if !replaces.contains(&k) {
+                replaces.push(k);
             }
         }
-        if !replaces_posts.contains(&o) {
+        if let Some(o) = at && !replaces_posts.contains(&o) {
             replaces_posts.push(o);
         }
     }
@@ -988,6 +1024,20 @@ pub async fn delete(req: &Req, id: &str) -> Reply {
     let Ok(Some(p)) = c.find_one(doc! { "_id": id }).await else { return Reply::error(404, "no such post") };
     if p.get_str("author") != Ok(user.id.as_str()) && !user.can(crate::roles::Right::DeletePosts) {
         return Reply::error(403, "not yours");
+    }
+    // Put into another post (`?into=`): its address leads there (moved.rs).
+    if let Some(to) = req.query("into") {
+        let Some(to) = oid(&to).filter(|to| *to != id) else { return Reply::error(400, "into: another post's id") };
+        let Ok(Some(t)) = c.find_one(doc! { "_id": to }).await else { return Reply::error(404, "into: no such post") };
+        if !user.can(crate::roles::Right::Edits) && !crate::authors::writers(&t).await.contains(&user.id) {
+            return Reply::error(403, "into: not yours");
+        }
+        if t.get_array("answers").is_ok_and(|a| a.contains(&Bson::ObjectId(id))) {
+            return Reply::error(400, "into: it answers this one");
+        }
+        if crate::moved::put(&p, to).await.is_err() {
+            return Reply::error(500, "the database");
+        }
     }
     // Kept first (a crash between: kept and still there, not lost).
     if let Err(r) = crate::history::deleting(&p, &user.id).await {

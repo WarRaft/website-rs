@@ -1,25 +1,31 @@
 //! The game's models and textures put into the asset store (README
-//! "Asset store", step 5): Warcraft III 1.26a's unit and doodad models
-//! (`Units\`, `Doodads\`, portraits too) and the textures they name, each
-//! uploaded as an asset marked the game's (`X-As: asset`, `X-Game: 1`:
-//! shown, never given) and not counted in the uploader's room (`exempt`),
-//! each a post of its own: author Blizzard, `<gamepath>` its path, a
-//! model's or a texture's (`<model></model>`, `<texture></texture>`: its
-//! tag with it); a model named, described and tagged as the game's
-//! tables say (game_data.rs: its race, a unit, hero, building, doodad,
-//! destructable, its category and tilesets), a texture by its file, its
-//! tags its models' (the site shows a model's textures and a texture's
-//! models by themselves, their posts' text says nothing of them). The
-//! models as the game has them (their paths the game's: nothing renamed).
+//! "Asset store", "Bundles": "The game's posts"): Warcraft III 1.26a's
+//! unit and doodad models (`Units\`, `Doodads\`), each an element of the
+//! store, one post (elements.rs): the model with its portrait, its icon
+//! and the textures only it has, what goes where in a `<bundle>`; the
+//! same model dressed otherwise (or with another portrait) a `<bundle>`
+//! more. A texture or an icon several have is a post of its own, outside
+//! the store, named by the bundles. Every file uploaded as an asset
+//! marked the game's (`X-As: asset`, `X-Game: 1`: shown, never given) and
+//! not counted in the uploader's room (`exempt`); author Blizzard,
+//! `<gamepath>` every path the post's files are at; a model named,
+//! described and tagged as the game's tables say (game_data.rs), a
+//! texture by its file, its tags its models'.
 //! The uploader needs the rights `game_files` and `files` (a bot's token:
 //! new-bot.sh, its rights given in Administration).
 //!
 //!   cargo run --release --example import_game -- <game folder> <site> <token> <state.json> [limit] [--update]
+//!   cargo run --release --example import_game -- <game folder> --plan
 //!
-//! What's done is kept in `state.json` (a path: its file and post): run
-//! again, it goes on where it stopped; `limit`: at most this many models
-//! this run (a try). `--update`: the posts done already written again as
-//! they'd be written now (those that differ; their uploader's).
+//! What's done is kept in `state.json` (a path: its file and post; the
+//! posts put together): run again, it goes on where it stopped; `limit`:
+//! at most this many posts this run (a try). Posts made before one each
+//! for a model, a portrait, a texture are put together: the model's stays
+//! (its address, its previews), the others are put into it (`DELETE
+//! …?into=`: their addresses lead there). One that somebody else edited
+//! is left as it is with its element, and said. `--update`: the posts
+//! done already written again as they'd be written now (those that
+//! differ). `--plan`: what would be put together, nothing sent.
 
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
@@ -28,6 +34,7 @@ use std::path::Path;
 /// The game's archives, lowest first (a later one's file wins).
 const ARCHIVES: [&str; 4] = ["War3.mpq", "War3x.mpq", "War3xlocal.mpq", "War3Patch.mpq"];
 
+mod elements;
 mod game_data;
 
 struct Game(Vec<storm_rs::MpqArchive>);
@@ -42,15 +49,33 @@ impl Game {
 struct State {
     /// A path as the game names it, lowercase: `[file id, post id]`.
     done: BTreeMap<String, (String, String)>,
+    /// The posts as they are now made (an element's, a shared texture's):
+    /// the first path: the post.
+    #[serde(default)]
+    posts: BTreeMap<String, String>,
+}
+
+/// A post to be: the first path it's known by, its files (a path each,
+/// the first its first), every path in the game they are at.
+struct Want {
+    path: String,
+    files: Vec<String>,
+    paths: Vec<String>,
+    /// Its text but for its files' ids.
+    text: String,
 }
 
 #[tokio::main]
 async fn main() {
     let all: Vec<String> = std::env::args().skip(1).collect();
     let update = all.iter().any(|a| a == "--update");
-    let args: Vec<String> = all.into_iter().filter(|a| a != "--update").collect();
+    let plan = all.iter().any(|a| a == "--plan");
+    let mut args: Vec<String> = all.into_iter().filter(|a| a != "--update" && a != "--plan").collect();
+    if plan {
+        args.resize(4, String::new());
+    }
     let [game, site, token, state_path, rest @ ..] = &args[..] else {
-        eprintln!("usage: import_game <game folder> <site> <token> <state.json> [limit] [--update]");
+        eprintln!("usage: import_game <game folder> <site> <token> <state.json> [limit] [--update] | <game folder> --plan");
         std::process::exit(2);
     };
     let limit: usize = rest.first().and_then(|l| l.parse().ok()).unwrap_or(usize::MAX);
@@ -59,35 +84,26 @@ async fn main() {
         eprintln!("{game}: not 1.26a's folder (War3.mpq, War3x.mpq, War3xlocal.mpq, War3Patch.mpq)");
         std::process::exit(1);
     }
-    let names: std::collections::BTreeSet<String> = archives
-        .iter()
-        .flat_map(|a| a.list_files())
+    // Every path as the game writes it (an archive may have it in another case too: the patch's).
+    let listed: BTreeMap<String, String> = archives.iter().flat_map(|a| a.list_files()).map(|f| (f.to_lowercase().replace('/', "\\"), f.replace('/', "\\"))).collect();
+    let names: std::collections::BTreeSet<String> = listed
+        .values()
+        .cloned()
         .filter(|f| {
-            let l = f.to_ascii_lowercase();
+            let l = f.to_ascii_lowercase().replace('/', "\\");
             (l.starts_with("units\\") || l.starts_with("doodads\\")) && l.ends_with(".mdx")
         })
         .collect();
-    // (A try: only the models under these folders, `IMPORT_ONLY=Units\Human,Doodads\Ashenvale`.)
-    let only: Vec<String> = std::env::var("IMPORT_ONLY").map(|v| v.split(',').map(|p| p.to_ascii_lowercase()).collect()).unwrap_or_default();
-    let names: std::collections::BTreeSet<String> = names.into_iter().filter(|n| only.is_empty() || only.iter().any(|o| n.to_ascii_lowercase().starts_with(o.as_str()))).collect();
     let game = Game(archives);
     let mut infos = game_data::infos(|n| game.read(n));
     game_data::fill(&mut infos, &names.iter().cloned().collect::<Vec<_>>());
-    // Each model's textures (as it names them), and each texture's models.
-    let mut textures_of: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let mut models_of: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for model in &names {
-        let Some(m) = game.read(model).and_then(|b| mdx_rs::parse(&b).ok()) else { continue };
-        let mut list = Vec::new();
-        for (_, path) in mdx_rs::parts::files(&m) {
-            let path = path.replace('/', "\\");
-            let l = path.to_ascii_lowercase();
-            if (l.ends_with(".blp") || l.ends_with(".tga")) && !list.contains(&path) {
-                models_of.entry(l).or_default().push(model.to_ascii_lowercase());
-                list.push(path);
-            }
-        }
-        textures_of.insert(model.to_ascii_lowercase(), list);
+    // Each model without the paths it names, and those; every texture's key.
+    let mut models: Vec<elements::Model> = Vec::new();
+    for path in &names {
+        let Some(mut m) = game.read(path).and_then(|b| mdx_rs::parse(&b).ok()) else { continue };
+        let slots = mdx_rs::parts::undress(&mut m).into_iter().map(|(at, p)| (match at { mdx_rs::parts::Named::Texture(i) => i.to_string(), mdx_rs::parts::Named::EmitterModel(i) => format!("e{i}") }, p.replace('/', "\\"))).collect();
+        let Ok(b) = m.to_bytes() else { continue };
+        models.push(elements::Model { path: path.clone(), key: sha(&b), slots });
     }
     eprintln!("{} of {} models named by the game's tables", names.iter().filter(|n| infos.contains_key(&n.to_ascii_lowercase())).count(), names.len());
     if std::env::var("IMPORT_TAGS").is_ok() {
@@ -106,41 +122,49 @@ async fn main() {
             println!("{n}");
         }
     }
-    // A post's text: a model's as its tables say, a texture's tags its models'.
-    let text_of = |path: &str, file: &str| -> String {
-        let l = path.to_ascii_lowercase();
-        let stem = path.rsplit('\\').next().unwrap_or(path);
-        let model = l.ends_with(".mdx");
-        let (title, about, tags) = if model {
-            match infos.get(&l) {
-                Some(i) => {
-                    let mut about = i.about.clone();
-                    if !i.also.is_empty() {
-                        about = format!("{about}{}Also: {}.", if about.is_empty() { "" } else { "\n\n" }, i.also.join(", "));
-                    }
-                    (i.title.clone(), about, i.tags.iter().cloned().collect::<Vec<_>>())
-                }
-                None => (stem.trim_end_matches(".mdx").trim_end_matches(".MDX").to_string(), String::new(), Vec::new()),
-            }
-        } else {
-            let mut tags = std::collections::BTreeSet::new();
-            for m in models_of.get(&l).into_iter().flatten() {
-                if let Some(i) = infos.get(m) {
-                    tags.extend(i.tags.iter().filter(|t| !matches!(t.as_str(), "portrait" | "campaign")).cloned());
-                }
-            }
-            (stem.to_string(), String::new(), tags.into_iter().collect())
-        };
-        let kind = if model { "model" } else { "texture" };
-        let tags: Vec<String> = tags.iter().map(|t| t.replace(' ', "-")).collect();
-        let tags = tags.join(" ");
-        let mut head = format!("<title>{title}</title>\n<{kind}></{kind}>\n<author>Blizzard</author>\n<gamepath>{path}</gamepath>\n");
-        if !tags.is_empty() {
-            head.push_str(&format!("<tags>{tags}</tags>\n"));
+    // Every texture's key by its path (as the game finds it), and the path as the game has it.
+    let mut keys: HashMap<String, String> = HashMap::new();
+    let mut cased: HashMap<String, String> = listed.into_iter().collect();
+    let wanted = models.iter().flat_map(|m| m.slots.iter().map(|(_, p)| p.clone())).chain(infos.values().filter_map(|i| i.icon.clone()));
+    for p in wanted {
+        let l = p.to_lowercase();
+        if keys.contains_key(&l) {
+            continue;
         }
-        head.push_str(&format!("<files>{file}</files>"));
-        if about.is_empty() { head } else { format!("{head}\n\n{about}") }
-    };
+        let k = if l.ends_with(".blp") || l.ends_with(".tga") {
+            game.read(&l).and_then(|b| blp::key::texture_key(&b).ok())
+        } else {
+            game.read(&format!("{}.mdx", l.trim_end_matches(".mdl").trim_end_matches(".mdx"))).and_then(|b| mdx_rs::parse(&b).ok()).and_then(|mut m| {
+                mdx_rs::parts::undress(&mut m);
+                m.to_bytes().ok()
+            }).map(|b| sha(&b))
+        };
+        if let Some(k) = k {
+            keys.insert(l.clone(), k);
+            cased.entry(l).or_insert(p);
+        }
+    }
+    let elements = elements::elements(&models, &infos, &game_data::portraits(|n| game.read(n)), &|p| keys.get(p).cloned());
+    if plan {
+        print_plan(&elements, &infos, &models, &keys);
+        for w in wants(&elements, &infos, &models, &keys, &cased).iter().filter(|w| std::env::var("IMPORT_TEXT").is_ok_and(|t| w.path.contains(&t.to_lowercase()))) {
+            println!("\n--- {} {:?}\n{}", w.path, w.files, w.text);
+        }
+        return;
+    }
+    let missed: Vec<&String> = { let all: std::collections::HashSet<&String> = elements.iter().flat_map(|e| &e.variants).flat_map(|v| std::iter::once(&v.model).chain(&v.portrait).chain(&v.same)).collect(); names.iter().filter(|n| !all.contains(&n.to_lowercase())).collect() };
+    if !missed.is_empty() {
+        eprintln!("in no element (not read as a model?): {missed:?}");
+    }
+    let mut wants = wants(&elements, &infos, &models, &keys, &cased);
+    // (A try: only the elements under these folders and the textures they
+    // name, `IMPORT_ONLY=Units\Human,Doodads\Ashenvale`.)
+    if let Ok(only) = std::env::var("IMPORT_ONLY") {
+        let only: Vec<String> = only.split(',').map(str::to_lowercase).collect();
+        let (mine, rest): (Vec<Want>, Vec<Want>) = wants.into_iter().partition(|w| only.iter().any(|o| w.path.starts_with(o.as_str())));
+        wants = rest.into_iter().filter(|w| w.path.ends_with(".blp") || w.path.ends_with(".tga")).filter(|w| keys.get(&w.path).is_some_and(|k| mine.iter().any(|m| m.text.contains(k.as_str())))).collect();
+        wants.extend(mine);
+    }
     let mut state: State = std::fs::read(state_path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     let http = reqwest::Client::new();
     let site = site.trim_end_matches('/');
@@ -159,13 +183,13 @@ async fn main() {
         eprintln!("{}: the token's user lacks the rights {}", me["name"].as_str().unwrap_or("?"), lacking.join(", "));
         std::process::exit(1);
     }
-    eprintln!("{} models", names.len());
+    eprintln!("{} models, {} posts", names.len(), wants.len());
 
     // A request sent, kept under the site's rate (nginx: 10 a second):
     // one each 150 ms, and on 429 again after a pause.
     async fn send(make: impl Fn() -> reqwest::RequestBuilder) -> Result<reqwest::Response, String> {
         for wait in [0u64, 2, 5, 10, 30, 60] {
-            tokio::time::sleep(std::time::Duration::from_millis(150 + wait * 1000)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(pause() + wait * 1000)).await;
             let r = make().send().await.map_err(|e| e.to_string())?;
             if r.status() != reqwest::StatusCode::TOO_MANY_REQUESTS {
                 return Ok(r);
@@ -174,134 +198,294 @@ async fn main() {
         Err("429 Too Many Requests, again and again".into())
     }
 
-    // An upload (the game's, exempt) and its post: kept in the state.
-    async fn put(http: &reqwest::Client, site: &str, token: &str, path: &str, bytes: Vec<u8>, text_of: &dyn Fn(&str, &str) -> String) -> Result<(String, String), String> {
+    async fn json_of(r: Result<reqwest::Response, String>) -> Result<Value, String> {
+        let r = r?;
+        let ok = r.status().is_success();
+        let v: Value = r.json().await.map_err(|e| e.to_string())?;
+        if ok { Ok(v) } else { Err(v["error"].as_str().unwrap_or("?").to_string()) }
+    }
+
+    // A file uploaded (the game's, exempt): its id.
+    async fn upload(http: &reqwest::Client, site: &str, token: &str, path: &str, bytes: Vec<u8>) -> Result<String, String> {
         let name = path.rsplit('\\').next().unwrap_or(path).to_string();
         let enc: String = form_urlencoded::byte_serialize(name.as_bytes()).collect();
-        let r = send(|| {
-            http.post(format!("{site}/api/files"))
-                .bearer_auth(token)
-                .header("X-Name", &enc)
-                .header("X-As", "asset")
-                .header("X-Game", "1")
-                .header("Content-Length", bytes.len())
-                .body(bytes.clone())
-        })
-        .await?;
-        let ok = r.status().is_success();
-        let v: Value = r.json().await.map_err(|e| e.to_string())?;
-        if !ok {
-            return Err(format!("{path}: {}", v["error"]));
-        }
+        let v = json_of(
+            send(|| {
+                http.post(format!("{site}/api/files"))
+                    .bearer_auth(token)
+                    .header("X-Name", &enc)
+                    .header("X-As", "asset")
+                    .header("X-Game", "1")
+                    .header("Content-Length", bytes.len())
+                    .body(bytes.clone())
+            })
+            .await,
+        )
+        .await
+        .map_err(|e| format!("{path}: {e}"))?;
         let file = v["id"].as_str().unwrap_or("").to_string();
-        let r = send(|| http.put(format!("{site}/api/files/{file}")).bearer_auth(token).json(&json!({"exempt": true}))).await?;
-        if !r.status().is_success() {
-            return Err(format!("{path}: exempt: {}", r.text().await.unwrap_or_default()));
-        }
-        let body = text_of(path, &file);
-        let r = send(|| http.post(format!("{site}/api/posts")).bearer_auth(token).json(&json!({"text": &body}))).await?;
-        let ok = r.status().is_success();
-        let v: Value = r.json().await.map_err(|e| e.to_string())?;
-        if !ok {
-            return Err(format!("{path}: the post: {}", v["error"]));
-        }
-        Ok((file, v["id"].as_str().unwrap_or("").to_string()))
+        json_of(send(|| http.put(format!("{site}/api/files/{file}")).bearer_auth(token).json(&json!({"exempt": true}))).await).await.map_err(|e| format!("{path}: exempt: {e}"))?;
+        Ok(file)
     }
 
-    // The posts done already, written again as they'd be now (those that
-    // differ): the game's paths as the state keeps them (lowercase) found
-    // again in their own case.
-    if update {
-        let cased: HashMap<String, String> = names.iter().map(|n| (n.to_ascii_lowercase(), n.clone())).chain(textures_of.values().flatten().map(|t| (t.to_ascii_lowercase(), t.clone()))).collect();
-        let (mut changed, mut same, mut skipped) = (0, 0, Vec::new());
-        for (key, (file, post)) in &state.done {
-            let Some(path) = cased.get(key) else {
-                skipped.push(format!("{key}: not in the game now"));
-                continue;
-            };
-            let r = send(|| http.get(format!("{site}/api/posts/{post}")).bearer_auth(token)).await;
-            let v: Value = match r {
-                Ok(r) if r.status().is_success() => r.json().await.unwrap_or(Value::Null),
-                _ => {
-                    skipped.push(format!("{key}: its post not read"));
-                    continue;
-                }
-            };
-            let p = if v["post"].is_object() { &v["post"] } else { &v };
-            let (Some(now), Some(rev)) = (p["text"].as_str(), p["rev"].as_i64()) else {
-                skipped.push(format!("{key}: its post has no text"));
-                continue;
-            };
-            let new = text_of(path, file);
-            if now == new {
-                same += 1;
-                continue;
-            }
-            let r = send(|| http.put(format!("{site}/api/posts/{post}")).bearer_auth(token).json(&json!({"text": &new, "rev": rev}))).await;
-            match r {
-                Ok(r) if r.status().is_success() => {
-                    changed += 1;
-                    if changed % 100 == 0 {
-                        eprintln!("{changed} posts written again");
-                    }
-                }
-                Ok(r) => skipped.push(format!("{key}: {}", r.text().await.unwrap_or_default())),
-                Err(e) => skipped.push(format!("{key}: {e}")),
+    // A post as it is: its text, its version; refused if somebody else
+    // than the token's user has written it since.
+    async fn ours(http: &reqwest::Client, site: &str, token: &str, me: &str, post: &str) -> Result<(String, i64), String> {
+        let v = json_of(send(|| http.get(format!("{site}/api/posts/{post}")).bearer_auth(token)).await).await.map_err(|e| format!("the post {post}: {e}"))?;
+        let (Some(text), Some(rev)) = (v["post"]["text"].as_str(), v["post"]["rev"].as_i64()) else { return Err(format!("the post {post}: not read")) };
+        if rev > 0 {
+            let h = json_of(send(|| http.get(format!("{site}/api/posts/{post}/history")).bearer_auth(token)).await).await.map_err(|e| format!("the history of {post}: {e}"))?;
+            let Some(list) = h["revs"].as_array() else { return Err(format!("the history of {post}: not read")) };
+            if let Some(r) = list.iter().find(|r| r["by"]["id"].as_str() != Some(me)) {
+                return Err(format!("the post {post}: edited by {}: left as it is", r["by"]["name"].as_str().unwrap_or("?")));
             }
         }
-        eprintln!("--update: {changed} written again, {same} as they were, {} not", skipped.len());
-        for s in skipped.iter().take(30) {
-            eprintln!("  {s}");
-        }
+        Ok((text.to_string(), rev))
     }
 
-    let (mut models, mut textures, mut missing, mut failed) = (0, 0, Vec::new(), Vec::new());
-    for model in &names {
-        if models >= limit {
+    let my_id = me["id"].as_str().unwrap_or("").to_string();
+    let (mut made, mut changed, mut same, mut uploaded, mut put_in, mut failed) = (0, 0, 0, 0, 0, Vec::new());
+    let mut doing = 0;
+    for w in &wants {
+        if state.posts.contains_key(&w.path) && !update {
+            continue;
+        }
+        if doing == limit {
             break;
         }
-        let key = model.to_ascii_lowercase();
-        if state.done.contains_key(&key) {
-            continue;
+        doing += 1;
+        if doing % 100 == 0 {
+            eprintln!("{doing} posts: {made} new, {changed} written again, {put_in} put into others, {uploaded} files");
         }
-        let Some(bytes) = game.read(model) else { continue };
-        if let Err(e) = mdx_rs::parse(&bytes) {
-            failed.push(format!("{model}: {e}"));
-            continue;
-        }
-        // Its textures first (each once).
-        for path in textures_of.get(&key).into_iter().flatten() {
-            let tkey = path.to_ascii_lowercase();
-            if state.done.contains_key(&tkey) {
-                continue;
+        let taken: std::collections::HashSet<String> = state.posts.iter().filter(|(p, _)| **p != w.path).map(|(_, id)| id.clone()).collect();
+        // The posts its paths had, one each: the first's stays. All of
+        // them read before anything is changed.
+        let post = state.posts.get(&w.path).cloned().or_else(|| state.done.get(&w.path).map(|(_, p)| p.clone()).filter(|p| !p.is_empty() && !taken.contains(p)));
+        // (A post that's another element's already: not this one's.)
+        let mut others: Vec<String> = Vec::new();
+        for (_, p) in w.paths.iter().filter_map(|p| state.done.get(p)) {
+            if Some(p) != post.as_ref() && !p.is_empty() && !taken.contains(p) && !others.contains(p) {
+                others.push(p.clone());
             }
-            let Some(b) = game.read(path) else {
-                missing.push(format!("{model}: {path}"));
-                continue;
+        }
+        let done = async {
+            let was = match &post {
+                Some(p) => Some(ours(&http, site, token, &my_id, p).await?),
+                None => None,
             };
-            match put(&http, site, token, path, b, &text_of).await {
-                Ok(done) => {
-                    state.done.insert(tkey.clone(), done);
-                    textures += 1;
-                    save(&state);
-                }
-                Err(e) => failed.push(e),
+            for p in &others {
+                ours(&http, site, token, &my_id, p).await?;
             }
-        }
-        match put(&http, site, token, model, bytes, &text_of).await {
-            Ok(done) => {
-                state.done.insert(key, done);
-                models += 1;
+            let mut ids: Vec<String> = Vec::new();
+            for f in &w.files {
+                if let Some((id, _)) = state.done.get(f) {
+                    ids.push(id.clone());
+                    continue;
+                }
+                let bytes = game.read(f).ok_or_else(|| format!("{f}: not in the game"))?;
+                let id = upload(&http, site, token, cased.get(f).unwrap_or(f), bytes).await?;
+                // (Its post not made yet: none.)
+                state.done.insert(f.clone(), (id.clone(), String::new()));
                 save(&state);
-                if models % 50 == 0 {
-                    eprintln!("{models} models, {textures} textures");
+                uploaded += 1;
+                ids.push(id);
+            }
+            let text = w.text.replace(FILES, &ids.join(" "));
+            let post = match (post, was) {
+                (Some(p), Some((now, _))) if now == text => {
+                    same += 1;
+                    p
+                }
+                (Some(p), Some((_, rev))) => {
+                    json_of(send(|| http.put(format!("{site}/api/posts/{p}")).bearer_auth(token).json(&json!({"text": &text, "rev": rev}))).await).await?;
+                    changed += 1;
+                    p
+                }
+                _ => {
+                    let v = json_of(send(|| http.post(format!("{site}/api/posts")).bearer_auth(token).json(&json!({"text": &text}))).await).await?;
+                    made += 1;
+                    v["id"].as_str().unwrap_or("").to_string()
+                }
+            };
+            for f in &w.files {
+                if let Some(d) = state.done.get_mut(f).filter(|d| d.1.is_empty()) {
+                    d.1 = post.clone();
                 }
             }
-            Err(e) => failed.push(e),
+            save(&state);
+            for p in &others {
+                json_of(send(|| http.delete(format!("{site}/api/posts/{p}?into={post}")).bearer_auth(token)).await).await.map_err(|e| format!("{p} into {post}: {e}"))?;
+                put_in += 1;
+                state.done.values_mut().filter(|d| d.1 == *p).for_each(|d| d.1 = post.clone());
+                save(&state);
+            }
+            state.posts.insert(w.path.clone(), post);
+            save(&state);
+            Ok::<(), String>(())
+        }
+        .await;
+        if let Err(e) = done {
+            failed.push(format!("{}: {e}", w.path));
         }
     }
-    eprintln!("this run: {models} models, {textures} textures; {} named but not in the game, {} failed", missing.len(), failed.len());
-    for f in failed.iter().chain(&missing).take(30) {
+    eprintln!("this run: {made} posts made, {changed} written again, {same} as they were, {put_in} put into others; {uploaded} files; {} failed", failed.len());
+    for f in failed.iter().take(50) {
         eprintln!("  {f}");
     }
+}
+
+/// Between requests, ms: the site's rate (nginx: 10 a second); a site of
+/// one's own needs none (`IMPORT_PAUSE=0`).
+fn pause() -> u64 {
+    std::env::var("IMPORT_PAUSE").ok().and_then(|p| p.parse().ok()).unwrap_or(150)
+}
+
+/// Where a post's files' ids go in its text.
+const FILES: &str = "\u{1}files\u{1}";
+
+/// Every post to be: the textures several elements have first (the
+/// bundles name them), then the elements.
+fn wants(elements: &[elements::Element], infos: &HashMap<String, game_data::Info>, models: &[elements::Model], keys: &HashMap<String, String>, cased: &HashMap<String, String>) -> Vec<Want> {
+    let by_path: HashMap<String, &elements::Model> = models.iter().map(|m| (m.path.to_lowercase(), m)).collect();
+    let name = |p: &str| cased.get(p).cloned().unwrap_or_else(|| p.to_string());
+    let texture = |p: &str| p.ends_with(".blp") || p.ends_with(".tga");
+    // A texture's paths (the same one may be at several).
+    let mut at: BTreeMap<&String, Vec<String>> = BTreeMap::new();
+    let mut sorted: Vec<(&String, &String)> = keys.iter().filter(|(p, _)| texture(p)).collect();
+    sorted.sort();
+    for (p, k) in sorted {
+        at.entry(k).or_default().push(p.clone());
+    }
+    let own: std::collections::HashSet<&String> = elements.iter().flat_map(|e| &e.own).filter_map(|p| keys.get(p)).collect();
+    // Who has each: their tags; whether it's anybody's button.
+    let mut tags_of: HashMap<&String, std::collections::BTreeSet<String>> = HashMap::new();
+    for e in elements {
+        for v in &e.variants {
+            for m in std::iter::once(&v.model).chain(&v.portrait).chain(&v.same) {
+                let tags = infos.get(m).map(|i| i.tags.clone()).unwrap_or_default();
+                for k in by_path[m].slots.iter().filter_map(|(_, p)| keys.get(&p.to_lowercase())) {
+                    tags_of.entry(k).or_default().extend(tags.iter().filter(|t| !matches!(t.as_str(), "portrait" | "campaign")).cloned());
+                }
+            }
+            if let Some(k) = v.icon.as_ref().and_then(|i| keys.get(i)) {
+                tags_of.entry(k).or_default().insert("icon".into());
+            }
+        }
+    }
+    let head = |title: &str, kind: &str, paths: &[String], tags: &std::collections::BTreeSet<String>| {
+        let mut t = format!("<title>{title}</title>\n<{kind}></{kind}>\n<author>Blizzard</author>\n");
+        paths.iter().for_each(|p| t.push_str(&format!("<gamepath>{}</gamepath>\n", name(p))));
+        if !tags.is_empty() {
+            t.push_str(&format!("<tags>{}</tags>\n", tags.iter().map(|t| t.replace(' ', "-")).collect::<Vec<_>>().join(" ")));
+        }
+        t + &format!("<files>{FILES}</files>")
+    };
+    let mut out = Vec::new();
+    for (k, paths) in &at {
+        // (One no model has and no button is: an icon's of a model the tables name twice.)
+        let Some(tags) = tags_of.get(*k).filter(|_| !own.contains(*k)) else { continue };
+        let first = name(&paths[0]);
+        let title = first.rsplit('\\').next().unwrap_or(&first).to_string();
+        out.push(Want { path: paths[0].clone(), files: vec![paths[0].clone()], paths: paths.clone(), text: head(&title, "texture", paths, tags) });
+    }
+    // A model in one post only (a portrait several have: the first's; the rest name it in their bundles).
+    let mut known: std::collections::HashSet<&String> = std::collections::HashSet::new();
+    let themselves: std::collections::HashSet<&String> = elements.iter().flat_map(|e| &e.variants).map(|v| &v.model).collect();
+    let mut placed: std::collections::HashSet<&String> = std::collections::HashSet::new();
+    for e in elements {
+        let mut files: Vec<String> = Vec::new();
+        let mut paths: Vec<String> = Vec::new();
+        let add = |list: &mut Vec<String>, p: &String| if !list.contains(p) { list.push(p.clone()) };
+        let mut tags = std::collections::BTreeSet::new();
+        let mut also: Vec<String> = Vec::new();
+        for v in &e.variants {
+            for m in std::iter::once(&v.model).chain(&v.portrait).chain(&v.same) {
+                // (Another's own model as a portrait here: in that one's post.)
+                if *m != v.model && !v.same.contains(m) && themselves.contains(m) {
+                    continue;
+                }
+                if known.insert(&by_path[m].key) {
+                    files.push(m.clone());
+                }
+                if placed.insert(m) {
+                    add(&mut paths, m);
+                }
+                if let Some(i) = infos.get(m).filter(|_| !m.ends_with("_portrait.mdx") || *m == v.model) {
+                    tags.extend(i.tags.iter().cloned());
+                    for n in std::iter::once(&i.title).chain(&i.also) {
+                        add(&mut also, n);
+                    }
+                }
+            }
+        }
+        for p in &e.own {
+            files.push(p.clone());
+            at[&keys[p]].iter().for_each(|p| add(&mut paths, p));
+        }
+        // One of the melee's in it: not the campaign's.
+        if e.variants.iter().any(|v| infos.get(&v.model).is_some_and(|i| !i.tags.contains("campaign"))) {
+            tags.remove("campaign");
+        }
+        let title = e.variants[0].name.clone();
+        let names: Vec<&String> = e.variants.iter().map(|v| &v.name).collect();
+        also.retain(|n| !names.contains(&n));
+        let mut text = head(&title, "model", &paths, &tags);
+        // (Two of one name: told apart by their files.)
+        for v in &e.variants {
+            let name = if names.iter().filter(|n| **n == &v.name).count() > 1 { format!("{} ({})", v.name, elements::stem(&at_name(cased, &v.model))) } else { v.name.clone() };
+            text.push_str("\n<bundle>\n");
+            if e.variants.len() > 1 {
+                text.push_str(&format!("name = {name}\n"));
+            }
+            for (what, part, m) in std::iter::once(("model", "", &v.model)).chain(v.portrait.as_ref().map(|p| ("portrait", "portrait.", p))) {
+                text.push_str(&format!("{what} = {}\n", by_path[m].key));
+                for (slot, p) in &by_path[m].slots {
+                    let which = keys.get(&p.to_lowercase()).cloned().unwrap_or_else(|| format!("?{p}"));
+                    text.push_str(&format!("{part}{slot} = {which}\n"));
+                }
+            }
+            if let Some(k) = v.icon.as_ref().and_then(|i| keys.get(i)) {
+                text.push_str(&format!("icon = {k}\n"));
+            }
+            text.push_str("</bundle>");
+        }
+        let about = infos.get(&e.path).map(|i| i.about.clone()).unwrap_or_default();
+        if !about.is_empty() {
+            text.push_str(&format!("\n\n{about}"));
+        }
+        if !also.is_empty() {
+            text.push_str(&format!("\n\nAlso: {}.", also.join(", ")));
+        }
+        out.push(Want { path: e.path.clone(), files, paths, text });
+    }
+    out
+}
+
+fn at_name(cased: &HashMap<String, String>, p: &str) -> String {
+    cased.get(p).cloned().unwrap_or_else(|| p.to_string())
+}
+
+fn sha(b: &[u8]) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(b).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// `--plan`: what would be put together, nothing sent.
+fn print_plan(elements: &[elements::Element], infos: &HashMap<String, game_data::Info>, models: &[elements::Model], keys: &HashMap<String, String>) {
+    for e in elements {
+        println!("{}  [{}]", infos.get(&e.path).map_or("", |i| &i.title), e.path);
+        for v in &e.variants {
+            println!("    {}: {} portrait {} icon {} same {:?}", v.name, v.model, v.portrait.as_deref().unwrap_or("-"), v.icon.as_deref().unwrap_or("-"), v.same);
+        }
+        for o in &e.own {
+            println!("    own {o}");
+        }
+    }
+    let files = |e: &elements::Element| 1 + e.variants.iter().filter_map(|v| v.portrait.as_ref()).collect::<std::collections::BTreeSet<_>>().len() + e.own.len();
+    let mut by: BTreeMap<usize, usize> = BTreeMap::new();
+    elements.iter().for_each(|e| *by.entry(files(e)).or_default() += 1);
+    let own: usize = elements.iter().map(|e| e.own.len()).sum();
+    let lone: Vec<&String> = elements.iter().flat_map(|e| &e.variants).map(|v| &v.model).filter(|m| m.ends_with("_portrait.mdx")).collect();
+    eprintln!("{} models: {} elements, {} variants; {} textures and icons, {own} of one element; icons on {}", models.len(), elements.len(), elements.iter().map(|e| e.variants.len()).sum::<usize>(), keys.iter().filter(|(p, _)| p.ends_with(".blp") || p.ends_with(".tga")).map(|(_, k)| k).collect::<std::collections::BTreeSet<_>>().len(), elements.iter().flat_map(|e| &e.variants).filter(|v| v.icon.is_some()).count());
+    eprintln!("files in a post: {by:?}; portraits of no model: {lone:?}");
 }
