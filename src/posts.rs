@@ -726,10 +726,9 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
     let m = crate::meta::parse(&text).map_err(|e| Reply::error(400, &e))?;
     // Files: the new ones checked (there, the poster's); those it had pass.
     let had = was.and_then(|w| w.get_str("text").ok()).map(named_files).unwrap_or_default();
-    let mut files: Vec<String> = m.files.clone();
-    files.sort();
-    files.dedup();
-    if files.len() != m.files.len() || files.len() > 10 {
+    // In the order written: the first is the post's own (its preview's).
+    let files: Vec<String> = m.files.clone();
+    if files.iter().collect::<std::collections::HashSet<_>>().len() != files.len() || files.len() > 10 {
         return Err(Reply::error(400, "up to 10 files"));
     }
     let fresh: Vec<String> = files.iter().filter(|f| !had.contains(f)).cloned().collect();

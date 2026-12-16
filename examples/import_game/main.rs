@@ -16,6 +16,7 @@
 //!
 //!   cargo run --release --example import_game -- <game folder> <site> <token> <state.json> [limit] [--update]
 //!   cargo run --release --example import_game -- <game folder> --plan
+//!   cargo run --release --example import_game -- <site> <state.json> --found <whose>
 //!
 //! What's done is kept in `state.json` (a path: its file and post; the
 //! posts put together): run again, it goes on where it stopped; `limit`:
@@ -26,6 +27,9 @@
 //! is left as it is with its element, and said. `--update`: the posts
 //! done already written again as they'd be written now (those that
 //! differ). `--plan`: what would be put together, nothing sent.
+//! `--found`: the state file lost, made again of the site's posts (only
+//! read, no token): the game's models' and textures' of that user, each
+//! file by its `<gamepath>`; never over a file that's there.
 
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
@@ -70,7 +74,16 @@ async fn main() {
     let all: Vec<String> = std::env::args().skip(1).collect();
     let update = all.iter().any(|a| a == "--update");
     let plan = all.iter().any(|a| a == "--plan");
+    let found = all.iter().position(|a| a == "--found").map(|i| all.get(i + 1).cloned().unwrap_or_default());
     let mut args: Vec<String> = all.into_iter().filter(|a| a != "--update" && a != "--plan").collect();
+    // `--found <whose>` `<site> <state.json>`: the state made of the site's posts.
+    if let Some(whose) = found {
+        let [site, state, ..] = &args[..] else {
+            eprintln!("usage: import_game <site> <state.json> --found <whose posts: a user's id>");
+            std::process::exit(2);
+        };
+        return find_state(site.trim_end_matches('/'), state, &whose).await;
+    }
     if plan {
         args.resize(4, String::new());
     }
@@ -488,4 +501,63 @@ fn print_plan(elements: &[elements::Element], infos: &HashMap<String, game_data:
     let lone: Vec<&String> = elements.iter().flat_map(|e| &e.variants).map(|v| &v.model).filter(|m| m.ends_with("_portrait.mdx")).collect();
     eprintln!("{} models: {} elements, {} variants; {} textures and icons, {own} of one element; icons on {}", models.len(), elements.len(), elements.iter().map(|e| e.variants.len()).sum::<usize>(), keys.iter().filter(|(p, _)| p.ends_with(".blp") || p.ends_with(".tga")).map(|(_, k)| k).collect::<std::collections::BTreeSet<_>>().len(), elements.iter().flat_map(|e| &e.variants).filter(|v| v.icon.is_some()).count());
     eprintln!("files in a post: {by:?}; portraits of no model: {lone:?}");
+}
+
+/// `--found`: the state file made of the posts the user `whose` has on the site.
+async fn find_state(site: &str, path: &str, whose: &str) {
+    if Path::new(path).exists() {
+        eprintln!("{path}: there already");
+        std::process::exit(1);
+    }
+    let http = reqwest::Client::new();
+    let mut state = State::default();
+    let (mut read, mut twice, mut other) = (0, Vec::new(), Vec::new());
+    for kind in ["model", "texture"] {
+        let mut before = String::new();
+        loop {
+            tokio::time::sleep(std::time::Duration::from_millis(pause())).await;
+            let mut q = vec![("kind", kind.to_string()), ("author", whose.to_string())];
+            if !before.is_empty() {
+                q.push(("before", before.clone()));
+            }
+            let url = format!("{site}/api/posts?{}", form_urlencoded::Serializer::new(String::new()).extend_pairs(q).finish());
+            let list: Vec<Value> = match http.get(&url).send().await.and_then(reqwest::Response::error_for_status) {
+                Ok(r) => r.json().await.unwrap_or_default(),
+                Err(e) => {
+                    eprintln!("{url}: {e}: nothing written");
+                    std::process::exit(1);
+                }
+            };
+            let Some(last) = list.last().and_then(|p| p["id"].as_str()) else { break };
+            before = last.to_string();
+            for p in &list {
+                read += 1;
+                let (id, text) = (p["id"].as_str().unwrap_or(""), p["text"].as_str().unwrap_or(""));
+                let files: Vec<&Value> = p["files"].as_array().into_iter().flatten().collect();
+                let paths: Vec<String> = text.split("<gamepath>").skip(1).filter_map(|t| t.split_once("</gamepath>")).map(|(p, _)| p.trim().replace('/', "\\").to_lowercase()).collect();
+                if paths.is_empty() || files.is_empty() || files.iter().any(|f| f["game"] != true) {
+                    other.push(format!("{id} {}", p["title"].as_str().unwrap_or("?")));
+                    continue;
+                }
+                // Each path its file, by the name (one file: every path's).
+                for path in &paths {
+                    let name = path.rsplit('\\').next().unwrap_or(path);
+                    let Some(f) = files.iter().find(|f| f["name"].as_str().is_some_and(|n| n.to_lowercase() == name)).or((files.len() == 1).then_some(&files[0])) else { continue };
+                    let is = (f["id"].as_str().unwrap_or("").to_string(), id.to_string());
+                    // Newest first: an older one of the same path is the one kept.
+                    if let Some((_, was)) = state.done.insert(path.clone(), is) {
+                        twice.push(format!("{path}: {was} and {id}"));
+                    }
+                }
+                if text.contains("<bundle>") {
+                    state.posts.insert(paths[0].clone(), id.to_string());
+                }
+            }
+        }
+    }
+    std::fs::write(path, serde_json::to_vec_pretty(&state).unwrap()).expect("the state file");
+    eprintln!("{read} posts read: {} paths, {} elements; {} of two posts (the older kept), {} not the game's", state.done.len(), state.posts.len(), twice.len(), other.len());
+    for l in twice.iter().chain(&other).take(30) {
+        eprintln!("  {l}");
+    }
 }

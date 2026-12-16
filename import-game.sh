@@ -11,7 +11,8 @@
 #
 #   ./import-game.sh <game folder> <site> <token> <state.json> [limit] [--update]
 #   ./import-game.sh <game folder> --plan
+#   ./import-game.sh <site> <state.json> --found <user id>   the state file made again of the site's posts (only read)
 set -euo pipefail
 cd "$(dirname "$0")"
-[ $# -ge 4 ] || [ "${2:-}" = --plan ] || { echo "./import-game.sh <game folder> <site> <token> <state.json> [limit] [--update] | <game folder> --plan" >&2; exit 1; }
+[ $# -ge 4 ] || [ "${2:-}" = --plan ] || [ "${3:-}" = --found ] || { echo "./import-game.sh <game folder> <site> <token> <state.json> [limit] [--update] | <game folder> --plan" >&2; exit 1; }
 exec cargo run -q --release --example import_game -- "$@"

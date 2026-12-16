@@ -1038,8 +1038,13 @@ To do, in order:
 4. The preview queue by variants; reports and their notes on posts.
 
 To deploy: the server and the pages together (the models are moved as it
-starts), then `import-game.sh` with the state file the site's import
-left, then the extension.
+starts, about a minute), then `import-game.sh` with the state file of the
+site's import, then the extension. That file is lost: made again of the
+site's posts, only read (`import-game.sh <site> <state.json> --found
+<the bot's user id>`): exact for posts of one file each (2315 models and
+858 textures there; 72 textures were never sent, the import adds them),
+made before the move, never in its middle: of posts put together it's only
+good to find nothing to do.
 
 **Built** (steps 1 and 2)
 
@@ -1077,6 +1082,8 @@ left, then the extension.
   `view?post=<id>&bundle=<n>[&portrait=1]`, else as usual. A portrait is
   looked at by its own camera. The answer is asked again each time
   (`ETag`): a bundle edited shows at once.
+- **A post's files are in the order written** (they were sorted by id):
+  the first is the one its preview and its opening are of.
 - **`<replaces>` takes a texture's key too** (a texture in its model's
   post has none of its own); a post's id means its one texture, one put
   into another since the texture it had.
@@ -1274,7 +1281,7 @@ put in a map and by the launcher.
    (`import-game.sh`, examples/import_game: a bot with `game_files`
    and `files`; each the game's, exempt, a post an element ("Bundles"),
    author Blizzard, `<gamepath>`; resumable by its state file). On the
-   site still a post a file (2315 models, 931 textures).
+   site still a post a file (2315 models, 858 textures).
    Their texts from the game's tables (examples/import_game/game_data.rs):
    a unit's name and tooltip (UnitStrings; a campaign hero "Thrall (Far
    Seer)"; a model shared, the melee's name, the rest "Also:"), its
