@@ -75,6 +75,8 @@ const EditorProtocol = (() => {
         CONSTANTS: 160,
         OBJECT_EXPORT: 57,
         OBJECT_IMPORT: 58,
+        PATHING_EXPORT: 61,
+        PATHING_IMPORT: 62,
         PASTED: 159,
         MAP_FOUND: 158,
         IMPORT_PREVIEW_ANSWER: 154,
@@ -97,7 +99,7 @@ const EditorProtocol = (() => {
     }
 
     /** The tools by their code (`edit::TOOLS`). */
-    const TOOLS = ['raise', 'lower', 'plateau', 'smooth', 'texture', 'cliffUp', 'cliffDown', 'water', 'dry', 'pathingOn', 'pathingOff', 'ramp', 'shallowWater', 'deepWater', 'blight', 'boundaryOn', 'boundaryOff', 'noise', 'ripple']
+    const TOOLS = ['raise', 'lower', 'plateau', 'smooth', 'texture', 'cliffUp', 'cliffDown', 'water', 'dry', 'pathingOn', 'pathingOff', 'ramp', 'shallowWater', 'deepWater', 'blight', 'boundaryOn', 'boundaryOff', 'noise', 'ripple', 'pathingReplace']
 
     const utf8 = new TextDecoder()
     const utf8Out = new TextEncoder()
@@ -221,15 +223,26 @@ const EditorProtocol = (() => {
         }
     }
 
+    /** How animated things are drawn, for a click to meet them so: {time (seconds), still, right, up, forward (the camera's)}. */
+    function writePose(w, pose) {
+        w.f32(pose.time)
+        w.u8(pose.still ? 1 : 0)
+        for (const v of [...pose.right, ...pose.up, ...pose.forward]) w.f32(v)
+    }
+
     const encode = {
         hello: () => new Writer().frame(KIND.HELLO),
-        /** A ray from the camera: origin and direction (cells, layers). */
-        pick(origin, dir) {
+        /** A ray from the camera: origin and direction (cells, layers); `pose`: how things are drawn (`writePose`); `helpers`: the click helpers shown; the one under `after` ({file, index}), else the first. */
+        pick(origin, dir, pose, helpers, after = null) {
             const w = new Writer()
             for (const v of [...origin, ...dir]) w.f32(v)
+            w.u8((helpers ? 1 : 0) | (after ? 2 : 0))
+            w.u8(after?.file ?? 0)
+            w.u32(after?.index ?? 0)
+            writePose(w, pose)
             return w.frame(KIND.PICK)
         },
-        /** A step of a stroke: `brush` {tool, size, strength, texture, cliff, flags, variation (-1 at random), square}. */
+        /** A step of a stroke: `brush` {tool, size, strength, texture, cliff, flags, variation (-1 at random), shape ('circle' | 'square' | 'diamond')}. */
         brush(start, origin, dir, brush) {
             const w = new Writer()
             w.u8(start ? 1 : 0)
@@ -239,7 +252,8 @@ const EditorProtocol = (() => {
             w.u32(brush.cliff ?? -1)
             w.u8(brush.flags ?? 0)
             w.u32(brush.variation ?? -1)
-            w.u8(brush.square ? 1 : 0)
+            const shape = brush.shape === 'diamond' ? 2 : brush.shape === 'square' ? 1 : 0
+            w.u8(shape)
             return w.frame(KIND.BRUSH)
         },
         strokeEnd: () => new Writer().frame(KIND.STROKE_END),
@@ -380,6 +394,18 @@ const EditorProtocol = (() => {
             w.string(path)
             return w.frame(KIND.OBJECT_IMPORT)
         },
+        /** `war3map.wpm` exported as a PNG picture (or `.wpm`) to `path` (HiveWE's Export Pathing). */
+        pathingExport(path) {
+            const w = new Writer()
+            w.string(path)
+            return w.frame(KIND.PATHING_EXPORT)
+        },
+        /** Pathing imported onto `war3map.wpm` from `path` (HiveWE's Import Pathing). */
+        pathingImport(path) {
+            const w = new Writer()
+            w.string(path)
+            return w.frame(KIND.PATHING_IMPORT)
+        },
         /** The gameplay constants (`book` 0) or the game interface (1). */
         constantsAsk(book) {
             const w = new Writer()
@@ -435,11 +461,12 @@ const EditorProtocol = (() => {
             return w.frame(KIND.PASTE)
         },
         /** The script's name of what a ray meets (or camera `index`), for a trigger's parameter of `type`. */
-        mapName(type, index, origin, dir) {
+        mapName(type, index, origin, dir, pose) {
             const w = new Writer()
             w.string(type)
             w.u32(index >>> 0)
             for (const v of [...origin, ...dir]) w.f32(v)
+            writePose(w, pose)
             return w.frame(KIND.MAP_NAME_ASK)
         },
         /** A field of the map's info (`name`, `player.0.race` ...) set from its text. */
@@ -655,6 +682,7 @@ const EditorProtocol = (() => {
                     anim: {bones: r.u32(), geosets: r.u32(), texanims: r.u32(), frames: r.u32(), fps: r.f32(), matrices: r.f32s()},
                     emitters: r.list(r => ({params: r.f32s(), segments: r.f32s(), head: r.f32s(), tail: r.f32s(), texture: r.i32(), fps: r.f32(), frames: r.f32s()})),
                     ribbons: r.list(r => ({params: r.f32s(), color: r.f32s(), texture: r.i32(), fps: r.f32(), frames: r.f32s()})),
+                    lights: r.list(r => ({fps: r.f32(), frames: r.f32s()})),
                 }))
                 return {kind: 'objects', firstTexture, firstModel, textures, models, notes: r.list(r => r.string())}
             }
@@ -665,7 +693,7 @@ const EditorProtocol = (() => {
                 m.text = r.string()
                 const on = r.u8() !== 0
                 const p = [r.f32(), r.f32(), r.f32()]
-                return {...m, ground: on ? p : null}
+                return {...m, ground: on ? p : null, nth: r.u32(), count: r.u32()}
             }
             case KIND.OBJECT_LIST_ANSWER:
                 return {kind: 'objectList', objectKind: r.u8(), objects: r.list(r => ({id: r.string(), name: r.string(), group: r.string(), state: r.u8(), icon: r.string(), race: r.string()}))}

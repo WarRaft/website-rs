@@ -11,7 +11,8 @@
  *
  * Right drag moves it (the map follows the mouse, both ways), Ctrl +
  * right drag (or middle drag) turns it, the wheel brings it nearer or
- * further, the arrow keys and WASD move it (W and Up: forward).
+ * further, the arrow keys and WASD move it (W and Up: forward), and
+ * Page Up / Page Down raise or lower its height offset.
  *
  * The height it looks at is a function of where it looks and how far it
  * is, never of the time (nothing goes on after a move): the game's camera
@@ -53,6 +54,8 @@ const EditorCamera = (() => {
             return out
         },
     }
+    /** Nothing nearer to the camera is drawn (cells). */
+    const NEAR = 0.05
     const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
     const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
     const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
@@ -81,6 +84,8 @@ const EditorCamera = (() => {
             this.game = false
             /** Whether the height it looks at was given (a thing looked at): kept till it's moved. */
             this.pinned = false
+            /** How far over the ground's height it looks (cells): Page Up and Page Down; kept as it's moved. */
+            this.heightOffset = 0
         }
 
         /** Looks at the middle of a map `w` by `h` cells, all of it in view, at 70°. */
@@ -92,6 +97,8 @@ const EditorCamera = (() => {
             // As much of it in view as HiveWE's 50° high showed at 0.9 of its size.
             this.distance = Math.min(Math.max(w, h) * 0.9 * Math.tan(25 * Math.PI / 180) / Math.tan(this.verticalFov() * Math.PI / 360), 1000)
             this.roll = 0
+            this.pinned = false
+            this.heightOffset = 0
             this.position[2] = this.heightAt(this.position[0], this.position[1])
         }
 
@@ -138,20 +145,34 @@ const EditorCamera = (() => {
             this.pinned = false
         }
 
+        /** Raises or lowers the view by `dz` (scaled with the distance), the camera never under the ground. */
+        elevate(dz) {
+            const delta = dz * (this.distance / 75)
+            const was = this.heightOffset
+            this.heightOffset = Math.max(-200, Math.min(200, was + delta))
+            if (!this.pinned) return
+            const z = this.position[2]
+            this.position[2] = Math.max(z + this.heightOffset - was, Math.min(z, this.lowest()))
+            this.heightOffset = was + this.position[2] - z
+        }
+
+        /** The least height it looks at: its own place above the ground there by half a cell (that doesn't hang on the height). */
+        lowest() {
+            const d = this.direction
+            const [x, y] = this.position
+            return this.heightAt(x - d[0] * this.distance, y - d[1] * this.distance) + 0.5 + d[2] * this.distance
+        }
+
         /** The height it looks at, from where it looks and how far it is (see above). */
         update() {
             if (this.pinned) return
             const [x, y] = this.position
-            if (this.game) {
-                this.position[2] = this.heightAt(x, y)
-                return
-            }
-            const d = this.direction
-            // The camera's own place doesn't hang on the height: above the ground there by half a cell.
-            const ex = x - d[0] * this.distance
-            const ey = y - d[1] * this.distance
-            const above = this.heightAt(ex, ey) + 0.5 + d[2] * this.distance
-            this.position[2] = Math.max(this.smoothHeightAt(x, y, this.distance / SMOOTH), above)
+            // (The game's: as high as the game has it, unless it's lowered.)
+            const ground = this.game ? this.heightAt(x, y) : this.smoothHeightAt(x, y, this.distance / SMOOTH)
+            const lowest = this.game && this.heightOffset >= 0 ? -Infinity : this.lowest()
+            if (this.heightOffset < 0) this.heightOffset = Math.max(this.heightOffset, Math.min(0, lowest - ground))
+            const z = ground + this.heightOffset
+            this.position[2] = this.game ? z : Math.max(z, lowest)
         }
 
         turn(dx, dy) {
@@ -172,20 +193,22 @@ const EditorCamera = (() => {
         /**
          * The ray from the camera through the point `(nx, ny)` of the view
          * (-1 to 1, y up), for a picture `aspect` wide: its origin and
-         * direction.
+         * direction. It starts where the picture does (`NEAR`): what's
+         * nearer isn't drawn, nor met.
          */
         ray(nx, ny, aspect) {
             const d = this.direction
             const {right: x, up: y} = this.basis()
             const t = Math.tan(this.verticalFov() * Math.PI / 360)
-            const dir = norm([0, 1, 2].map(k => d[k] + x[k] * nx * t * aspect + y[k] * ny * t))
-            return {origin: this.eye(), dir}
+            const to = [0, 1, 2].map(k => d[k] + x[k] * nx * t * aspect + y[k] * ny * t)
+            const eye = this.eye()
+            return {origin: to.map((v, k) => eye[k] + v * NEAR), dir: norm(to)}
         }
 
         /** The projection times the view, for a picture `aspect` wide. */
         matrix(aspect) {
             const eye = this.eye()
-            const projection = mat4.perspective(this.verticalFov() * Math.PI / 180, aspect, 0.05, 2000)
+            const projection = mat4.perspective(this.verticalFov() * Math.PI / 180, aspect, NEAR, 2000)
             return mat4.multiply(projection, mat4.lookAt(eye, this.position, this.basis().up))
         }
     }

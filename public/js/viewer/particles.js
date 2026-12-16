@@ -28,6 +28,18 @@ precision highp float;
 precision highp int;
 layout(location = 3) in vec4 a_place;
 layout(location = 4) in vec3 a_scale;
+layout(location = 11) in vec3 a_tilt;
+// The thing's turn: about z by its angle, then y, then x (the game's
+// pitch and roll: placed::turn), Rz * Ry * Rx.
+mat3 placeTurn() {
+    float cz = cos(a_place.w), sz = sin(a_place.w);
+    float cy = cos(a_tilt.x), sy = sin(a_tilt.x);
+    float cx = cos(a_tilt.y), sx = sin(a_tilt.y);
+    mat3 rz = mat3(cz, sz, 0.0, -sz, cz, 0.0, 0.0, 0.0, 1.0);
+    mat3 ry = mat3(cy, 0.0, -sy, 0.0, 1.0, 0.0, sy, 0.0, cy);
+    mat3 rx = mat3(1.0, 0.0, 0.0, 0.0, cx, sx, 0.0, -sx, cx);
+    return rz * ry * rx;
+}
 uniform mat4 u_mvp;
 uniform vec3 u_right;
 uniform vec3 u_up;
@@ -69,7 +81,7 @@ void main() {
     int thing = gl_InstanceID / alive;
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     // Each thing at its own place in the loop, as its model's bones.
-    float phase = fract(sin(dot(a_place.xy, vec2(12.9898, 78.233))) * 43758.5453) * float(u_frameCount);
+    float phase = a_tilt.z * float(u_frameCount);
     float life = u_p[4];
     // Made one after another at the emitter's most a second (alive over
     // life); fewer kept when it makes fewer then (its rate at the time).
@@ -123,17 +135,17 @@ void main() {
     vec2 corner = C[gl_VertexID];
     v_uv = (vec2(float(c % int(cols)), float(c / int(cols))) + (corner * vec2(1.0, -1.0) + 1.0) * 0.5) / vec2(cols, rows);
     // Into the world as the thing stands: scaled, turned, moved.
-    float cs = cos(a_place.w);
-    float sn = sin(a_place.w);
     vec3 q = p * a_scale;
-    vec3 world = vec3(q.x * cs - q.y * sn, q.x * sn + q.y * cs, q.z) + a_place.xyz;
-    float halfSize0 = size * a_scale.x;
+    vec3 world = placeTurn() * q + a_place.xyz;
+    // Its size by the thing's height alone, as the game (DeadSoul's fog,
+    // 2.5 wide and 0.8 high: by its width it's white all over).
+    float halfSize0 = size * a_scale.z;
     if (u_pass == 1) {
         // The tail: back along its velocity now, tail length seconds of it.
         vec3 v = vel;
         v.z -= u_p[3] * age;
         vec3 q2 = (p - v * u_p[15]) * a_scale;
-        vec3 tailWorld = vec3(q2.x * cs - q2.y * sn, q2.x * sn + q2.y * cs, q2.z) + a_place.xyz;
+        vec3 tailWorld = placeTurn() * q2 + a_place.xyz;
         vec3 axis = world - tailWorld;
         vec3 side = cross(axis, cross(u_right, u_up));
         side = length(side) > 1e-5 ? normalize(side) : u_right;
@@ -144,7 +156,7 @@ void main() {
     bool flatQuad = (int(u_p[11]) & 0x100000) != 0;
     vec3 right = flatQuad ? vec3(1.0, 0.0, 0.0) : u_right;
     vec3 up = flatQuad ? vec3(0.0, 1.0, 0.0) : u_up;
-    float halfSize = size * a_scale.x;
+    float halfSize = size * a_scale.z;
     gl_Position = u_mvp * vec4(world + (corner.x * right + corner.y * up) * halfSize, 1.0);
 }`
 
@@ -168,6 +180,18 @@ precision highp float;
 precision highp int;
 layout(location = 3) in vec4 a_place;
 layout(location = 4) in vec3 a_scale;
+layout(location = 11) in vec3 a_tilt;
+// The thing's turn: about z by its angle, then y, then x (the game's
+// pitch and roll: placed::turn), Rz * Ry * Rx.
+mat3 placeTurn() {
+    float cz = cos(a_place.w), sz = sin(a_place.w);
+    float cy = cos(a_tilt.x), sy = sin(a_tilt.x);
+    float cx = cos(a_tilt.y), sx = sin(a_tilt.y);
+    mat3 rz = mat3(cz, sz, 0.0, -sz, cz, 0.0, 0.0, 0.0, 1.0);
+    mat3 ry = mat3(cy, 0.0, -sy, 0.0, 1.0, 0.0, sy, 0.0, cy);
+    mat3 rx = mat3(1.0, 0.0, 0.0, 0.0, cx, sx, 0.0, -sx, cx);
+    return rz * ry * rx;
+}
 uniform mat4 u_mvp;
 uniform float u_time;
 uniform float u_r[8];
@@ -194,7 +218,7 @@ void main() {
     int j = k + (corner.x > 0.0 ? 1 : 0);
     float rate = u_r[1];
     float life = u_r[0];
-    float phase = fract(sin(dot(a_place.xy, vec2(12.9898, 78.233))) * 43758.5453) * float(u_frameCount);
+    float phase = a_tilt.z * float(u_frameCount);
     float now = u_time;
     // Point 0 is the emitter now; point j made at the j-th tick back.
     float made = j == 0 ? now : (floor(now * rate) - float(j - 1)) / rate;
@@ -220,10 +244,8 @@ void main() {
     // Along it by age, the newest at the cell's left (as Retera's Model Studio).
     v_uv = vec2((col + clamp(age / life, 0.0, 1.0)) / cols, (row + (corner.y > 0.0 ? 0.0 : 1.0)) / rows);
     v_color = vec4(look.rgb, extra.w);
-    float cs = cos(a_place.w);
-    float sn = sin(a_place.w);
     vec3 q = p * a_scale;
-    vec3 world = vec3(q.x * cs - q.y * sn, q.x * sn + q.y * cs, q.z) + a_place.xyz;
+    vec3 world = placeTurn() * q + a_place.xyz;
     gl_Position = u_mvp * vec4(world, 1.0);
 }`
 
@@ -294,9 +316,10 @@ void main() {
             const vao = gl.createVertexArray()
             gl.bindVertexArray(vao)
             gl.bindBuffer(gl.ARRAY_BUFFER, ib)
-            for (const [location, size, offset] of [[3, 4, 0], [4, 3, 4]]) {
+            // `placed::INSTANCE` floats a thing: where, its scale, its tilt and place in its loop.
+            for (const [location, size, offset] of [[3, 4, 0], [4, 3, 4], [11, 3, 16]]) {
                 gl.enableVertexAttribArray(location)
-                gl.vertexAttribPointer(location, size, gl.FLOAT, false, 16 * 4, offset * 4)
+                gl.vertexAttribPointer(location, size, gl.FLOAT, false, 20 * 4, offset * 4)
                 gl.vertexAttribDivisor(location, n)
             }
             gl.bindVertexArray(null)

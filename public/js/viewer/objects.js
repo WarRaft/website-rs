@@ -32,6 +32,7 @@ layout(location = 8) in vec4 a_weights;
 layout(location = 9) in vec4 a_tangent;
 // 1: one of the things picked together (the instance's last float, the page's).
 layout(location = 10) in float a_picked;
+layout(location = 11) in vec3 a_tilt;
 uniform mat4 u_mvp;
 uniform int u_selected;
 // The model's animation: its bones' matrices, a row of four texels a
@@ -54,10 +55,19 @@ uniform int u_frames;
 uniform vec3 u_camRight;
 uniform vec3 u_camUp;
 uniform vec3 u_camForward;
+// The thing's turn: about z by its angle, then y, then x (the game's
+// pitch and roll: placed::turn), Rz * Ry * Rx.
+mat3 placeTurn() {
+    float cz = cos(a_place.w), sz = sin(a_place.w);
+    float cy = cos(a_tilt.x), sy = sin(a_tilt.x);
+    float cx = cos(a_tilt.y), sx = sin(a_tilt.y);
+    mat3 rz = mat3(cz, sz, 0.0, -sz, cz, 0.0, 0.0, 0.0, 1.0);
+    mat3 ry = mat3(cy, 0.0, -sy, 0.0, 1.0, 0.0, sy, 0.0, cy);
+    mat3 rx = mat3(1.0, 0.0, 0.0, 0.0, cx, sx, 0.0, -sx, cx);
+    return rz * ry * rx;
+}
 vec3 unturn(vec3 v) {
-    float c = cos(-a_place.w);
-    float s = sin(-a_place.w);
-    return vec3(v.x * c - v.y * s, v.x * s + v.y * c, v.z);
+    return transpose(placeTurn()) * v;
 }
 // A billboard's turn in the model (the thing's own turn taken back):
 // its x toward the camera, y to the camera's right, z up; or about its
@@ -116,6 +126,8 @@ out float v_selected;
 out float v_dist;
 out vec4 v_geoset;
 out vec3 v_view;
+out vec3 v_at;
+flat out vec2 v_home;
 uniform vec3 u_eye;
 void main() {
     vec3 pos = a_pos;
@@ -124,8 +136,9 @@ void main() {
     v_geoset = vec4(1.0);
     vec2 uvAnimated = a_uv;
     if (u_animated) {
-        // Each one at its own place in the loop, by where it stands.
-        float phase = fract(sin(dot(a_place.xy, vec2(12.9898, 78.233))) * 43758.5453) * float(u_frames);
+        // Each one at its own place in the loop (its instance's: the editor
+        // works the same pose out when it's clicked, placed::Posed).
+        float phase = a_tilt.z * float(u_frames);
         // Between two frames baked, as far on as the time is: smooth
         // whatever the frames a second.
         float at = u_time * u_fps + phase;
@@ -150,17 +163,18 @@ void main() {
         }
     }
     vec3 p = pos * a_scale;
-    float c = cos(a_place.w);
-    float s = sin(a_place.w);
-    p = vec3(p.x * c - p.y * s, p.x * s + p.y * c, p.z) + a_place.xyz;
-    v_normal = vec3(normal.x * c - normal.y * s, normal.x * s + normal.y * c, normal.z);
-    v_tangent = vec4(tangent.x * c - tangent.y * s, tangent.x * s + tangent.y * c, tangent.z, a_tangent.w);
+    mat3 turn = placeTurn();
+    p = turn * p + a_place.xyz;
+    v_normal = turn * normal;
+    v_tangent = vec4(turn * tangent.xyz, a_tangent.w);
     v_uv = uvAnimated;
     v_tint = a_tint;
     v_team = a_team;
     v_selected = gl_InstanceID == u_selected || a_picked > 0.5 ? 1.0 : 0.0;
     v_dist = distance(p, u_eye) * 128.0;
     v_view = u_eye - p;
+    v_at = p;
+    v_home = a_place.xy;
     gl_Position = u_mvp * vec4(p, 1.0);
 }`
 
@@ -171,7 +185,10 @@ uniform int u_source;
 uniform float u_alpha;
 uniform vec3 u_colour;
 uniform bool u_cutout;
+// The layer's filter mode.
+uniform int u_filter;
 uniform bool u_unshaded;
+uniform bool u_helper;
 uniform vec3 u_light;
 // Reforged's HD layer: its normal map (x, y), ORM (occlusion, roughness,
 // metalness; its alpha where team colour goes), emissive, reflections
@@ -183,6 +200,8 @@ uniform sampler2D u_emissive;
 uniform sampler2D u_reflections;
 uniform vec2 u_viewport;
 in vec3 v_view;
+in vec3 v_at;
+flat in vec2 v_home;
 ${EditorLight.GLSL}
 in float v_dist;
 in vec2 v_uv;
@@ -202,6 +221,13 @@ void main() {
     color.rgb *= v_tint * v_geoset.rgb * u_colour;
     color.a *= u_alpha * v_geoset.a;
     if (u_cutout && color.a < 0.75) discard;
+    // How much of what's behind this changes (placed::texel_seen): a glow's
+    // black corners are there but not seen, so not highlighted.
+    float seen = 1.0;
+    if (u_filter == 3 || u_filter == 4) seen = max(color.r, max(color.g, color.b)) * color.a;
+    else if (u_filter == 5) seen = 1.0 - min(color.r, min(color.g, color.b));
+    else if (u_filter > 5) seen = max(abs(color.r - 0.5), max(abs(color.g - 0.5), abs(color.b - 0.5))) * 2.0;
+    if (u_filter > 2) seen = smoothstep(0.05, 0.3, seen);
     vec3 n = v_normal;
     vec3 glow = vec3(0.0);
     vec4 orm = vec4(1.0, 1.0, 0.0, 0.0);
@@ -223,7 +249,7 @@ void main() {
     }
     if (!u_unshaded) {
         vec3 base = color.rgb;
-        color.rgb = lit(color.rgb, n, clamp((dot(-u_light, normalize(n)) + 1.0) * 0.5, 0.0, 1.0) * 1.2);
+        color.rgb = lit(color.rgb, n, clamp((dot(-u_light, normalize(n)) + 1.0) * 0.5, 0.0, 1.0) * 1.2, v_at, v_home);
         if (u_hd) {
             // The highlight as Retera's Model Studio draws it: about the
             // half vector, as strong as the surface is smooth (G) and
@@ -239,14 +265,16 @@ void main() {
     }
     color.rgb += glow;
     color.rgb = fogged(color.rgb, v_dist);
-    color.rgb = mix(color.rgb, vec3(0.3, 1.0, 0.3), v_selected * 0.35);
+    // A click helper is seen through: the one picked much less.
+    color.rgb = mix(color.rgb, vec3(0.3, 1.0, 0.3), v_selected * seen * (u_helper ? 0.6 : 0.35));
+    if (u_helper && v_selected > 0.5) color.a = 0.8;
 }`
 
     const LIGHT = [-0.3, -0.3, -0.25].map(v => v / Math.hypot(0.3, 0.3, 0.25))
     /** `placed::texture`. */
     const TEAM_COLOR = -1
     /** Floats per instance (`placed::INSTANCE`). */
-    const INSTANCE = 16
+    const INSTANCE = 20
 
     function program(gl) {
         const shader = (type, src) => {
@@ -262,9 +290,14 @@ void main() {
         gl.linkProgram(p)
         if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p))
         const u = name => gl.getUniformLocation(p, name)
-        const light = Object.fromEntries(['u_daylight', 'u_sun', 'u_diffuse', 'u_ambient', 'u_fog', 'u_fogStart', 'u_fogEnd', 'u_fogColor', 'u_eye'].map(n => [n, u(n)]))
-        return {...light, program: p, u_animated: u('u_animated'), u_skinned: u('u_skinned'), u_geoset: u('u_geoset'), u_texanim: u('u_texanim'), u_still: u('u_still'), u_once: u('u_once'), u_camRight: u('u_camRight'), u_camUp: u('u_camUp'), u_camForward: u('u_camForward'), u_matrices: u('u_matrices'), u_time: u('u_time'), u_fps: u('u_fps'), u_frames: u('u_frames'), u_mvp: u('u_mvp'), u_selected: u('u_selected'), u_texture: u('u_texture'), u_source: u('u_source'), u_alpha: u('u_alpha'), u_colour: u('u_colour'), u_cutout: u('u_cutout'), u_unshaded: u('u_unshaded'), u_light: u('u_light'), u_hd: u('u_hd'), u_normalMap: u('u_normalMap'), u_orm: u('u_orm'), u_emissive: u('u_emissive'), u_reflections: u('u_reflections'), u_viewport: u('u_viewport')}
+        const light = Object.fromEntries([...EditorLight.UNIFORMS, 'u_eye'].map(n => [n, u(n)]))
+        return {...light, program: p, u_animated: u('u_animated'), u_skinned: u('u_skinned'), u_geoset: u('u_geoset'), u_texanim: u('u_texanim'), u_still: u('u_still'), u_once: u('u_once'), u_camRight: u('u_camRight'), u_camUp: u('u_camUp'), u_camForward: u('u_camForward'), u_matrices: u('u_matrices'), u_time: u('u_time'), u_fps: u('u_fps'), u_frames: u('u_frames'), u_mvp: u('u_mvp'), u_selected: u('u_selected'), u_texture: u('u_texture'), u_source: u('u_source'), u_alpha: u('u_alpha'), u_colour: u('u_colour'), u_cutout: u('u_cutout'), u_filter: u('u_filter'), u_unshaded: u('u_unshaded'), u_helper: u('u_helper'), u_light: u('u_light'), u_hd: u('u_hd'), u_normalMap: u('u_normalMap'), u_orm: u('u_orm'), u_emissive: u('u_emissive'), u_reflections: u('u_reflections'), u_viewport: u('u_viewport')}
     }
+
+    /** Is the instance at `at` a click helper (`placed::HELPER_KIND`), not a thing itself? */
+    const isHelper = (data, at) => data[at + 13] >= 4
+    /** The `file:index` of the thing the instance at `at` is (or helps). */
+    const keyOf = (data, at) => `${data[at + 13] % 4 < 2 ? 0 : 1}:${data[at + 14]}`
 
     class Objects {
         /** @param {WebGL2RenderingContext} gl */
@@ -329,7 +362,7 @@ void main() {
             this.models.length = msg.firstModel
             this.notes = msg.notes
             for (const m of msg.models) {
-                const model = {path: m.path, geosets: [], instances: 0, instanceBuffer: null}
+                const model = {path: m.path, geosets: [], lights: m.lights, instances: 0, instanceBuffer: null}
                 this.models.push(model)
                 if (m.error) {
                     this.notes.push(m.error)
@@ -380,7 +413,7 @@ void main() {
                     }
                     gl.bindBuffer(gl.ARRAY_BUFFER, ib)
                     const stride = INSTANCE * 4
-                    for (const [location, size, offset] of [[3, 4, 0], [4, 3, 4], [5, 3, 7], [6, 3, 10], [10, 1, 15]]) {
+                    for (const [location, size, offset] of [[3, 4, 0], [4, 3, 4], [5, 3, 7], [6, 3, 10], [10, 1, 15], [11, 3, 16]]) {
                         gl.enableVertexAttribArray(location)
                         gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, offset * 4)
                         gl.vertexAttribDivisor(location, 1)
@@ -404,6 +437,7 @@ void main() {
             this.count = 0
             list.forEach((data, i) => {
                 const m = this.models[i]
+                if (m) m.helper = data.length > 0 && isHelper(data, 0)
                 if (!m?.instanceBuffer) return
                 gl.bindBuffer(gl.ARRAY_BUFFER, m.instanceBuffer)
                 gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW)
@@ -415,6 +449,7 @@ void main() {
         /** The model and instance of thing `index` of `file` (0 `war3map.doo`, 1 `war3mapUnits.doo`), if it's drawn. */
         find(file, index) {
             for (const [mi, data] of (this.instanceData ?? []).entries()) {
+                if (data.length && isHelper(data, 0)) continue
                 for (let i = 0; i < data.length / INSTANCE; i++) {
                     const kind = data[i * INSTANCE + 13]
                     if ((kind < 2 ? 0 : 1) === file && data[i * INSTANCE + 14] === index) return {model: mi, instance: i}
@@ -425,6 +460,9 @@ void main() {
 
         select(model, instance) {
             this.selected = {model, instance}
+            const data = model >= 0 ? this.instanceData?.[model] : null
+            this.selectedKey = data && instance * INSTANCE < data.length ? keyOf(data, instance * INSTANCE) : ''
+            this.setGroup(this.group)
         }
 
         /** The things picked together (`file:index` keys), shown as the one picked is. */
@@ -445,8 +483,9 @@ void main() {
             list.forEach(data => {
                 for (let i = 0; i < data.length / INSTANCE; i++) {
                     const at = i * INSTANCE
-                    const key = `${data[at + 13] < 2 ? 0 : 1}:${data[at + 14]}`
-                    const flag = this.group?.has(key) ? 1 : 0
+                    const key = keyOf(data, at)
+                    // A click helper is lit with the thing it's of.
+                    const flag = this.group?.has(key) || (key === this.selectedKey && isHelper(data, at)) ? 1 : 0
                     if (data[at + 15] !== flag) {
                         data[at + 15] = flag
                         changed = true
@@ -460,6 +499,7 @@ void main() {
         inside(mvp, [x0, y0, x1, y1]) {
             const out = []
             for (const data of this.instanceData ?? []) {
+                if (data.length && isHelper(data, 0)) continue
                 for (let i = 0; i < data.length / INSTANCE; i++) {
                     const at = i * INSTANCE
                     const [x, y, z] = [data[at], data[at + 1], data[at + 2]]
@@ -490,7 +530,10 @@ void main() {
             gl.uniform1i(p.u_still, this.animate ? 0 : 1)
             gl.uniform1i(p.u_once, this.once ? 1 : 0)
             if (light) light.apply(gl, p, 'units', hours)
-            else gl.uniform1i(p.u_daylight, 0)
+            else {
+                gl.uniform1i(p.u_daylight, 0)
+                gl.uniform1i(p.u_lamps, 0)
+            }
             gl.activeTexture(gl.TEXTURE0)
             gl.enable(gl.DEPTH_TEST)
             // A material's layers one over another, at the same depth: each
@@ -499,8 +542,9 @@ void main() {
             gl.depthFunc(gl.LEQUAL)
             for (const pass of [0, 1]) {
                 this.models.forEach((m, mi) => {
-                    if (!m.instances) return
+                    if (!m.instances || (m.helper && !this.helpers)) return
                     gl.uniform1i(p.u_selected, this.selected.model === mi ? this.selected.instance : -1)
+                    gl.uniform1i(p.u_helper, m.helper ? 1 : 0)
                     gl.uniform1i(p.u_animated, m.anim ? 1 : 0)
                     gl.uniform1i(p.u_skinned, m.anim?.bones ? 1 : 0)
                     if (m.anim) {
@@ -526,7 +570,12 @@ void main() {
                             gl.uniform3fv(p.u_colour, camera?.colour ?? [1, 1, 1])
                             gl.uniform1i(p.u_texanim, m.anim && l.texanim >= 0 && l.texanim < m.anim.texanims ? m.anim.bones * 4 + m.anim.geosets + l.texanim * 2 : -1)
                             gl.uniform1i(p.u_cutout, l.filterMode === 1 ? 1 : 0)
+                            gl.uniform1i(p.u_filter, l.filterMode)
                             gl.uniform1i(p.u_unshaded, l.shading & 1 ? 1 : 0)
+                            // One-sided but with the layer's 0x10, as the game:
+                            // a room's walls seen through from outside.
+                            if (l.shading & 0x10) gl.disable(gl.CULL_FACE)
+                            else gl.enable(gl.CULL_FACE)
                             gl.uniform1i(p.u_hd, l.hd ? 1 : 0)
                             if (l.hd) {
                                 const own = (i, none) => (i >= 0 ? this.textures[i] : null) ?? none
@@ -544,6 +593,7 @@ void main() {
                 })
             }
             gl.bindVertexArray(null)
+            gl.disable(gl.CULL_FACE)
             gl.disable(gl.BLEND)
             gl.depthMask(true)
             gl.depthFunc(gl.LESS)
@@ -577,5 +627,5 @@ void main() {
         }
     }
 
-    return {Objects}
+    return {Objects, INSTANCE}
 })()
