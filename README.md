@@ -30,7 +30,7 @@ repository is **public**.
 - **Related:** md-rs (Markdown rules, the server's truth), wc3-host (the
   host bot, built in), discord-rs, wc3-launcher (the lobby's client).
 - **Next:** the asset store's bundles ("Asset store", "Bundles": steps 1
-  and 2 built, not deployed; 3 next).
+  and 2 done, 3 next).
 
 ## Rules
 
@@ -1037,14 +1037,11 @@ To do, in order:
    map's assets file.
 4. The preview queue by variants; reports and their notes on posts.
 
-To deploy: the server and the pages together (the models are moved as it
-starts, about a minute), then `import-game.sh` with the state file of the
-site's import, then the extension. That file is lost: made again of the
-site's posts, only read (`import-game.sh <site> <state.json> --found
-<the bot's user id>`): exact for posts of one file each (2315 models and
-858 textures there; 72 textures were never sent, the import adds them),
-made before the move, never in its middle: of posts put together it's only
-good to find nothing to do.
+Steps 1 and 2 are on the site since 2026-12-16 (extension 0.0.30): 2523
+posts of the game's, 1974 of them models. The importer's state file lost:
+made again of the site's posts, only read (`import-game.sh <site>
+<state.json> --found <the bot's user id>`); of posts put together it's
+not whole, but a run with it changes nothing.
 
 **Built** (steps 1 and 2)
 
@@ -1280,8 +1277,8 @@ put in a map and by the launcher.
 5. 1.26a's unit and doodad models and the textures they name put in
    (`import-game.sh`, examples/import_game: a bot with `game_files`
    and `files`; each the game's, exempt, a post an element ("Bundles"),
-   author Blizzard, `<gamepath>`; resumable by its state file). On the
-   site still a post a file (2315 models, 858 textures).
+   author Blizzard, `<gamepath>`; resumable by its state file). Done on
+   the site: 2523 posts.
    Their texts from the game's tables (examples/import_game/game_data.rs):
    a unit's name and tooltip (UnitStrings; a campaign hero "Thrall (Far
    Seer)"; a model shared, the melee's name, the rest "Also:"), its
