@@ -9,8 +9,14 @@
 //! file of the same pixels: the same texture). A model's: the SHA-256 of
 //! its MDX (an MDL read into one) with the files it names that were
 //! uploaded as assets renamed to `<key>.<ext>` (`X-Asset-Files`: its
-//! paths to their files' ids); the rest (the game's paths) left as
-//! written. Its parts (mdx-rs `parts`) kept: models alike share them.
+//! paths to their files' ids), the game's as well: what a model is made
+//! of is a graph by keys (`uses`). A path given no file is left as
+//! written. A model of the game's own (game_files.rs) stays as the game
+//! has it. Given out, a model names the game's files by the game's paths
+//! again (`given`): they aren't given, and everyone has them there.
+//!
+//! Every key is made here, from what was sent; a client's word isn't
+//! asked for. Its parts (mdx-rs `parts`) kept: models alike share them.
 
 use mongodb::bson::{Bson, Document, doc};
 use std::collections::HashMap;
@@ -57,6 +63,13 @@ pub fn texture(bytes: Vec<u8>, ext: &str) -> Result<Made, String> {
 /// a path as the game finds it → the asset's key and extension) renamed
 /// to them.
 pub fn model(bytes: &[u8], ext: &str, named: &HashMap<String, (String, String)>) -> Result<Made, String> {
+    // The game's own model: as the game has it.
+    if !named.is_empty() {
+        let plain = model(bytes, ext, &HashMap::new())?;
+        if crate::game_files::path(&plain.key).is_some() {
+            return Ok(plain);
+        }
+    }
     let mut m = match ext {
         "mdl" => mdx_rs::mdl::parse(bytes).map_err(|e| format!("not read as MDL: {e}"))?,
         _ => mdx_rs::parse(bytes).map_err(|e| format!("not read as MDX: {e}"))?,
@@ -82,6 +95,19 @@ pub fn model(bytes: &[u8], ext: &str, named: &HashMap<String, (String, String)>)
     let path_keys = path_keys(&left);
     let record = doc! { "_id": &key, "kind": "model", "ext": "mdx", "parts": parts, "uses": uses, "paths": left, "path_keys": path_keys };
     Ok(Made { key, bytes, record })
+}
+
+/// A model kept (`bytes`) as it's given out: the game's files it names by
+/// their keys under the game's paths; none when it names none.
+pub fn given(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut m = mdx_rs::parse(bytes).ok()?;
+    let n = mdx_rs::parts::rewrite(&mut m, |_, p| crate::game_files::path(p.rsplit_once('.')?.0).map(String::from));
+    (n > 0).then(|| m.to_bytes().ok()).flatten()
+}
+
+/// The extension an asset's bytes are kept with (the first upload's).
+pub async fn ext_of(key: &str) -> Option<String> {
+    assets()?.find_one(doc! { "_id": key }).await.ok()??.get_str("ext").ok().map(String::from)
 }
 
 /// Whether `ext` is an asset's (a texture's, a model's).
@@ -194,7 +220,8 @@ pub async fn textures_of(key: &str) -> Vec<serde_json::Value> {
         Err(_) => Vec::new(),
     };
     for k in &uses {
-        let mut v = serde_json::json!({ "path": null, "key": k, "picture": texture_url(k).await });
+        // The game's: its path there (no file: each has it in their game).
+        let mut v = serde_json::json!({ "path": crate::game_files::path(k), "key": k, "picture": texture_url(k).await });
         if let Some(f) = files.iter().find(|f| f.get_str("sha256") == Ok(k.as_str())) {
             let (id, name) = (f.get_str("_id").unwrap_or(""), f.get_str("name").unwrap_or("texture"));
             let enc: String = form_urlencoded::byte_serialize(name.as_bytes()).collect::<String>().replace('+', "%20");

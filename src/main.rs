@@ -11,6 +11,7 @@ mod derived;
 mod edits;
 mod embed;
 mod files;
+mod game_files;
 mod games;
 mod history;
 mod http;

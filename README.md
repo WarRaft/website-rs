@@ -884,10 +884,9 @@ it to `vscode://warraft.wc3/auth`. The extension sends it as
 `Authorization: Bearer`; it does what the user does but make tokens. The
 user's tokens are at `/files`, when each was last used (revoked there).
 
-## Asset store (planned)
+## Asset store
 
-Not built yet: what's decided and what's still open, talked over before
-any code. The store is the site's; the model picker is wc3-rs's (object
+What's decided, what's built ("Steps") and what's still open. The store is the site's; the model picker is wc3-rs's (object
 editor, World Editor), the assets layer the launcher's and wc3-run's.
 1.26a only.
 
@@ -911,6 +910,19 @@ editor, World Editor), the assets layer the launcher's and wc3-run's.
   emitter's model, ribbons'); replaceable textures (team colour, glow,
   trees: no path) left as they are. A model's own hash is of its bytes
   after the rewrite.
+- **Everything a model names is uploaded, the game's textures too**
+  (user, 2026-12-16): nobody knows what files a user's game has. The
+  server works every hash out itself from what's sent (a texture's from
+  its pixels) and keeps the same once; no hash is ever taken from a
+  client. So a model and its files are one graph by hashes (`uses`).
+- **The game's own files are known by their content**
+  (`src/game_files.rs`: `game-files.tsv`, every texture and model of
+  1.26a by its hash, with its path; made by examples/game_files),
+  whoever uploads them by whatever name: kept as the site's, marked the
+  game's, no one's room, never given out. In the store a model names
+  them by their hashes as the rest; as it's downloaded, by the game's
+  paths (`assets::given`), so it works in anyone's game. The game's own
+  models stay as the game has them.
 - **Lookup follows the extension strictly:** in the assets, `x.blp` is
   `x.blp`, never `x.dds` or `x.tga` (trying every extension in every
   layer is pointless).
@@ -1038,13 +1050,13 @@ editor, World Editor), the assets layer the launcher's and wc3-run's.
    .mdx .mdl): a texture kept by its key (the first upload's bytes), a
    model (an MDL as its MDX) with the files `X-Asset-Files` gives
    (`{"path": "file id"}`, files uploaded as assets) renamed to
-   `<key>.<ext>`, the rest (the game's) as written; its record in
+   `<key>.<ext>`, the rest as written; its record in
    `asset` (parts, `uses`, `paths`, a texture's perceptual hashes), gone
    with its blob. `GET /api/assets/<key>/alike`: models by shared parts,
    textures by perceptual bits (models: 10% of their parts shared at
    least); a post's page lists the posts with assets alike ("Alike").
    The extension publishes one (wc3-rs `wc3.publishAsset`: a model with
-   its own files, the game's left).
+   every file it names).
 4. Done: a file marked the game's (`game`: `X-Game: 1` on upload or
    `PUT /api/files/<id> {game}`, the right `game_files`): shown, never
    given (`/files/...` 403). Complaints of any post (reports.rs: `POST

@@ -512,6 +512,11 @@ where
                     return Reply::error(413, "too big");
                 }
                 (sha, len) = (m.key, m.bytes.len() as i64);
+                // The same pixels kept from another kind of file: named as what's kept.
+                if let Some(kept) = crate::assets::ext_of(&sha).await.filter(|k| *k != ext && ext != "mdl") {
+                    let stem = name.rsplit_once('.').map(|(s, _)| s.to_string()).unwrap_or(name.clone());
+                    name = format!("{stem}.{kept}");
+                }
                 // An MDL kept as the MDX it's read into.
                 if ext == "mdl" {
                     let stem = name.rsplit_once('.').map(|(s, _)| s.to_string()).unwrap_or(name.clone());
@@ -525,13 +530,25 @@ where
             }
         }
     }
+    // The game's own by what it is (game_files.rs), whoever sends it and
+    // whatever it's called: the one there already, else kept as the
+    // site's (`FILE_BOT`), never given out, no one's room.
+    let known = if asset && !game { crate::game_files::path(&sha) } else { None };
+    if let Some(path) = known {
+        if let Some(f) = of_shas(std::slice::from_ref(&sha)).await.into_iter().find(|f| f.get_bool("game").unwrap_or(false)) {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            return Reply::json(200, json(&f).to_string());
+        }
+        name = path.rsplit('\\').next().unwrap_or(path).to_string();
+    }
+    let (game, owner) = if known.is_some() { (true, FILE_BOT) } else { (game, user.as_str()) };
     // Its record first (not finished: `uploading`; its map to settle),
     // the room checked again with it under the ledger's lock, then its
     // id in the blob's, then the bytes put there (over what's there: the
     // same bytes), then finished: a reboot between any two, and `repair`
     // undoes it.
     let mut f = doc! {
-        "owner": &user, "name": &name, "original": &original, "size": len, "sha256": &sha, "as": if pixels { "pixels" } else if asset { "asset" } else { "file" },
+        "owner": owner, "name": &name, "original": &original, "size": len, "sha256": &sha, "as": if pixels { "pixels" } else if asset { "asset" } else { "file" },
         "type": kind.unwrap_or("application/octet-stream"), "image": kind.is_some(), "exempt": false,
         "created": mongodb::bson::DateTime::now(), "uploading": true,
     };
@@ -548,7 +565,7 @@ where
     // What it takes: decided here, once, under the ledger's lock (of two
     // uploading the same bytes at once, the one recorded first pays).
     let ledger_lock = ledger().lock().await;
-    let charge = if have(&sha).await { 0 } else { len };
+    let charge = if known.is_some() || have(&sha).await { 0 } else { len };
     f.insert("charged", charge);
     if let Err(r) = room(charge).await {
         let _ = tokio::fs::remove_file(&tmp).await;
@@ -849,6 +866,13 @@ pub async fn serve(path: &str) -> Reply {
         return Reply::new(403, "text/plain", "the game's file: in your own Warcraft III").header("Cache-Control", "no-store".into());
     }
     let (Ok(sha), Ok(kind)) = (f.get_str("sha256"), f.get_str("type")) else { return Reply::new(404, "text/plain", "") };
+    // A model of the store: the game's files it names by the game's paths.
+    let given = if f.get_str("as") == Ok("asset") && f.get_str("name").is_ok_and(|n| n.to_lowercase().ends_with(".mdx")) {
+        let at = path_of(sha);
+        tokio::task::spawn_blocking(move || std::fs::read(at).ok().and_then(|b| crate::assets::given(&b))).await.ok().flatten()
+    } else {
+        None
+    };
     let Ok(file) = tokio::fs::File::open(path_of(sha)).await else { return Reply::new(404, "text/plain", "") };
     let len = file.metadata().await.map(|m| m.len()).unwrap_or(0);
     let name = f.get_str("name").unwrap_or("file");
@@ -857,7 +881,11 @@ pub async fn serve(path: &str) -> Reply {
     // An image's bytes are its address's for ever; a version's address
     // may lead on to a newer one: asked again.
     let cache = if image { "public, max-age=31536000, immutable" } else { "no-cache" };
-    Reply::file(kind, file, len)
+    let reply = match given {
+        Some(bytes) => Reply::new(200, kind, bytes),
+        None => Reply::file(kind, file, len),
+    };
+    reply
         .header("Content-Disposition", format!("{}; filename*=UTF-8''{enc}", if image { "inline" } else { "attachment" }))
         .header("Cache-Control", cache.into())
         .header("Content-Security-Policy", "default-src 'none'; sandbox".into())
