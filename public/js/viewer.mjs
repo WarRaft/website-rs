@@ -72,9 +72,11 @@ function rgb(css) {
 
 /**
  * The viewer of the model `key` (a store key), `poster` shown till it's
- * drawn (and if it can't be): an element.
+ * drawn (and if it can't be): an element. `worn`: what it's dressed in
+ * (`file=<id>` an upload of it, `post=<id>&bundle=<n>` a post's bundle;
+ * src/view.rs).
  */
-export function modelViewer(key, poster) {
+export function modelViewer(key, poster, worn = '') {
     const canvas = h('canvas.viewer-canvas')
     const stage = h('div.viewer-stage', {}, poster ? h('img.viewer-poster', {src: poster, alt: '', width: 256, height: 256}) : null, canvas)
     const status = h('span.text-muted.viewer-status', {}, tr('Загрузка модели…'))
@@ -166,7 +168,7 @@ export function modelViewer(key, poster) {
     /** The model at the animation `seq` (-1: its Stand). */
     const show = async seq => {
         status.textContent = tr('Загрузка модели…')
-        const r = await fetch(`/api/assets/${key}/view?seq=${seq}`, {signal: pageSignal()})
+        const r = await fetch(`/api/assets/${key}/view?seq=${seq}${worn && `&${worn}`}`, {signal: pageSignal()})
         if (!r.ok) throw new Error(`${r.status}`)
         const b = new Uint8Array(await r.arrayBuffer())
         const n = new DataView(b.buffer).getUint32(0, true)

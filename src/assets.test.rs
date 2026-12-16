@@ -29,16 +29,19 @@ fn names(b: &[u8]) -> Vec<String> {
 }
 
 #[test]
-fn a_model_kept_by_keys_given_with_the_games_paths() {
-    // One of the game's files, one of the user's.
-    let (game_key, game_path) = include_str!("game-files.tsv").lines().find_map(|l| l.split_once('\t').filter(|(_, p)| p.eq_ignore_ascii_case("Textures\\Footman.blp"))).unwrap();
+fn a_model_is_one_whatever_it_wears() {
     let own = texture(tga([1, 2, 3, 255]), "tga").unwrap();
     assert!(crate::game_files::path(&own.key).is_none());
-    let named = HashMap::from([("mine\\skin.tga".to_string(), (own.key.clone(), "tga".to_string())), ("any\\name.blp".to_string(), (game_key.to_string(), "blp".to_string()))]);
-    let made = model(mdl(&["mine\\skin.tga", "Any\\Name.blp", "left.blp"]).as_bytes(), "mdl", &named).unwrap();
-    assert_eq!(names(&made.bytes), [format!("{}.tga", own.key), format!("{game_key}.blp"), "left.blp".to_string()]);
-    assert_eq!(made.record.get_array("uses").unwrap().len(), 2);
-    assert_eq!(names(&given(&made.bytes).unwrap()), [format!("{}.tga", own.key), game_path.to_string(), "left.blp".to_string()]);
-    // None of the game's: given as it is.
-    assert!(given(&model(mdl(&["left.blp"]).as_bytes(), "mdl", &HashMap::new()).unwrap().bytes).is_none());
+    let footman = crate::game_files::key_at("textures/footman.tga").unwrap();
+    assert!(crate::game_files::path(footman).unwrap().eq_ignore_ascii_case("Textures\\Footman.blp"));
+    // One sent under any name is what it is; the game's by its path, sent or not.
+    let named = HashMap::from([("mine\\skin.tga".to_string(), own.key.clone()), ("any\\name.blp".to_string(), footman.to_string())]);
+    let (made, slots) = model(mdl(&["mine\\skin.tga", "Any\\Name.blp", "left.blp", "textures\\FOOTMAN.blp"]).as_bytes(), "mdl", &named).unwrap();
+    assert!(names(&made.bytes).is_empty());
+    assert_eq!(slots.iter().map(|s| (s.slot.as_str(), s.key.as_deref())).collect::<Vec<_>>(), [("0", Some(own.key.as_str())), ("1", Some(footman)), ("2", None), ("3", Some(footman))]);
+    let (other, _) = model(mdl(&["a.blp", "b.blp", "c.blp", "d.blp"]).as_bytes(), "mdl", &HashMap::new()).unwrap();
+    assert_eq!(made.key, other.key);
+    assert_ne!(made.key, model(mdl(&["a.blp"]).as_bytes(), "mdl", &HashMap::new()).unwrap().0.key);
+    // Given out: the names it had, the game's files their paths.
+    assert_eq!(names(&given(&made.bytes, &slots).unwrap()), ["mine\\skin.tga", crate::game_files::path(footman).unwrap(), "left.blp", "textures\\FOOTMAN.blp"]);
 }

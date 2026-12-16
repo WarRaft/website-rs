@@ -6,7 +6,8 @@
 //!   cargo run --release --example game_files -- <1.26a folder> > src/game-files.tsv
 //!
 //! A file as the game reads it (the patch's over War3.mpq's: what's under
-//! isn't at its path any more); two files the same: the first path.
+//! isn't at its path any more); a file at several paths: a line each, the
+//! paths in their order. A model's key is without the paths it names.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -15,7 +16,7 @@ const ARCHIVES: [&str; 4] = ["War3Patch.mpq", "War3xlocal.mpq", "War3x.mpq", "Wa
 
 fn main() {
     let game = std::env::args().nth(1).expect("usage: game_files <1.26a folder>");
-    let mut keys: BTreeMap<String, String> = BTreeMap::new();
+    let mut keys: BTreeMap<String, String> = BTreeMap::new(); // path: key
     let (mut read, mut not) = (0, 0);
     let mut seen = std::collections::HashSet::new();
     for name in ARCHIVES {
@@ -32,11 +33,14 @@ fn main() {
                 continue;
             }
             let Ok(b) = a.read_file(&f) else { continue };
-            let key = if texture { blp::key::texture_key(&b).ok() } else { mdx_rs::parse(&b).ok().and_then(|m| m.to_bytes().ok()).map(|b| sha(&b)) };
+            let key = if texture { blp::key::texture_key(&b).ok() } else { mdx_rs::parse(&b).ok().and_then(|mut m| {
+                mdx_rs::parts::undress(&mut m);
+                m.to_bytes().ok()
+            }).map(|b| sha(&b)) };
             match key {
                 Some(k) => {
                     read += 1;
-                    keys.entry(k).or_insert(f.replace('/', "\\"));
+                    keys.insert(f.replace('/', "\\"), k);
                 }
                 None => {
                     not += 1;
@@ -46,11 +50,11 @@ fn main() {
         }
     }
     let mut out: Vec<(&String, &String)> = keys.iter().collect();
-    out.sort_by_key(|(_, p)| p.to_ascii_lowercase());
-    for (k, p) in &out {
+    out.sort_by_key(|(p, _)| p.to_ascii_lowercase());
+    for (p, k) in &out {
         println!("{k}\t{p}");
     }
-    eprintln!("{read} files read, {not} not; {} different", out.len());
+    eprintln!("{read} files read, {not} not; {} different", keys.values().collect::<std::collections::BTreeSet<_>>().len());
 }
 
 fn sha(b: &[u8]) -> String {

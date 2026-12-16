@@ -7,16 +7,17 @@
 //! A texture's key is its first mip's pixels (blp-rs `key`: what 1.26a
 //! draws), its bytes kept as the first upload of them sent them (another
 //! file of the same pixels: the same texture). A model's: the SHA-256 of
-//! its MDX (an MDL read into one) with the files it names that were
-//! uploaded as assets renamed to `<key>.<ext>` (`X-Asset-Files`: its
-//! paths to their files' ids), the game's as well: what a model is made
-//! of is a graph by keys (`uses`). A path given no file is left as
-//! written. A model of the game's own (game_files.rs) stays as the game
-//! has it. Given out, a model names the game's files by the game's paths
-//! again (`given`): they aren't given, and everyone has them there.
+//! its MDX (an MDL read into one) without the paths it names (mdx-rs
+//! `undress`), and so it's kept: one model whatever it's dressed in.
+//! What an upload of it is dressed in is the upload's (a file's `slots`,
+//! [`Slot`]), or a post's `<bundle>`'s (bundles.rs): each place a file
+//! goes, the name there, the asset it is (`X-Asset-Files`: the model's
+//! paths to their files' ids; else the game's file at that path). Given
+//! out, a model has its paths written in again ([`given`]).
 //!
 //! Every key is made here, from what was sent; a client's word isn't
-//! asked for. Its parts (mdx-rs `parts`) kept: models alike share them.
+//! asked for. A model's parts (mdx-rs `parts`) kept: models alike share
+//! them.
 
 use mongodb::bson::{Bson, Document, doc};
 use std::collections::HashMap;
@@ -59,55 +60,92 @@ pub fn texture(bytes: Vec<u8>, ext: &str) -> Result<Made, String> {
     Ok(Made { key, bytes, record })
 }
 
-/// A model (.mdx .mdl) as an asset: the files it names given (`named`:
-/// a path as the game finds it → the asset's key and extension) renamed
-/// to them.
-pub fn model(bytes: &[u8], ext: &str, named: &HashMap<String, (String, String)>) -> Result<Made, String> {
-    // The game's own model: as the game has it.
-    if !named.is_empty() {
-        let plain = model(bytes, ext, &HashMap::new())?;
-        if crate::game_files::path(&plain.key).is_some() {
-            return Ok(plain);
+/// A place in a model a file goes (a texture's, `0`, `1` ...; a particle
+/// emitter's model's, `e0` ...), as an upload or a bundle fills it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Slot {
+    pub slot: String,
+    /// The name the model asked for (an upload's; empty: not said).
+    pub name: String,
+    /// The asset it is (none: missing).
+    pub key: Option<String>,
+}
+
+impl Slot {
+    /// What it's called: the game's path of a game's file (the name asked
+    /// for, if that's where it is), else the name asked for, else its key.
+    pub fn path(&self) -> String {
+        match &self.key {
+            Some(k) => match crate::game_files::path(k) {
+                Some(p) if crate::game_files::key_at(&self.name) != Some(k) => p.to_string(),
+                _ if self.name.is_empty() => format!("{k}.{}", if self.slot.contains('e') { "mdx" } else { "blp" }),
+                _ => self.name.clone(),
+            },
+            None => self.name.clone(),
         }
     }
+
+    pub fn doc(&self) -> Document {
+        let mut d = doc! { "slot": &self.slot, "name": &self.name };
+        if let Some(k) = &self.key {
+            d.insert("key", k);
+        }
+        d
+    }
+}
+
+/// A file's `slots` (a model's upload's), or a bundle's.
+pub fn slots_of(d: &Document) -> Vec<Slot> {
+    let of = |s: &Document| Some(Slot { slot: s.get_str("slot").ok()?.into(), name: s.get_str("name").unwrap_or("").into(), key: s.get_str("key").ok().map(String::from) });
+    d.get_array("slots").into_iter().flatten().filter_map(Bson::as_document).filter_map(of).collect()
+}
+
+fn slot_name(at: mdx_rs::parts::Named) -> String {
+    match at {
+        mdx_rs::parts::Named::Texture(i) => i.to_string(),
+        mdx_rs::parts::Named::EmitterModel(i) => format!("e{i}"),
+    }
+}
+
+/// A model (.mdx .mdl) as an asset, and what this upload of it is dressed
+/// in: the files given (`named`: a path as the game finds it → the
+/// asset's key), else the game's at those paths, else missing.
+pub fn model(bytes: &[u8], ext: &str, named: &HashMap<String, String>) -> Result<(Made, Vec<Slot>), String> {
     let mut m = match ext {
         "mdl" => mdx_rs::mdl::parse(bytes).map_err(|e| format!("not read as MDL: {e}"))?,
         _ => mdx_rs::parse(bytes).map_err(|e| format!("not read as MDX: {e}"))?,
     };
-    let (mut uses, mut left) = (Vec::<String>::new(), Vec::<String>::new());
-    mdx_rs::parts::rewrite(&mut m, |_, p| match named.get(&mdx_rs::parts::game_path(p)) {
-        Some((key, ext)) => {
-            if !uses.contains(key) {
-                uses.push(key.clone());
-            }
-            Some(format!("{key}.{ext}"))
-        }
-        None => {
-            if !left.contains(&p.to_string()) {
-                left.push(p.to_string());
-            }
-            None
-        }
-    });
+    let slots: Vec<Slot> = mdx_rs::parts::undress(&mut m)
+        .into_iter()
+        .map(|(at, name)| {
+            let key = named.get(&mdx_rs::parts::game_path(&name)).cloned().or_else(|| crate::game_files::key_at(&name).map(String::from));
+            Slot { slot: slot_name(at), name, key }
+        })
+        .collect();
     let bytes = m.to_bytes().map_err(|e| format!("not written as MDX: {e}"))?;
     let key = crate::files::sha_hex(&bytes);
     let parts: Vec<String> = mdx_rs::parts::parts(&m).iter().map(|p| p.hex()).collect();
-    let path_keys = path_keys(&left);
-    let record = doc! { "_id": &key, "kind": "model", "ext": "mdx", "parts": parts, "uses": uses, "paths": left, "path_keys": path_keys };
-    Ok(Made { key, bytes, record })
+    let places: Vec<&String> = slots.iter().map(|s| &s.slot).collect();
+    let record = doc! { "_id": &key, "kind": "model", "ext": "mdx", "parts": parts, "places": places };
+    Ok((Made { key, bytes, record }, slots))
 }
 
-/// A model kept (`bytes`) as it's given out: the game's files it names by
-/// their keys under the game's paths; none when it names none.
-pub fn given(bytes: &[u8]) -> Option<Vec<u8>> {
+/// A model kept (`bytes`) with `to`'s path in each place it gives one.
+pub fn dressed(bytes: &[u8], to: impl Fn(&str) -> Option<String>) -> Option<Vec<u8>> {
     let mut m = mdx_rs::parse(bytes).ok()?;
-    let n = mdx_rs::parts::rewrite(&mut m, |_, p| crate::game_files::path(p.rsplit_once('.')?.0).map(String::from));
-    (n > 0).then(|| m.to_bytes().ok()).flatten()
+    mdx_rs::parts::dress(&mut m, |at| to(&slot_name(at)));
+    m.to_bytes().ok()
+}
+
+/// A model kept as it's given out: each place the name it had as it was
+/// uploaded, the game's files their paths in the game.
+pub fn given(bytes: &[u8], slots: &[Slot]) -> Option<Vec<u8>> {
+    dressed(bytes, |at| slots.iter().find(|s| s.slot == at).map(Slot::path))
 }
 
 /// The extension an asset's bytes are kept with (the first upload's).
 pub async fn ext_of(key: &str) -> Option<String> {
-    assets()?.find_one(doc! { "_id": key }).await.ok()??.get_str("ext").ok().map(String::from)
+    record(key).await?.get_str("ext").ok().map(String::from)
 }
 
 /// Whether `ext` is an asset's (a texture's, a model's).
@@ -119,27 +157,55 @@ fn assets() -> Option<mongodb::Collection<Document>> {
     Some(crate::db()?.collection("asset"))
 }
 
-/// The keys of the paths a model names that are a texture's (`path_key`).
-fn path_keys(paths: &[String]) -> Vec<String> {
-    let mut out: Vec<String> = paths.iter().filter_map(|p| path_key(p).ok()).filter(|k| k.starts_with("t:")).collect();
-    out.dedup();
-    out
-}
-
 pub async fn indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
-    use futures_util::TryStreamExt;
     let c = db.collection::<Document>("asset");
-    for keys in [doc! { "parts": 1 }, doc! { "kind": 1 }, doc! { "uses": 1 }, doc! { "path_keys": 1 }] {
+    for keys in [doc! { "parts": 1 }, doc! { "kind": 1 }] {
         c.create_index(mongodb::IndexModel::builder().keys(keys).build()).await?;
     }
-    // Models kept before their paths' keys were: given them.
-    let old: Vec<Document> = c.find(doc! { "kind": "model", "path_keys": { "$exists": false } }).projection(doc! { "paths": 1 }).await?.try_collect().await?;
-    for m in &old {
-        let paths: Vec<String> = m.get_array("paths").map(|a| a.iter().filter_map(Bson::as_str).map(String::from).collect()).unwrap_or_default();
-        c.update_one(doc! { "_id": m.get_str("_id").unwrap_or("") }, doc! { "$set": { "path_keys": path_keys(&paths) } }).await?;
+    db.collection::<Document>("file").create_index(mongodb::IndexModel::builder().keys(doc! { "slots.key": 1 }).build()).await?;
+    Ok(())
+}
+
+/// At start: models kept with the paths they name in them (before
+/// 2026-12-16: `uses`, `paths`) kept without, each by its new key: the
+/// bytes written, its files given their `slots`, its preview moved, the
+/// old ones gone. Broken off: gone on with at the next start.
+pub async fn start(db: &mongodb::Database) -> mongodb::error::Result<()> {
+    use futures_util::TryStreamExt;
+    let c = db.collection::<Document>("asset");
+    let old: Vec<Document> = c.find(doc! { "kind": "model", "places": { "$exists": false } }).await?.try_collect().await?;
+    let mut done = 0;
+    for was in &old {
+        let key = was.get_str("_id").unwrap_or("");
+        let made = std::fs::read(crate::files::path_of(key)).map_err(|e| e.to_string()).and_then(|b| {
+            // What it named by a key: that asset.
+            let m = mdx_rs::parse(&b).map_err(|e| e.to_string())?;
+            let named = mdx_rs::parts::files(&m).into_iter().filter_map(|(_, p)| Some((mdx_rs::parts::game_path(&p), p.rsplit_once('.').map(|(s, _)| s.to_string()).filter(|s| crate::files::is_sha(s))?))).collect();
+            model(&b, "mdx", &named)
+        });
+        let (mut made, slots) = match made {
+            Ok(m) => m,
+            Err(e) => {
+                eprintln!("[assets] {key}: not kept anew: {e}");
+                continue;
+            }
+        };
+        for k in ["preview", "animation", "preview_by", "preview_at", "preview_stale", "preview_failed"] {
+            if let Some(v) = was.get(k) {
+                made.record.insert(k, v);
+            }
+        }
+        match crate::files::rekey(key, made, &slots).await {
+            Ok(()) => done += 1,
+            Err(e) => eprintln!("[assets] {key}: not kept anew: {e}"),
+        }
     }
     if !old.is_empty() {
-        println!("[assets] {} models given their paths' keys", old.len());
+        println!("[assets] {done} of {} models kept without the paths they name", old.len());
+    }
+    // What isn't there any more.
+    for i in ["uses_1", "path_keys_1"] {
+        let _ = c.drop_index(i).await;
     }
     Ok(())
 }
@@ -174,71 +240,42 @@ pub async fn texture_url(key: &str) -> Option<String> {
     crate::files::short_of(key).await.map(|s| crate::derived::TEXTURE.url(&s))
 }
 
-/// A model's textures (`key` its asset's), for its post: each its path
-/// as the model names it, and its post (`id`, `title`, its picture) when
-/// the site has one (the game's: by its `<gamepath>`; uploaded with it:
-/// by its key).
-pub async fn textures_of(key: &str) -> Vec<serde_json::Value> {
+/// What a model is dressed in, for its post: each place (`slot`) its
+/// path, its asset (`key`, none: missing), its picture, its post, its
+/// file to download (none: the game's), what can stand for it
+/// (`variants`). A file in several places: once.
+pub async fn textures_of(slots: &[Slot]) -> Vec<serde_json::Value> {
     use futures_util::TryStreamExt;
-    let (Some(c), Some(db)) = (assets(), crate::db()) else { return Vec::new() };
-    let Ok(Some(m)) = c.find_one(doc! { "_id": key, "kind": "model" }).await else { return Vec::new() };
-    let list = |k: &str| m.get_array(k).map(|a| a.iter().filter_map(Bson::as_str).map(String::from).collect::<Vec<_>>()).unwrap_or_default();
-    let (paths, uses) = (list("paths"), list("uses"));
-    // The game's: their posts by the path.
-    let keys: Vec<String> = paths.iter().filter_map(|p| path_key(p).ok()).collect();
-    let mut by_path: HashMap<String, (String, String, Vec<String>)> = HashMap::new();
-    if let Ok(cur) = db.collection::<Document>("post").find(doc! { "gamepaths": { "$in": &keys }, "kind": "texture", "deleted": { "$exists": false } }).projection(doc! { "gamepaths": 1, "title": 1, "files": 1 }).await {
-        for p in cur.try_collect::<Vec<Document>>().await.unwrap_or_default() {
-            let id = p.get_object_id("_id").map(|o| o.to_hex()).unwrap_or_default();
-            let files: Vec<String> = p.get_array("files").map(|a| a.iter().filter_map(Bson::as_str).map(String::from).collect()).unwrap_or_default();
-            for g in p.get_array("gamepaths").into_iter().flatten().filter_map(Bson::as_str) {
-                by_path.entry(g.to_string()).or_insert_with(|| (id.clone(), p.get_str("title").unwrap_or("").to_string(), files.clone()));
-            }
-        }
-    }
-    let shas: HashMap<String, String> = crate::files::by_ids(&by_path.values().flat_map(|v| v.2.clone()).collect::<Vec<_>>()).await.iter().filter_map(|f| Some((f.get_str("_id").ok()?.to_string(), f.get_str("sha256").ok()?.to_string()))).collect();
-    let mut out = Vec::new();
-    for p in &paths {
-        let Ok(k) = path_key(p) else { continue };
-        if !k.starts_with("t:") {
-            continue;
-        }
-        let mut v = serde_json::json!({ "path": p });
-        if let Some((id, title, files)) = by_path.get(&k) {
-            v["post"] = serde_json::json!({ "id": id, "title": title });
-            if let Some(sha) = files.iter().find_map(|f| shas.get(f)) {
-                v["key"] = serde_json::json!(sha);
-                v["picture"] = serde_json::json!(texture_url(sha).await);
-            }
-        }
-        out.push(v);
-    }
-    let posts = posts_of(&uses).await;
-    // Uploaded with it: their files too (the model names them `<key>.<ext>`).
-    let files: Vec<Document> = match db.collection::<Document>("file").find(doc! { "sha256": { "$in": &uses }, "as": "asset", "gone": { "$ne": true }, "game": { "$ne": true } }).projection(doc! { "sha256": 1, "name": 1 }).await {
-        Ok(cur) => cur.try_collect().await.unwrap_or_default(),
-        Err(_) => Vec::new(),
+    let mut seen = std::collections::HashSet::new();
+    let slots: Vec<&Slot> = slots.iter().filter(|s| seen.insert((s.key.clone(), s.path().to_lowercase()))).collect();
+    let keys: Vec<String> = slots.iter().filter_map(|s| s.key.clone()).collect();
+    let posts = posts_of(&keys).await;
+    let files: Vec<Document> = match crate::db() {
+        Some(db) if !keys.is_empty() => match db.collection::<Document>("file").find(doc! { "sha256": { "$in": &keys }, "as": "asset", "gone": { "$ne": true }, "game": { "$ne": true }, "uploading": { "$ne": true } }).projection(doc! { "sha256": 1, "name": 1 }).await {
+            Ok(cur) => cur.try_collect().await.unwrap_or_default(),
+            Err(_) => Vec::new(),
+        },
+        _ => Vec::new(),
     };
-    for k in &uses {
-        // The game's: its path there (no file: each has it in their game).
-        let mut v = serde_json::json!({ "path": crate::game_files::path(k), "key": k, "picture": texture_url(k).await });
-        if let Some(f) = files.iter().find(|f| f.get_str("sha256") == Ok(k.as_str())) {
-            let (id, name) = (f.get_str("_id").unwrap_or(""), f.get_str("name").unwrap_or("texture"));
-            let enc: String = form_urlencoded::byte_serialize(name.as_bytes()).collect::<String>().replace('+', "%20");
-            v["file"] = serde_json::json!({ "url": format!("/files/{id}/{enc}"), "name": name });
-        }
-        if let Some((id, title, _)) = posts.get(k) {
-            v["post"] = serde_json::json!({ "id": id, "title": title });
+    let mut can = replacements(&keys).await;
+    let mut out = Vec::new();
+    for s in slots {
+        let mut v = serde_json::json!({ "slot": s.slot, "path": s.path(), "key": s.key });
+        if let Some(k) = &s.key {
+            v["picture"] = serde_json::json!(texture_url(k).await);
+            if let Some(f) = files.iter().find(|f| f.get_str("sha256") == Ok(k.as_str())) {
+                let (id, name) = (f.get_str("_id").unwrap_or(""), f.get_str("name").unwrap_or("texture"));
+                let enc: String = form_urlencoded::byte_serialize(name.as_bytes()).collect::<String>().replace('+', "%20");
+                v["file"] = serde_json::json!({ "url": format!("/files/{id}/{enc}"), "name": name });
+            }
+            if let Some((id, title, _)) = posts.get(k) {
+                v["post"] = serde_json::json!({ "id": id, "title": title });
+            }
+            if let Some(list) = can.remove(k) {
+                v["variants"] = serde_json::json!(list);
+            }
         }
         out.push(v);
-    }
-    // What can stand for each (`<replaces>`).
-    let keys: Vec<String> = out.iter().filter_map(|v| v["key"].as_str().map(String::from)).collect();
-    let mut can = replacements(&keys).await;
-    for v in &mut out {
-        if let Some(list) = v["key"].as_str().and_then(|k| can.remove(k)) {
-            v["variants"] = serde_json::json!(list);
-        }
     }
     out
 }
@@ -295,36 +332,72 @@ pub async fn replacements(keys: &[String]) -> HashMap<String, Vec<serde_json::Va
     out
 }
 
-/// The models that use a texture (`gamepaths` its post's, `keys` its
-/// files' assets), for its post: each model's post (`id`, `title`, its
-/// preview), at most 200.
-pub async fn models_using(gamepaths: &[String], keys: &[String]) -> Vec<serde_json::Value> {
+/// The models dressed in the textures `keys` (an upload's `slots`, a
+/// post's `<bundle>`), for a texture's post: each model's post (`id`,
+/// `title`, its preview), at most 200.
+pub async fn models_using(keys: &[String]) -> Vec<serde_json::Value> {
     use futures_util::TryStreamExt;
-    let Some(c) = assets() else { return Vec::new() };
-    let filter = doc! { "kind": "model", "$or": [{ "path_keys": { "$in": gamepaths } }, { "uses": { "$in": keys } }] };
-    let Ok(cur) = c.find(filter).projection(doc! { "_id": 1 }).limit(200).await else { return Vec::new() };
-    let models: Vec<String> = cur.try_collect::<Vec<Document>>().await.unwrap_or_default().iter().filter_map(|d| d.get_str("_id").ok().map(String::from)).collect();
-    let posts = posts_of(&models).await;
+    let Some(db) = crate::db() else { return Vec::new() };
+    if keys.is_empty() {
+        return Vec::new();
+    }
+    let files = db.collection::<Document>("file").distinct("_id", doc! { "slots.key": { "$in": keys }, "gone": { "$ne": true } }).await.unwrap_or_default();
+    let wanted = doc! { "deleted": { "$exists": false }, "$or": [{ "files": { "$in": files }, "kind": "model" }, { "bundle_keys": { "$in": keys }, "bundles.model": { "$exists": true } }] };
+    let Ok(cur) = db.collection::<Document>("post").find(wanted).projection(doc! { "title": 1, "files": 1, "bundles.model": 1 }).limit(200).await else { return Vec::new() };
+    let posts: Vec<Document> = cur.try_collect().await.unwrap_or_default();
+    // Each one's model: its bundle's, else its file's.
+    let ids: Vec<String> = posts.iter().flat_map(|p| p.get_array("files").into_iter().flatten().filter_map(Bson::as_str).map(String::from)).collect();
+    let of_file: HashMap<String, String> = crate::files::by_ids(&ids).await.iter().filter(|f| f.contains_key("slots")).filter_map(|f| Some((f.get_str("_id").ok()?.to_string(), f.get_str("sha256").ok()?.to_string()))).collect();
+    let model_of = |p: &Document| -> Option<String> {
+        let bundled = p.get_array("bundles").into_iter().flatten().filter_map(Bson::as_document).find_map(|b| b.get_str("model").ok()).map(String::from);
+        bundled.or_else(|| p.get_array("files").into_iter().flatten().filter_map(Bson::as_str).find_map(|f| of_file.get(f)).cloned())
+    };
+    let models: Vec<String> = posts.iter().filter_map(model_of).collect();
     let previews = crate::previews::of(&models).await;
     let still_ids: Vec<Bson> = previews.values().map(|(s, _)| Bson::String(s.clone())).collect();
     let stills = crate::files::json_of(&still_ids).await;
-    let mut out: Vec<serde_json::Value> = models
+    let mut out: Vec<serde_json::Value> = posts
         .iter()
-        .filter_map(|k| {
-            let (id, title, _) = posts.get(k)?;
-            let preview = previews.get(k).and_then(|(s, _)| stills.iter().find(|f| f["id"].as_str() == Some(s.as_str()))).map(|f| f["url"].clone());
-            Some(serde_json::json!({ "id": id, "title": title, "preview": preview }))
+        .map(|p| {
+            let preview = model_of(p).and_then(|k| previews.get(&k).cloned()).and_then(|(s, _)| stills.iter().find(|f| f["id"].as_str() == Some(s.as_str()))).map(|f| f["url"].clone());
+            serde_json::json!({ "id": p.get_object_id("_id").map(|o| o.to_hex()).unwrap_or_default(), "title": p.get_str("title").unwrap_or(""), "preview": preview })
         })
         .collect();
     out.sort_by(|a, b| a["title"].as_str().cmp(&b["title"].as_str()));
     out
 }
 
+/// Whether something is made of the asset `key` (a post's `<bundle>`, a
+/// deleted one's that may be restored, a model's upload): its bytes stay
+/// though nobody's file has them (files.rs `drop_empty`).
+pub async fn used(key: &str) -> bool {
+    let Some(db) = crate::db() else { return true };
+    for (c, filter) in [("post", doc! { "bundle_keys": key }), ("post_gone", doc! { "post.bundle_keys": key }), ("file", doc! { "slots.key": key, "gone": { "$ne": true } })] {
+        // Not known (the database): kept.
+        if !matches!(db.collection::<Document>(c).find_one(filter).projection(doc! { "_id": 1 }).await, Ok(None)) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The record of the asset `key`.
+pub async fn record(key: &str) -> Option<Document> {
+    assets()?.find_one(doc! { "_id": key }).await.ok()?
+}
+
 /// An asset's record kept (once: the same key, the same asset).
 pub async fn keep(record: Document) -> bool {
     let Some(c) = assets() else { return false };
     let Ok(id) = record.get_str("_id").map(String::from) else { return false };
-    c.update_one(doc! { "_id": id }, doc! { "$setOnInsert": record }).upsert(true).await.is_ok()
+    // The places another upload of the same model fills too.
+    let mut record = record;
+    let mut update = doc! {};
+    if let Some(p) = record.remove("places") {
+        update.insert("$addToSet", doc! { "places": { "$each": p } });
+    }
+    update.insert("$setOnInsert", record);
+    c.update_one(doc! { "_id": id }, update).upsert(true).await.is_ok()
 }
 
 /// Its blob gone: its record too.
@@ -351,8 +424,8 @@ pub async fn repair() {
 }
 
 /// The files given by `X-Asset-Files` (`{"path in the model": "file
-/// id"}`): each an asset's file, by the path as the game finds it.
-pub async fn named(given: &str) -> Result<HashMap<String, (String, String)>, String> {
+/// id"}`): each an asset's file's key, by the path as the game finds it.
+pub async fn named(given: &str) -> Result<HashMap<String, String>, String> {
     let map: HashMap<String, String> = serde_json::from_str(given).map_err(|_| "X-Asset-Files: {\"path in the model\": \"file id\"}".to_string())?;
     if map.len() > 256 {
         return Err("X-Asset-Files: 256 files at most".into());
@@ -365,9 +438,7 @@ pub async fn named(given: &str) -> Result<HashMap<String, (String, String)>, Str
         if f.get_str("as").ok() != Some("asset") || f.contains_key("gone") {
             return Err(format!("X-Asset-Files: {path}: {id} wasn't uploaded as an asset"));
         }
-        let key = f.get_str("sha256").unwrap_or_default().to_string();
-        let ext = f.get_str("name").ok().and_then(|n| n.rsplit_once('.')).map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
-        out.insert(mdx_rs::parts::game_path(path), (key, ext));
+        out.insert(mdx_rs::parts::game_path(path), f.get_str("sha256").unwrap_or_default().to_string());
     }
     Ok(out)
 }

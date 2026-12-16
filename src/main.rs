@@ -3,6 +3,7 @@ mod auth;
 mod authors;
 mod bot;
 mod bots;
+mod bundles;
 mod chat;
 mod hidden;
 mod maps;
@@ -281,6 +282,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         said("OAuth's indexes", oauth::indexes(&db).await);
         said("chat's index", chat::indexes(&db).await);
         let _ = DB.set(db.clone());
+        // First: what reads posts of models finds them by their keys.
+        said("assets (models kept without the paths they name)", assets::start(&db).await);
         // After DB: it reads posts and files, writes the history.
         said("maps (kinds of posts, the maps' table)", maps::start(&db).await);
         roles::start().await;

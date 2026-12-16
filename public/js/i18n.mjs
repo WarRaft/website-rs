@@ -277,6 +277,7 @@ const STRINGS = {
     'Цвет игрока': ['The player\'s colour', '玩家颜色'],
     'Этой текстуры на сайте нет: не нарисована': ['This texture isn\'t on the site: not drawn', '网站上没有此贴图：未绘制'],
     'Загрузка модели…': ['Loading the model…', '正在加载模型…'],
+    'портрет': ['portrait', '肖像'],
     'Анимация': ['Animation', '动画'],
     'Пауза': ['Pause', '暂停'],
     'Играть': ['Play', '播放'],

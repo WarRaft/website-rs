@@ -297,6 +297,8 @@ pub fn json(f: &Document) -> Value {
         "game": f.get_bool("game").unwrap_or(false),
         // Uploaded as an asset: its key (assets.rs).
         "asset": (f.get_str("as").ok() == Some("asset")).then(|| f.get_str("sha256").ok()).flatten(),
+        // A model's: what this upload is dressed in (`key` null: missing).
+        "slots": f.contains_key("slots").then(|| crate::assets::slots_of(f).iter().map(|s| json!({ "slot": s.slot, "name": s.name, "key": s.key })).collect::<Vec<_>>()),
     })
 }
 
@@ -496,17 +498,19 @@ where
         }
     }
     let mut asset_record = None;
+    let mut slots: Vec<crate::assets::Slot> = Vec::new();
     if asset {
         let (from, e) = (tmp.clone(), ext.clone());
         let made = tokio::task::spawn_blocking(move || {
             let b = std::fs::read(&from).map_err(|e| e.to_string())?;
-            if matches!(e.as_str(), "mdx" | "mdl") { crate::assets::model(&b, &e, &named) } else { crate::assets::texture(b, &e) }
+            if matches!(e.as_str(), "mdx" | "mdl") { crate::assets::model(&b, &e, &named) } else { crate::assets::texture(b, &e).map(|m| (m, Vec::new())) }
         })
         .await
         .map_err(|e| e.to_string())
         .and_then(|r| r);
         match made {
-            Ok(m) => {
+            Ok((m, s)) => {
+                slots = s;
                 if m.bytes.len() as i64 > l.file || tokio::fs::write(&tmp, &m.bytes).await.is_err() {
                     let _ = tokio::fs::remove_file(&tmp).await;
                     return Reply::error(413, "too big");
@@ -533,15 +537,17 @@ where
     // The game's own by what it is (game_files.rs), whoever sends it and
     // whatever it's called: the one there already, else kept as the
     // site's (`FILE_BOT`), never given out, no one's room.
+    // The game's model dressed in another's textures: theirs, that says so.
     let known = if asset && !game { crate::game_files::path(&sha) } else { None };
-    if let Some(path) = known {
+    let theirs = slots.iter().any(|s| s.key.as_deref().is_none_or(|k| crate::game_files::path(k).is_none()));
+    if let Some(path) = known.filter(|_| !theirs) {
         if let Some(f) = of_shas(std::slice::from_ref(&sha)).await.into_iter().find(|f| f.get_bool("game").unwrap_or(false)) {
             let _ = tokio::fs::remove_file(&tmp).await;
             return Reply::json(200, json(&f).to_string());
         }
         name = path.rsplit('\\').next().unwrap_or(path).to_string();
     }
-    let (game, owner) = if known.is_some() { (true, FILE_BOT) } else { (game, user.as_str()) };
+    let (game, owner) = (game || known.is_some(), if known.is_some() && !theirs { FILE_BOT } else { user.as_str() });
     // Its record first (not finished: `uploading`; its map to settle),
     // the room checked again with it under the ledger's lock, then its
     // id in the blob's, then the bytes put there (over what's there: the
@@ -554,6 +560,9 @@ where
     };
     if game {
         f.insert("game", true);
+    }
+    if asset && matches!(ext.as_str(), "mdx" | "mdl") {
+        f.insert("slots", slots.iter().map(|s| Bson::Document(s.doc())).collect::<Vec<_>>());
     }
     if let Some(v) = version {
         f.insert("version", v);
@@ -585,7 +594,14 @@ where
         settle(&user, m).await;
         f.remove("settle");
     }
-    Reply::json(201, json(&f).to_string())
+    let mut v = json(&f);
+    // Whose it is now: what's the game's own isn't for a post.
+    v["mine"] = json!(owner == user);
+    // A model's: what it is as a `<bundle>`, ready for a post.
+    if f.contains_key("slots") {
+        v["bundle"] = json!(crate::bundles::offered(&sha, &slots));
+    }
+    Reply::json(201, v.to_string())
 }
 
 /// The owner of what isn't anyone's: the site's technical files (made by
@@ -709,8 +725,57 @@ pub async fn release(id: &str, sha: &str) {
     }
 }
 
-/// A blob of no files: its record, then its bytes (the lock held).
+/// A model's bytes kept anew by another key (assets.rs `start`): the
+/// bytes written, their blob and asset, its files moved to them (dressed
+/// in `slots`), then the old ones gone. Broken off between any two:
+/// the old asset is still there, and it's done again.
+pub async fn rekey(old: &str, made: crate::assets::Made, slots: &[crate::assets::Slot]) -> Result<(), &'static str> {
+    let (Some(c), Some(b)) = (files(), blobs()) else { return Err("no database") };
+    let _lock = disk().lock().await;
+    let (sha, len) = (made.key.clone(), made.bytes.len() as i64);
+    if sha != old {
+        let dest = path_of(&sha);
+        tokio::fs::create_dir_all(dest.parent().ok_or("the disk")?).await.map_err(|_| "the disk")?;
+        tokio::fs::write(&dest, &made.bytes).await.map_err(|_| "the disk")?;
+    }
+    let ids: Vec<String> = c.distinct("_id", doc! { "sha256": old }).await.map_err(|_| "the database")?.iter().filter_map(Bson::as_str).map(String::from).collect();
+    b.update_one(doc! { "_id": &sha }, doc! { "$addToSet": { "files": { "$each": &ids } }, "$setOnInsert": { "short": new_id(), "size": len } }).upsert(true).await.map_err(|_| "the database")?;
+    if !crate::assets::keep(made.record).await {
+        return Err("the database");
+    }
+    let worn: Vec<Bson> = slots.iter().map(|s| Bson::Document(s.doc())).collect();
+    c.update_many(doc! { "sha256": old }, doc! { "$set": { "sha256": &sha, "size": len, "slots": worn } }).await.map_err(|_| "the database")?;
+    if sha != old {
+        b.delete_one(doc! { "_id": old }).await.map_err(|_| "the database")?;
+        let _ = tokio::fs::remove_file(path_of(old)).await;
+        crate::derived::forget(old).await;
+        crate::assets::forget(old).await;
+    }
+    Ok(())
+}
+
+/// A blob of no files: its record, then its bytes (the lock held); an
+/// asset something's made of (assets.rs `used`) stays, its file the
+/// site's now (`kept`: no one's room) till nothing is (`repair`).
 async fn drop_empty(b: &mongodb::Collection<Document>, sha: &str) {
+    let Ok(Some(blob)) = b.find_one(doc! { "_id": sha, "files": { "$size": 0 } }).await else { return };
+    if let Some(a) = crate::assets::record(sha).await
+        && crate::assets::used(sha).await
+        && let Some(c) = files()
+    {
+        let name = format!("{}.{}", &sha[..12], a.get_str("ext").unwrap_or("blp"));
+        let mut f = doc! {
+            "owner": FILE_BOT, "name": &name, "original": &name, "size": blob.get_i64("size").unwrap_or(0), "sha256": sha, "as": "asset",
+            "type": "application/octet-stream", "image": false, "exempt": true, "charged": 0_i64, "kept": true, "created": mongodb::bson::DateTime::now(),
+        };
+        if crate::game_files::path(sha).is_some() {
+            f.insert("game", true);
+        }
+        if let Some(id) = insert(&c, &mut f).await {
+            let _ = b.update_one(doc! { "_id": sha }, doc! { "$addToSet": { "files": id } }).await;
+        }
+        return;
+    }
     if b.delete_one(doc! { "_id": sha, "files": { "$size": 0 } }).await.is_ok_and(|r| r.deleted_count == 1) {
         let _ = tokio::fs::remove_file(path_of(sha)).await;
         crate::derived::forget(sha).await;
@@ -866,10 +931,10 @@ pub async fn serve(path: &str) -> Reply {
         return Reply::new(403, "text/plain", "the game's file: in your own Warcraft III").header("Cache-Control", "no-store".into());
     }
     let (Ok(sha), Ok(kind)) = (f.get_str("sha256"), f.get_str("type")) else { return Reply::new(404, "text/plain", "") };
-    // A model of the store: the game's files it names by the game's paths.
-    let given = if f.get_str("as") == Ok("asset") && f.get_str("name").is_ok_and(|n| n.to_lowercase().ends_with(".mdx")) {
-        let at = path_of(sha);
-        tokio::task::spawn_blocking(move || std::fs::read(at).ok().and_then(|b| crate::assets::given(&b))).await.ok().flatten()
+    // A model of the store (kept without paths): those of this upload written in.
+    let given = if f.contains_key("slots") {
+        let (at, slots) = (path_of(sha), crate::assets::slots_of(&f));
+        tokio::task::spawn_blocking(move || std::fs::read(at).ok().and_then(|b| crate::assets::given(&b, &slots))).await.ok().flatten()
     } else {
         None
     };
@@ -996,6 +1061,14 @@ pub async fn repair() {
             release(id, sha).await;
             if c.update_one(doc! { "_id": id }, doc! { "$set": { "gone": true } }).await.is_ok() {
                 println!("[files] {id}: replaced {KEEP_DAYS} days ago, its bytes gone");
+            }
+        }
+        // Assets kept for what was made of them, nothing is any more: gone.
+        for f in found(doc! { "kept": true }).await {
+            let (Ok(id), Ok(sha)) = (f.get_str("_id"), f.get_str("sha256")) else { continue };
+            if !crate::assets::used(sha).await && c.delete_one(doc! { "_id": id }).await.is_ok() {
+                release(id, sha).await;
+                println!("[files] {id}: an asset nothing is made of any more, gone");
             }
         }
         // Blobs: ids of files not there (or gone) pulled; a blob of none gone.

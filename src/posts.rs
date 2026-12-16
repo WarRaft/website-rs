@@ -31,7 +31,7 @@ fn posts() -> Option<mongodb::Collection<Document>> {
 /// The indexes the queries use (made once at start).
 pub async fn indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
     let c = db.collection::<Document>("post");
-    for keys in [doc! { "tags": 1, "_id": -1 }, doc! { "answers": 1, "_id": 1 }, doc! { "gamepaths": 1, "_id": -1 }, doc! { "replaces": 1, "_id": -1 }] {
+    for keys in [doc! { "tags": 1, "_id": -1 }, doc! { "answers": 1, "_id": 1 }, doc! { "gamepaths": 1, "_id": -1 }, doc! { "replaces": 1, "_id": -1 }, doc! { "bundle_keys": 1, "_id": -1 }] {
         c.create_index(mongodb::IndexModel::builder().keys(keys).build()).await?;
     }
     Ok(())
@@ -297,6 +297,10 @@ pub async fn list(req: &Req) -> Reply {
     if let Some(k) = req.query("kind").filter(|k| matches!(k.as_str(), "map" | "model" | "texture" | "declaration")) {
         filter.insert("kind", k);
     }
+    // The store's (`store=1`): the posts with a `<bundle>`.
+    if req.query("store").as_deref() == Some("1") {
+        filter.insert("bundle_keys.0", doc! { "$exists": true });
+    }
     // A game path's variants (`<gamepath>`: a path, or its key), newest first.
     if let Some(p) = req.query("gamepath").filter(|p| !p.trim().is_empty()) {
         let key = if p.starts_with("t:") || p.starts_with("m:") { p.to_ascii_lowercase().replace('/', "\\") } else {
@@ -379,14 +383,24 @@ pub async fn one(req: &Req, id: &str) -> Reply {
     let contents: Vec<String> = crate::series::items(&post).await.into_iter().flatten().map(|i| i.to_hex()).collect();
     let shown = shown(&post, req).await;
     let replaces_posts: Vec<ObjectId> = post.get_array("replaces_posts").into_iter().flatten().filter_map(Bson::as_object_id).collect();
+    let bundles = crate::bundles::json(&post).await;
     let mut post = to_json(vec![post], &lang).await[0].clone();
+    post["bundles"] = bundles;
     // A model's textures, a texture's models (assets.rs): shown under it.
     let keys: Vec<String> = post["files"].as_array().into_iter().flatten().filter_map(|f| f["asset"].as_str().map(String::from)).collect();
     match post["tags"].as_array().map(|t| t.iter().any(|t| t["id"] == "model")).zip(post["tags"].as_array().map(|t| t.iter().any(|t| t["id"] == "texture"))) {
-        Some((true, _)) if !keys.is_empty() => post["textures"] = json!(crate::assets::textures_of(&keys[0]).await),
+        // What its first model is dressed in.
+        Some((true, _)) if !keys.is_empty() => {
+            let ids: Vec<String> = post["files"].as_array().into_iter().flatten().filter_map(|f| f["id"].as_str().map(String::from)).collect();
+            let files = crate::files::by_ids(&ids).await;
+            let model = ids.iter().filter_map(|id| files.iter().find(|f| f.get_str("_id") == Ok(id))).find(|f| f.contains_key("slots"));
+            post["textures"] = match model {
+                Some(f) => json!(crate::assets::textures_of(&crate::assets::slots_of(f)).await),
+                None => json!([]),
+            };
+        }
         Some((_, true)) => {
-            let paths: Vec<String> = post["gamepaths"].as_array().into_iter().flatten().filter_map(|g| g.as_str().map(String::from)).collect();
-            let mut used = crate::assets::models_using(&paths, &keys).await;
+            let mut used = crate::assets::models_using(&keys).await;
             // What it can stand for, and what can stand for it (`<replaces>`).
             let mut can = crate::assets::replacements(&keys).await;
             post["replaced_by"] = json!(keys.iter().flat_map(|k| can.remove(k).unwrap_or_default()).collect::<Vec<_>>());
@@ -395,8 +409,7 @@ pub async fn one(req: &Req, id: &str) -> Reply {
             // (`instead`, the viewer's `skin` to show it on them).
             for r in &replaces {
                 let (Some(theirs), Some(mine)) = (r["key"].as_str(), keys.first()) else { continue };
-                let paths: Vec<String> = r["gamepaths"].as_array().into_iter().flatten().filter_map(|g| g.as_str().map(String::from)).collect();
-                for mut m in crate::assets::models_using(&paths, &[theirs.to_string()]).await {
+                for mut m in crate::assets::models_using(&[theirs.to_string()]).await {
                     if used.iter().any(|u| u["id"] == m["id"]) {
                         continue;
                     }
@@ -784,9 +797,9 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
     let title = m.title.filter(|t| !t.is_empty());
     // No text: a post of files (a map published) with a title.
     // An answer of proposals alone: those are its content.
-    let empty = m.body.trim().is_empty() && (files.is_empty() && pictures.is_empty() || title.is_none()) && wanted.is_empty();
+    let empty = m.body.trim().is_empty() && (files.is_empty() && pictures.is_empty() && m.bundles.is_empty() || title.is_none()) && wanted.is_empty();
     if empty || title.as_ref().is_some_and(|t| t.chars().count() > TITLE_MAX) {
-        return Err(Reply::error(400, "a text (none only for files with a <title>), the title up to 200 characters"));
+        return Err(Reply::error(400, "a text (none only for files or a <bundle> with a <title>), the title up to 200 characters"));
     }
     // Who made it, as written (who that is: authors.rs's table).
     if m.authors.len() > AUTHORS_MAX || m.authors.iter().any(|a| a.chars().count() > 100) {
@@ -905,6 +918,10 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
             replaces_posts.push(o);
         }
     }
+    // What its files are for: an element of the store (bundles.rs).
+    let (bundles, bundle_keys) = crate::bundles::fields(&m.bundles).await.map_err(|e| Reply::error(400, &e))?;
+    post.insert("bundles", bundles);
+    post.insert("bundle_keys", bundle_keys);
     post.insert("replaces", replaces);
     post.insert("replaces_posts", replaces_posts);
     post.extend(pictures);

@@ -29,8 +29,8 @@ repository is **public**.
   production yet, but **deploy only with the user's OK**.
 - **Related:** md-rs (Markdown rules, the server's truth), wc3-host (the
   host bot, built in), discord-rs, wc3-launcher (the lobby's client).
-- **Next:** the asset store's bundles ("Asset store", "Bundles": decided,
-  not built).
+- **Next:** the asset store's bundles ("Asset store", "Bundles": step 1
+  built, not deployed; 2 next).
 
 ## Rules
 
@@ -898,11 +898,11 @@ What's decided, what's built ("Steps") and what's still open. The store
 is the site's; the model picker is wc3-rs's (object editor, World
 Editor), the assets layer the launcher's and wc3-run's. 1.26a only.
 
-### Bundles (decided 2026-12-16, not built)
+### Bundles (decided 2026-12-16, step 1 built)
 
 The store's next shape, the user's idea: files, what they're for, and
-posts are three things apart. Where "Decided" below says otherwise,
-what's here is meant; what's built ("Steps") is still the old way.
+posts are three things apart. Where "Decided" or "Steps" below say
+otherwise, what's here is meant; what's built is under "Built".
 
 **What it's for.** In VS Code a map's author picks a model with, say,
 three sets of textures: it's downloaded once, the choice written in the
@@ -922,7 +922,7 @@ as they like; the store is apart, and has only what's been marked up.
 
 - **A file's record is its own.** It belongs to no pack, post or model:
   a texture sent with one model and used by another is one texture, and
-  its page lists every model with it.
+  its page lists every post of a model with it.
 - **A model's key leaves out the paths it names** (its textures' and its
   emitters' models'), and only them: how many slots there are, their
   wrap flags and replaceable ids (team colour, glow, trees) change how
@@ -950,8 +950,7 @@ as they like; the store is apart, and has only what's been marked up.
   what may be it offered with pictures (the user's own uploads first).
 - **A file lives while a bundle has it.** Its owner deleting it takes it
   from their files; the bytes stay for the others, at the site's cost.
-  (Now they go with the last upload of them, and a model naming them is
-  broken.) Taken down by a complaint: gone, and what used it says so.
+  Taken down by a complaint: gone, and what used it says so.
 - **A texture's other mips are checked on upload:** its key sees the
   first only, so the first to send it could leave everyone a file with
   broken ones under it.
@@ -1022,18 +1021,64 @@ posts' addresses lead to the new ones.
 
 To do, in order:
 
-1. The model's new key, `<bundle>`, files kept by bundles.
-2. What's on the site moved: the models' keys and `game-files.tsv`'s made
-   again, the game's posts put together, the previews kept. On the local
-   site first.
+1. Done (2026-12-16, the local site): the model's new key, `<bundle>`,
+   files kept by bundles; the models' keys moved at start, the previews
+   kept; `game-files.tsv` made again.
+2. The game's posts put together by the importer. On the local site first.
 3. Bundles made: on the site, in the extension, by MCP; the card; the
    map's assets file.
 4. The preview queue by variants; reports and their notes on posts.
 
-Until 1 and 2, the asset store as it is on `main` isn't deployed: its
-models' keys are still made with the paths in.
+Until 2, the asset store as it is on `main` isn't deployed. Then the
+server and the pages go together, and the extension after them.
 
-Open: how `<bundle>` is written; whether the game's models show their
+**Built** (step 1)
+
+- **A model is kept without its paths** (assets.rs `model`, mdx-rs
+  `undress`); what an upload of it is dressed in is the file's `slots`:
+  each place (`0` the model's first texture ..., `e0` its first emitter's
+  model), the name there, the asset's key (by `X-Asset-Files`, else the
+  game's file at that path; none: missing). Given out, the paths are
+  written in (`given`).
+- **`<bundle>`'s text** (bundles.rs): a line a thing, `what = which`,
+  `which` an asset's key:
+
+  ```
+  <bundle>
+  name = Runic Witch
+  model = <key>
+  0 = <key>
+  1 = ?gone.blp
+  portrait = <key>
+  portrait.0 = <key>
+  icon = <key>
+  <key> = <key>
+  </bundle>
+  ```
+
+  A model's places are said all or none (none: as it's usually dressed,
+  `usual`: the first bundle that dresses it, else its first upload);
+  `?name` is a missing one; `<key> = <key>` a texture instead of another,
+  in the model and its portrait; a set is `UI\...\x.blp = <key>` with no
+  model. Checked on every write of the post. An upload's answer has it
+  ready (`bundle`).
+- **The store:** `GET /api/posts?store=1`, the posts with a `<bundle>`;
+  a post's page has its variants as buttons over the viewer.
+- **The viewer** takes what the model wears: `view?file=<id>`,
+  `view?post=<id>&bundle=<n>[&portrait=1]`, else as usual.
+- **A file lives while something is made of it** (`assets::used`: a
+  bundle, a deleted post's that may be restored, a model's upload): its
+  last upload deleted, it's the site's (`kept`), gone by the sweep once
+  nothing is. Not yet: taking one down for a complaint whatever uses it.
+- **The game's model in one's own textures** is one's own upload (its
+  dressing is), marked the game's: never given out, takes no room.
+- **Models kept the old way are moved at start** (`assets::start`,
+  `files::rekey`), one by one: broken off, it goes on at the next start.
+
+Not yet: a texture's other mips checked; a preview by variant (a model's
+is one for all it wears: step 4).
+
+Open: whether the game's models show their
 reports (they can't be mended: kept, not shown, proposed); how a set is
 put in a map and by the launcher.
 
@@ -1051,26 +1096,23 @@ put in a map and by the launcher.
   checked against the game's (1.26a decodes JPEG BLP by ijl15, not
   libjpeg: compared in wc3-run), or blp-rs made to read as the game's
   code does.
-- **A model names a file by its hash, from the root, with its
-  extension:** `<hash>.blp`, `<hash>.mdx` (no folder, no prefix: the game
-  has no such names). An upload's model is rewritten so (textures, an
-  emitter's model, ribbons'); replaceable textures (team colour, glow,
-  trees: no path) left as they are. A model's own hash is of its bytes
-  after the rewrite (to be without the paths, written in as it's given
-  out: "Bundles").
+- **In the game a model names a file by its hash, from the root, with
+  its extension:** `<hash>.blp`, `<hash>.mdx` (no folder, no prefix: the
+  game has no such names); replaceable textures (team colour, glow,
+  trees: no path) left as they are. In the store it names none: its hash
+  is of its bytes without the paths ("Bundles").
 - **Everything a model names is uploaded, the game's textures too**
   (user, 2026-12-16): nobody knows what files a user's game has. The
   server works every hash out itself from what's sent (a texture's from
   its pixels) and keeps the same once; no hash is ever taken from a
-  client. So a model and its files are one graph by hashes (`uses`).
+  client. So a model and its files are one graph by hashes (`slots`).
 - **The game's own files are known by their content**
   (`src/game_files.rs`: `game-files.tsv`, every texture and model of
   1.26a by its hash, with its path; made by examples/game_files),
   whoever uploads them by whatever name: kept as the site's, marked the
-  game's, no one's room, never given out. In the store a model names
-  them by their hashes as the rest; as it's downloaded, by the game's
-  paths (`assets::given`), so it works in anyone's game. The game's own
-  models stay as the game has them.
+  game's, no one's room, never given out. As a model is downloaded,
+  it names them by the game's paths (`assets::given`), so it works in
+  anyone's game.
 - **Lookup follows the extension strictly:** in the assets, `x.blp` is
   `x.blp`, never `x.dds` or `x.tga` (trying every extension in every
   layer is pointless).
@@ -1197,10 +1239,10 @@ put in a map and by the launcher.
    variants newest first: `GET /api/posts?gamepath=<path or key>`.
 3. Done (the API): `POST /api/files` with `X-As: asset` (.blp .tga .dds
    .mdx .mdl): a texture kept by its key (the first upload's bytes), a
-   model (an MDL as its MDX) with the files `X-Asset-Files` gives
-   (`{"path": "file id"}`, files uploaded as assets) renamed to
-   `<key>.<ext>`, the rest as written; its record in
-   `asset` (parts, `uses`, `paths`, a texture's perceptual hashes), gone
+   model (an MDL as its MDX) without its paths, the files
+   `X-Asset-Files` gives (`{"path": "file id"}`, files uploaded as
+   assets) in its file's `slots`; its record in
+   `asset` (parts, `places`, a texture's perceptual hashes), gone
    with its blob. `GET /api/assets/<key>/alike`: models by shared parts,
    textures by perceptual bits (models: 10% of their parts shared at
    least); a post's page lists the posts with assets alike ("Alike").
@@ -1232,10 +1274,9 @@ put in a map and by the launcher.
    (`?tags=a,b`, `/api/posts?tags=`) and left out (`?not=c`,
    `/api/posts?not=`), the next offered with how many they'd leave
    (`/api/tags?with=&not=` and the list's `kind`, `author`, `credit`). A model's
-   post shows its textures (`textures`: the game's paths it names to
-   their posts by `<gamepath>`, those uploaded with it by key); a
-   texture's the models using it (`used_by`, the asset's `path_keys`
-   and `uses`). "Open in VS Code" (`vscode://WarRaft.wc3/open?site=&post=`):
+   post shows its textures (`textures`: its file's `slots`); a
+   texture's the models using it (`used_by`: the uploads' `slots`, the
+   posts' `bundle_keys`). "Open in VS Code" (`vscode://WarRaft.wc3/open?site=&post=`):
    the extension opens the game's from a picked project's game, an
    uploaded one downloaded with its textures.
    Models' previews (previews.rs): made by those with the right

@@ -1,5 +1,7 @@
 //! The model viewer's (README "Asset store": the model viewer on the
-//! site): `GET /api/assets/<key>/view?seq=<n>` a model of the store as
+//! site): `GET /api/assets/<key>/view?seq=<n>` (`&file=<id>`,
+//! `&post=<id>&bundle=<n>`: dressed as that upload, that `<bundle>`; else
+//! as usual) a model of the store as
 //! the page draws it, mdx-rs `view`'s (the extension's viewer's form:
 //! its animation baked, its particles), and what the page needs beside:
 //! its animations, and each texture it draws with: its picture (the
@@ -14,7 +16,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use mongodb::bson::{Bson, Document, doc};
+use mongodb::bson::{Document, doc};
 use serde_json::{Value, json};
 
 use crate::http::{Reply, Req};
@@ -36,7 +38,15 @@ pub async fn view(req: &Req, key: &str) -> Reply {
         return Reply::error(404, "no such model");
     }
     let seq: i64 = req.query("seq").and_then(|s| s.parse().ok()).unwrap_or(-1);
-    if let Some(b) = KEPT.lock().unwrap().iter().find(|(k, _)| k.0 == key && k.1 == seq).map(|(_, b)| b.clone()) {
+    // What it's dressed in: an upload's, a post's bundle's, else as usual.
+    let worn = worn(req, key).await;
+    let worn = match worn {
+        Some(w) => w,
+        None => crate::bundles::usual(key).await,
+    };
+    let kept_as = (worn.iter().map(|s| format!("{key} {}={}:{}", s.slot, s.name, s.key.as_deref().unwrap_or(""))).collect::<Vec<_>>().join("\n"), seq);
+    let kept_as = if kept_as.0.is_empty() { (key.to_string(), seq) } else { kept_as };
+    if let Some(b) = KEPT.lock().unwrap().iter().find(|(k, _)| *k == kept_as).map(|(_, b)| b.clone()) {
         return Reply::new(200, "application/octet-stream", b).header("Cache-Control", "public, max-age=3600".into());
     }
     let Some(db) = crate::db() else { return Reply::error(503, "no database") };
@@ -44,9 +54,12 @@ pub async fn view(req: &Req, key: &str) -> Reply {
         return Reply::error(404, "no such model");
     }
     let Ok(bytes) = tokio::fs::read(crate::files::path_of(key)).await else { return Reply::error(404, "the model's file is gone") };
-    let made = tokio::task::spawn_blocking(move || made(&bytes, seq)).await;
+    // Each place its asset's key, so the textures drawn say which they are.
+    let names: HashMap<String, String> = worn.iter().map(|s| (s.slot.clone(), s.key.as_ref().map_or(s.name.clone(), |k| format!("{k}.{}", if s.slot.starts_with('e') { "mdx" } else { "blp" })))).collect();
+    let paths_of: HashMap<String, String> = worn.iter().filter_map(|s| Some((s.key.clone()?, s.path()))).collect();
+    let made = tokio::task::spawn_blocking(move || made(&crate::assets::dressed(&bytes, |at| names.get(at).cloned()).ok_or("not read")?, seq)).await;
     let Ok(Ok((mut info, paths, objects))) = made else { return Reply::error(422, "not a model the viewer reads") };
-    info["textures"] = json!(textures(&paths).await);
+    info["textures"] = json!(textures(&paths, &paths_of).await);
     let info = info.to_string();
     let mut out = Vec::with_capacity(4 + info.len() + objects.len());
     out.extend_from_slice(&(info.len() as u32).to_le_bytes());
@@ -55,8 +68,8 @@ pub async fn view(req: &Req, key: &str) -> Reply {
     let out = bytes::Bytes::from(out);
     {
         let mut kept = KEPT.lock().unwrap();
-        kept.retain(|(k, _)| !(k.0 == key && k.1 == seq));
-        kept.push(((key.to_string(), seq), out.clone()));
+        kept.retain(|(k, _)| *k != kept_as);
+        kept.push((kept_as, out.clone()));
         if kept.len() > KEEP {
             kept.remove(0);
         }
@@ -100,61 +113,48 @@ fn made(bytes: &[u8], seq: i64) -> Result<(Value, Vec<String>, Vec<u8>), String>
     Ok((json!({ "sequences": sequences, "sequence": chosen }), paths, objects))
 }
 
-/// Each texture drawn: `{path, key, picture, post, variants}`: the
-/// store's by its key (a `<key>.blp` the model names), else the game's
-/// path's post (`<gamepath>`); what can stand for it.
-async fn textures(paths: &[String]) -> Vec<Value> {
-    use futures_util::TryStreamExt;
-    let Some(db) = crate::db() else { return Vec::new() };
-    let named_key = |p: &str| -> Option<String> {
-        let (stem, _) = p.rsplit_once('.')?;
-        is_key(stem).then(|| stem.to_ascii_lowercase())
-    };
-    // The game's paths' posts.
-    let keys: Vec<String> = paths.iter().filter(|p| named_key(p).is_none()).filter_map(|p| crate::assets::path_key(p).ok()).collect();
-    let mut by_path: HashMap<String, (String, String, Vec<String>)> = HashMap::new();
-    if let Ok(cur) = db.collection::<Document>("post").find(doc! { "gamepaths": { "$in": &keys }, "kind": "texture", "deleted": { "$exists": false } }).projection(doc! { "gamepaths": 1, "title": 1, "files": 1 }).await {
-        for p in cur.try_collect::<Vec<Document>>().await.unwrap_or_default() {
-            let id = p.get_object_id("_id").map(|o| o.to_hex()).unwrap_or_default();
-            let files: Vec<String> = p.get_array("files").into_iter().flatten().filter_map(Bson::as_str).map(String::from).collect();
-            for g in p.get_array("gamepaths").into_iter().flatten().filter_map(Bson::as_str) {
-                by_path.entry(g.to_string()).or_insert_with(|| (id.clone(), p.get_str("title").unwrap_or("").to_string(), files.clone()));
-            }
-        }
+/// What the model is asked dressed in: `file=<id>` an upload of it,
+/// `post=<id>&bundle=<n>` (`&portrait=1`) a post's `<bundle>`; none asked,
+/// or not this model's: none.
+async fn worn(req: &Req, key: &str) -> Option<Vec<crate::assets::Slot>> {
+    if let Some(id) = req.query("file") {
+        let f = crate::files::by_ids(&[id]).await.into_iter().next()?;
+        return (f.get_str("sha256") == Ok(key)).then(|| crate::assets::slots_of(&f));
     }
-    let shas: HashMap<String, String> = crate::files::by_ids(&by_path.values().flat_map(|v| v.2.clone()).collect::<Vec<_>>()).await.iter().filter_map(|f| Some((f.get_str("_id").ok()?.to_string(), f.get_str("sha256").ok()?.to_string()))).collect();
+    let post = mongodb::bson::oid::ObjectId::parse_str(req.query("post")?).ok()?;
+    let n: usize = req.query("bundle").and_then(|n| n.parse().ok()).unwrap_or(0);
+    let p = crate::db()?.collection::<Document>("post").find_one(doc! { "_id": post }).await.ok()??;
+    let b = crate::bundles::of_post(&p).into_iter().nth(n)?;
+    let (model, slots) = crate::bundles::dressed(&b, req.query("portrait").as_deref() == Some("1")).await?;
+    (model == key).then_some(slots)
+}
+
+/// Each texture drawn: `{path, key, picture, post, variants}`: the
+/// store's by its key (a `<key>.blp` the model is dressed in; its path
+/// in `named`), the game's by its path (a team's glow: no place's);
+/// what can stand for it.
+async fn textures(paths: &[String], named: &HashMap<String, String>) -> Vec<Value> {
+    let key_of = |p: &str| -> Option<String> {
+        let (stem, _) = p.rsplit_once('.')?;
+        if is_key(stem) { Some(stem.to_ascii_lowercase()) } else { crate::game_files::key_at(p).map(String::from) }
+    };
+    let keys: Vec<String> = paths.iter().filter_map(|p| key_of(p)).collect();
+    let posts = crate::assets::posts_of(&keys).await;
+    let mut can = crate::assets::replacements(&keys).await;
     let mut out: Vec<Value> = Vec::new();
     for p in paths {
-        let mut v = json!({ "path": p });
-        let key = match named_key(p) {
-            Some(k) => Some(k),
-            None => crate::assets::path_key(p).ok().and_then(|k| by_path.get(&k)).and_then(|(id, title, files)| {
-                v["post"] = json!({ "id": id, "title": title });
-                files.iter().find_map(|f| shas.get(f)).cloned()
-            }),
+        let Some(k) = key_of(p) else {
+            out.push(json!({ "path": p }));
+            continue;
         };
-        if let Some(k) = key {
-            v["picture"] = json!(crate::assets::texture_url(&k).await);
-            v["key"] = json!(k);
-        }
-        out.push(v);
-    }
-    // A store texture's post (by its file).
-    let store: Vec<String> = out.iter().filter(|v| v["post"].is_null()).filter_map(|v| v["key"].as_str().map(String::from)).collect();
-    let posts = crate::assets::posts_of(&store).await;
-    for v in &mut out {
-        if v["post"].is_null()
-            && let Some((id, title, _)) = v["key"].as_str().and_then(|k| posts.get(k))
-        {
+        let mut v = json!({ "path": named.get(&k).unwrap_or(p), "picture": crate::assets::texture_url(&k).await, "key": k });
+        if let Some((id, title, _)) = posts.get(&k) {
             v["post"] = json!({ "id": id, "title": title });
         }
-    }
-    let keys: Vec<String> = out.iter().filter_map(|v| v["key"].as_str().map(String::from)).collect();
-    let mut can = crate::assets::replacements(&keys).await;
-    for v in &mut out {
-        if let Some(list) = v["key"].as_str().and_then(|k| can.remove(k)) {
+        if let Some(list) = can.remove(&k) {
             v["variants"] = json!(list);
         }
+        out.push(v);
     }
     out
 }

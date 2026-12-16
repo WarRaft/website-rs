@@ -82,13 +82,35 @@ function alikeOf(p) {
 }
 
 /**
+ * A post's bundles with a model, each a button (its name; a portrait one
+ * more beside it): the one picked in the viewer.
+ */
+function bundled(p, variants) {
+    const all = variants.flatMap(b => [
+        {name: b.name ?? p.title ?? '…', key: b.model, worn: `post=${p.id}&bundle=${b.n}`},
+        ...(b.portrait ? [{name: `${b.name ?? p.title ?? '…'} · ${tr('портрет')}`, key: b.portrait, worn: `post=${p.id}&bundle=${b.n}&portrait=1`}] : []),
+    ])
+    const place = h('div')
+    const show = v => {
+        place.replaceChildren(modelViewer(v.key, null, v.worn))
+        buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(all[i] === v)))
+    }
+    const buttons = all.map(v => h('button.small', {type: 'button', 'aria-pressed': 'false', onclick: () => show(v)}, v.name))
+    show(all[0])
+    return h('div', {}, all.length > 1 ? h('div.buttons', {}, ...buttons) : null, place)
+}
+
+/**
  * A map's pictures in its post: the preview (a map may have none) and
  * the minimap side by side, above the text.
  */
 function pictures(p) {
+    // The store's (`<bundle>`s, src/bundles.rs): its models, a variant at a time.
+    const variants = (p.bundles ?? []).map((b, n) => ({...b, n})).filter(b => b.model)
+    if (variants.length) return bundled(p, variants)
     // A model's: the viewer (viewer.mjs), its preview till it's drawn.
     const model = p.tags.some(t => t.id === 'model') && p.files?.find(f => f.asset && /\.(mdx|mdl)$/i.test(f.name))
-    if (model) return modelViewer(model.asset, (p.animation ?? p.preview)?.url)
+    if (model) return modelViewer(model.asset, (p.animation ?? p.preview)?.url, `file=${model.id}`)
     // Else its preview going round (previews.rs), else its still.
     if (p.animation || (p.preview && p.tags.some(t => t.id === 'model'))) {
         const f = p.animation ?? p.preview
