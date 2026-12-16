@@ -177,7 +177,8 @@ export async function postList(box, {q, tags = [], not = [], author, credit, kin
         seen += items.length
         return items.length === 50
     }
-    if (await load()) box.append(moreButton([icon('more'), h('span.label', {}, tr('Ещё'))], load))
+    // (A list drawn over it meanwhile, the words changed: not its button.)
+    if (await load() && list.parentNode === box) box.append(moreButton([icon('more'), h('span.label', {}, tr('Ещё'))], load))
 }
 
 /** The tags the posts of `scope` have (`{kind, author, credit}`) beside `on`, without `off`'s, of those `q` finds: each with how many. */
@@ -982,6 +983,8 @@ function composer(o) {
             const r = await api(o.edit ? `posts/${o.edit.id}` : 'posts', {method: o.edit ? 'PUT' : 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(o.edit ? {text: value, rev: base, took: form.took} : {text: value})})
             sessionStorage.removeItem(key)
             sessionStorage.removeItem(baseKey)
+            // Sent; its page left meanwhile: the one shown stays.
+            if (!form.isConnected) return
             // An edit proposed (<edit>, a declaration described already): the
             // post it's of, at its answer.
             if (r.edit) {

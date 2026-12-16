@@ -137,7 +137,7 @@ export async function chat(el) {
     box = el
     tabs = h('div.chat-tabs')
     log = h('div.chat-log', {'aria-live': 'polite'})
-    const user = await me()
+    const user = await me({page: false})
     if (user) {
         input = h('input.chat-input', {type: 'text', maxlength: 500, placeholder: t('Написать…'), 'aria-label': t('Написать…')})
         form = h('form.chat-form', {}, input, h('button.icon-button', {type: 'submit', 'data-tip': t('Отправить'), 'aria-label': t('Отправить')}, icon('send')))

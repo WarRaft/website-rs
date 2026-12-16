@@ -88,7 +88,7 @@ export function bookShown(series, current) {
             mine.set(key, !isOpen())
             if (isOpen() && v.more) {
                 v.more = false
-                v.children = (await api(`books/${v.id}`).catch(() => null))?.sidebar ?? []
+                v.children = (await api(`books/${v.id}`, {page: false}).catch(() => null))?.sidebar ?? []
             }
             draw()
         }

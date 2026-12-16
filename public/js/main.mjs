@@ -10,7 +10,7 @@ import {games, gamesLeft} from './pages/games.mjs'
 import {settings} from './pages/settings.mjs'
 import {notFound} from './pages/stub.mjs'
 import {kindTiles, byTags, post, newPost, allTags, newList} from './pages/posts.mjs'
-import {h} from './dom.mjs'
+import {h, pageLeft} from './dom.mjs'
 import {recall} from './list-head.mjs'
 import {bookHidden} from './book.mjs'
 import {admin} from './pages/admin.mjs'
@@ -56,7 +56,8 @@ const prefixed = {
     '/authors/': author,
 }
 
-const main = document.getElementById('page')
+/** The page shown: its element its own (`show`). */
+let main = document.getElementById('page')
 
 function show() {
     // A page of the menu opened bare: as it was left (list-head.mjs).
@@ -65,7 +66,12 @@ function show() {
     for (const a of document.querySelectorAll('.nav a')) {
         a.toggleAttribute('aria-current', a.getAttribute('href') === path)
     }
-    main.replaceChildren()
+    // What the last page was asking dropped, and its element with it:
+    // whatever of it still comes is drawn nowhere.
+    pageLeft()
+    const next = main.cloneNode(false)
+    main.replaceWith(next)
+    main = next
     // The games' page's: its watching stopped, its width given back.
     gamesLeft()
     main.className = ''

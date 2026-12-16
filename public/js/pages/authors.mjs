@@ -105,6 +105,7 @@ export async function author(main, key) {
         const open = head.nextElementSibling?.classList.contains('author-edit')
         if (open) return head.nextElementSibling.remove()
         head.after(editor(a, saved => {
+            if (!main.isConnected) return
             history.replaceState(null, '', href(saved))
             dispatchEvent(new PopStateEvent('popstate'))
         }))

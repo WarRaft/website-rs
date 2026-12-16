@@ -19,20 +19,52 @@ export function h(spec, attrs = {}, ...children) {
     return el
 }
 
-/** JSON from the API; throws its error's text. */
-export async function api(path, options = {}) {
+/** The page shown: aborted as another is (main.mjs `show`). */
+let leaving = new AbortController()
+
+/** Another page is shown: what the last one was still asking is dropped. */
+export function pageLeft() {
+    leaving.abort()
+    leaving = new AbortController()
+}
+
+/** The page's signal, for its own `fetch`es: aborted once it's left. */
+export const pageSignal = () => leaving.signal
+
+const never = new Promise(() => {})
+
+/**
+ * JSON from the API; throws its error's text. What a page reads (no
+ * `method`) is dropped once another page is shown: its request aborted,
+ * its answer never given, so nothing after the `await` runs (no list, no
+ * title, no address of a page that's gone). `page: false`: what outlives
+ * a page (the chat, the account, a book's tree). What's written (a
+ * `method`) always goes through and is answered.
+ */
+export async function api(path, {page = true, ...options} = {}) {
+    const signal = page && !options.method ? leaving.signal : undefined
     // Tags' names in the page's language.
     const headers = {'X-Lang': document.documentElement.lang, ...options.headers}
-    const r = await fetch(`/api/${path}`, {...options, headers})
-    const v = await r.json().catch(() => null)
+    let r, v
+    try {
+        r = await fetch(`/api/${path}`, {...options, headers, signal})
+        v = await r.json().catch(() => null)
+    } catch (e) {
+        if (!signal?.aborted) throw e
+    }
+    if (signal?.aborted) return never
     // The error's whole answer with it (a 409's current state …).
     if (!r.ok) throw Object.assign(new Error(v?.error ?? r.statusText), {status: r.status, body: v})
     return v
 }
 
-/** The user signed in (null: not), asked once. */
+/** The user signed in (null: not), asked once; for a page as `api`: never answered once it's left. */
 let mePromise
-export const me = () => mePromise ??= api('me').catch(() => null)
+export async function me({page = true} = {}) {
+    const signal = leaving.signal
+    const user = await (mePromise ??= api('me', {page: false}).catch(() => null))
+    return page && signal.aborted ? never : user
+}
 
 /**
  * A list's "More": `load` (the next page; true: there's more) asked when

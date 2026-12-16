@@ -3,7 +3,7 @@
 // hosted from each on them, live (the site's connection: `games` as they
 // change). Searched (words), filtered (players, melee or custom), only the
 // hosted ones by the switch; what's asked is in the address (?q= …).
-import {h} from '../dom.mjs'
+import {h, api} from '../dom.mjs'
 import {icon} from '../icons.mjs'
 import {listen, send} from '../live.mjs'
 import {listHead, remember} from '../list-head.mjs'
@@ -98,9 +98,7 @@ export async function games(main) {
         if (!append && !keep) said.textContent = t('Загрузка…')
         let v
         try {
-            const r = await fetch(`/api/maps?${p}`)
-            if (!r.ok) throw new Error(r.statusText)
-            v = await r.json()
+            v = await api(`maps?${p}`)
         } catch (_) {
             if (n === asking) said.textContent = t('Не удалось получить список карт.')
             return
@@ -138,6 +136,7 @@ export async function games(main) {
     })
     stop = () => {
         off()
+        clearTimeout(again)
         send({type: 'watch', games: false, game: null})
         stop = () => {}
     }

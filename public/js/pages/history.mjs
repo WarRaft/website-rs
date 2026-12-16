@@ -63,6 +63,7 @@ export async function postHistory(main, id) {
             h('div.buttons', {}, h('button', {type: 'button', onclick: async () => {
                 try {
                     await api(`posts/${p.id}/restore`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'})
+                    if (!main.isConnected) return
                     history.pushState(null, '', `/post/${p.id}`)
                     dispatchEvent(new PopStateEvent('popstate'))
                 } catch (e) {

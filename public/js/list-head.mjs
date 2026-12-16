@@ -90,6 +90,8 @@ export async function listHead(main, {title, about, placeholder, names, offer, e
     input?.addEventListener('input', () => {
         clearTimeout(timer)
         timer = setTimeout(() => {
+            // (The page left meanwhile.)
+            if (!input.isConnected) return
             state = {...state, q: input.value}
             draw()
         }, 250)

@@ -41,6 +41,13 @@ repository is **public**.
   strips it (`/<n>/x` is `/x`, as the venus sites' `/flutter/<n>/`), so
   files are kept forever (browsers, Cloudflare), a deploy is new
   addresses, index.html is never kept.
+- **A page left asks for nothing and draws nothing:** a page reads by
+  `api()` (dom.mjs): another shown (main.mjs `show`, `pageLeft`), its
+  requests are aborted and never answered, and each page has an element
+  of its own. A page's own `fetch` takes `pageSignal()`; what outlives a
+  page (the chat, the account, a book's tree) says `page: false`; what's
+  written always goes through, and moves the address only if its page is
+  still there (`isConnected`).
 - **The same here as on the server.** Destructive tests on the local site.
 - **The database's schema is `src/schema.rs`:** every collection, every
   field, what it is. A new collection or field goes there first. At
@@ -893,96 +900,142 @@ Editor), the assets layer the launcher's and wc3-run's. 1.26a only.
 
 ### Bundles (decided 2026-12-16, not built)
 
-The store's next shape, the user's idea: files, what they're used as,
-and posts are three things apart. Where "Decided" below says otherwise
-of a model's key, what's here is meant; what's built ("Steps") is
-still the old way.
+The store's next shape, the user's idea: files, what they're for, and
+posts are three things apart. Where "Decided" below says otherwise,
+what's here is meant; what's built ("Steps") is still the old way.
 
-| Record | Known by | What it is |
+**What it's for.** In VS Code a map's author picks a model with, say,
+three sets of textures: it's downloaded once, the choice written in the
+map's assets file, and in the game our client reads that file and loads
+the model with each set. On the site anyone puts up whatever they like,
+as they like; the store is apart, and has only what's been marked up.
+
+| | Known by | What it is |
 |---|---|---|
 | Texture | its first mip's pixels | a file |
 | Model | all of it but the paths it names | a file |
-| Bundle | what's in it | files and what each is there for |
-| Post | its id | text, author, any files, any bundles |
+| Post | its id | text, author, any files |
+| `<bundle>`, `<replaces>` | (the post's text) | what its files are for |
+| The map's assets file | (the map's) | paths, each a model and its textures, by hashes |
+
+**Files**
 
 - **A file's record is its own.** It belongs to no pack, post or model:
   a texture sent with one model and used by another is one texture, and
-  its page lists every model with it. The same pixels are joined by
-  themselves; the same *name* never is (`skin.blp` is in every other
-  pack): a texture a model names and nobody sent is said to be missing,
-  and what may be it offered with pictures (the user's own uploads
-  first), the person picks.
-- **A post has any files.** An interface, a pack, anything may be put up
-  as it is. **Only a bundle puts files in the store** (its lists, the
-  pickers, the viewer, previews): it says what they're for. So a post
-  isn't one model's, and none needs splitting: it has as many bundles as
-  it likes.
+  its page lists every model with it.
 - **A model's key leaves out the paths it names** (its textures' and its
   emitters' models'), and only them: how many slots there are, their
   wrap flags and replaceable ids (team colour, glow, trees) change how
   it looks and stay in the key. So a model is one whatever it's dressed
-  in: ten skins are one model and ten small bundles.
-- **The kinds of bundle:**
-  - **a model**: the model and what each slot is (a texture; an
-    emitter's model: a bundle in turn, as it has textures itself);
-  - **a set**: paths in the game, each with its texture: an interface,
-    an icon with its disabled one; textures of worth by themselves;
-  - **a kit**: what goes together: a model, its portrait, its icon.
-- **A bundle never changes:** its id is the hash of what's in it, made
-  by the server. Another texture is another bundle; two people who made
-  the same have one. Its name, author and words are its posts'.
-- **Dressing a model makes nothing:** textures are tried in the viewer
-  (the site's, the extension's) as much as one likes; a bundle is made
-  when it's saved, as many times as wanted. Anyone signed in may, of
-  files others sent too.
-- **The site marks up what it can, the person confirms:** a model names
-  its files, so its bundle is offered ready; a set's paths are guessed
-  by the files' names, the rest said by hand. Nothing is made silently.
-  A pack dropped whole is first shown taken apart: its models, textures,
-  those shared, the game's, those missing, those nothing uses.
-- **A model is given out through a bundle:** the server writes the paths
-  in (the bundle's textures by their names there, the game's files by
-  the game's paths), so it works in the game at once.
-- **Previews are a bundle's** (the looks are the textures'), **the
-  sanity test's report a model's.** Reports are a table of their own
-  by the model's key: the test's version (a newer test: to be made
-  again), counts (errors, severe, warnings, unused), the list, who made
-  it and when. A post shows its models' reports: "not checked yet" where
-  there's none, the count of errors where there are any. Made at first
-  by whoever has the right `previews`, with the preview (the extension's
-  viewer has the test); then the test ported to Rust and made by the
-  server on upload, into the same table. The preview queue is the
-  bundles without one, users' too (the game's models only now), and one
-  may be marked to be made again (all at once only now).
+  in.
+- **A name is an upload's label, nothing is found or tied by it.** Ten
+  people send one texture under ten names and none is the right one: a
+  texture has no name, a card shows its post's title ("Runic Witch", not
+  `RunicWitch.blp`). Kept apart from it: the **path in the game**
+  (`units\Human\Jaina\Jaina.blp`: a place, not a name; the game's files'
+  and a set's) and the **format** (the game needs it). A name is used
+  only:
+  - as a pack is taken apart on upload: the model asks for `skin.blp`,
+    the file called so is it; after that the model has no names;
+  - for what's missing: the name the model asks for is kept till the
+    texture is found (lost, nobody would know what to look for);
+  - to guess a place in the game (`BTNFootman.blp`), confirmed by the
+    person;
+  - for a download by hand: the files by their uploads' names (two the
+    same: a piece of the hash added), the model's paths written to
+    match. The launcher, VS Code and a map use hashes only.
+  Plain files of posts (maps, archives) keep their names as now.
+- **The same pixels are joined by themselves, the same name never is:**
+  a texture a model names and nobody sent is said to be missing, and
+  what may be it offered with pictures (the user's own uploads first).
 - **A file lives while a bundle has it.** Its owner deleting it takes it
-  from their files and posts; the bytes stay for the others' bundles, at
-  the site's cost. (Now they go with the last upload of them, and a
-  model naming them is broken.) Taken down by a complaint is another
-  thing: gone, and the bundles with it say so.
-- **A new version of a texture is another texture:** nobody's bundles
-  change by themselves; their authors may be told there's a newer one.
-- **Authors are kept through bundles:** a bundle shows whose each of its
-  files is.
+  from their files; the bytes stay for the others, at the site's cost.
+  (Now they go with the last upload of them, and a model naming them is
+  broken.) Taken down by a complaint: gone, and what used it says so.
 - **A texture's other mips are checked on upload:** its key sees the
   first only, so the first to send it could leave everyone a file with
   broken ones under it.
 
+**Posts and the store**
+
+- **A post has any files**, found by its tags as now: the heap. **A post
+  with `<bundle>` is an element of the store:** one card. Several
+  `<bundle>`s in it are its variants; models that have nothing to do
+  with each other are posts of their own in the store.
+- **`<bundle>` is the post's text**, no record of its own: so the
+  history and proposed edits work on it, and anyone may propose the
+  markup to a post of the heap. The server checks on saving that its
+  files are there. Nobody writes it by hand: the site makes it ready, the
+  person confirms. What it says:
+  - **a model**: the model, its portrait, its icon, and which texture is
+    in which place;
+  - **a set**: paths in the game, each with its texture (an interface, an
+    icon with its disabled one): textures of worth by themselves.
+- **`<replaces>` is a small bundle already:** "all the same, this texture
+  instead of that one". A skin made by another author stays their post,
+  and is a variant on the card of every model with that texture; the
+  model's post isn't touched.
+- **A replacement is texture → texture, not slot → texture**: so one
+  picked for a model is on its portrait too (Jaina and her portrait name
+  one `Jaina.blp`), and fits any model with that texture. `?skin=` says
+  it so already; bundles and the map's file say it the same way.
+- **A skin of several textures that go together** (the body and the
+  weapon) is a `<bundle>` in its post: that model, these instead of
+  those. One variant on the card.
+- **The card:** the variants whole first (the model's own, each skin:
+  the model's preview in it, its author), model / portrait switched with
+  the skin kept, then the textures by slots, for picking by hand; those
+  shared by many models (`Clouds8x8`, `TeamGlow00`) folded, with how many
+  said.
+- **Dressing a model makes nothing:** any combination is tried as much as
+  one likes (the address has it whole). "To the map" writes it in the
+  map's assets file; to share it, a post with `<bundle>`.
+- **The map has the hashes, never a link to a post:** a post edited
+  changes nobody's map. The post it came from may be kept beside, for
+  the authors and "there's a newer one".
+- **A model is given out with its paths written in** (the chosen textures
+  by their names there, the game's files by the game's paths), so it
+  works in the game at once.
+- **A pack dropped whole** is first shown taken apart: its models,
+  textures, those shared, the game's, those missing, those nothing uses.
+
+**The game's posts** are put together by the importer, not by hand: a
+model with its portrait, its own textures and its icon. Counted on 1.26a:
+2315 models, 334 of them portraits, 325 with their model by the name
+(9 by hand); 945 textures, 583 of one model only (in its post), 362
+shared (posts of their own, outside the store, named by bundles). The old
+posts' addresses lead to the new ones.
+
+**Previews and reports**
+
+- **A preview is a variant's** (the looks are the textures'). The right
+  is `previews`. The queue is the variants without one, users' too (the
+  game's models only now), and one may be marked to be made again (all
+  at once only now).
+- **The sanity test's report is a model's**, a table of its own by the
+  model's key: the test's version (a newer test: to be made again),
+  counts (errors, severe, warnings, unused), the list, who made it and
+  when. A post shows its models' reports: "not checked yet" where
+  there's none, the count of errors where there are any. Made at first
+  with the preview (the extension's viewer has the test); then the test
+  ported to Rust and made by the server on upload, into the same table.
+
 To do, in order:
 
-1. The model's new key, the bundle's record, files kept by bundles.
-2. What's on the site moved: models' keys and `game-files.tsv`'s models
-   made again (the game's: 2315 posts), a bundle for each, their
-   previews on it.
-3. Bundles made: on the site, in the extension, by MCP.
-4. The preview queue by bundles; reports and their notes on posts.
+1. The model's new key, `<bundle>`, files kept by bundles.
+2. What's on the site moved: the models' keys and `game-files.tsv`'s made
+   again, the game's posts put together, the previews kept. On the local
+   site first.
+3. Bundles made: on the site, in the extension, by MCP; the card; the
+   map's assets file.
+4. The preview queue by variants; reports and their notes on posts.
 
-Until 1 and 2, the site isn't deployed with the game's files known by
-content (2026-12-16's change): its models' keys are still made with the
-paths in.
+Until 1 and 2, the asset store as it is on `main` isn't deployed: its
+models' keys are still made with the paths in.
 
-Open: how a post names its bundles (an element, as `<files>`); whether
-the game's models show their reports (they can't be mended: kept, not
-shown, proposed); how a set is put in a map and by the launcher.
+Open: how `<bundle>` is written; whether the game's models show their
+reports (they can't be mended: kept, not shown, proposed); how a set is
+put in a map and by the launcher.
 
 ### Decided
 
@@ -1003,8 +1056,8 @@ shown, proposed); how a set is put in a map and by the launcher.
   has no such names). An upload's model is rewritten so (textures, an
   emitter's model, ribbons'); replaceable textures (team colour, glow,
   trees: no path) left as they are. A model's own hash is of its bytes
-  after the rewrite (to be without the paths, the names written by its
-  bundle: "Bundles").
+  after the rewrite (to be without the paths, written in as it's given
+  out: "Bundles").
 - **Everything a model names is uploaded, the game's textures too**
   (user, 2026-12-16): nobody knows what files a user's game has. The
   server works every hash out itself from what's sent (a texture's from
@@ -1073,7 +1126,7 @@ shown, proposed); how a set is put in a map and by the launcher.
   Blademaster with texture A for one unit, B for another) and the user
   does nothing by hand. The launcher, finding it, adds the assets folder
   as a layer of the game's files, reading those models made as it says.
-- **A portrait is a model said to be another's portrait** (by a kit:
+- **A portrait is a model said to be another's portrait** (by its `<bundle>`:
   "Bundles").
 - **`<gamepath>`: which of the game's paths a texture or model
   replaces**, in its post as a declaration is
@@ -1212,9 +1265,9 @@ them.
 
 ### `assets.bni` (proposed)
 
-Before bundles: a section is a model and what's replaced in it, which is
-what a bundle is, so it comes to a path and its bundle's id. To be
-written anew when it's built.
+From before "Bundles", and still the shape meant: a path, its model,
+textures replaced by textures, all by hashes. Gone over again when it's
+built.
 
 ```
 ; A model the map names (object data, triggers): its path is the

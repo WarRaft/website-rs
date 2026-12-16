@@ -20,7 +20,7 @@ export async function logout() {
  */
 export async function account(box) {
     stop()
-    const user = await me()
+    const user = await me({page: false})
     if (!user) {
         box.replaceChildren(h('a.button', {href: `/api/auth/login?back=${encodeURIComponent(location.pathname + location.search)}`, 'data-tip': t('Войти через Discord')},
             icon('login'), h('span.label', {}, t('Войти через Discord'))))
@@ -38,7 +38,7 @@ export async function account(box) {
     stop = listen(msg => {
         if (msg.type === 'unread' || msg.type === 'notification') count(msg.unread ?? 0)
         // Drawn again on a connection already open: its count asked.
-        else if (msg.type === 'open') api('notifications').then(v => count(v.unread)).catch(() => {})
+        else if (msg.type === 'open') api('notifications', {page: false}).then(v => count(v.unread)).catch(() => {})
     })
     box.replaceChildren(link)
 }

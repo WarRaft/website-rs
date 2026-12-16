@@ -11,7 +11,7 @@
 // The mouse (or a finger): a drag turns about the model, the wheel
 // brings it nearer, a double click looks at all of it again.
 
-import {h} from './dom.mjs'
+import {h, pageSignal} from './dom.mjs'
 import {icon} from './icons.mjs'
 import {t as tr} from './i18n.mjs'
 
@@ -166,7 +166,7 @@ export function modelViewer(key, poster) {
     /** The model at the animation `seq` (-1: its Stand). */
     const show = async seq => {
         status.textContent = tr('Загрузка модели…')
-        const r = await fetch(`/api/assets/${key}/view?seq=${seq}`)
+        const r = await fetch(`/api/assets/${key}/view?seq=${seq}`, {signal: pageSignal()})
         if (!r.ok) throw new Error(`${r.status}`)
         const b = new Uint8Array(await r.arrayBuffer())
         const n = new DataView(b.buffer).getUint32(0, true)
