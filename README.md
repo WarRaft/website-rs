@@ -1409,9 +1409,12 @@ hash=5d20…
   `vscode://WarRaft.wc3/add?site=&post=&look=&skin=`, the look picked on
   the page.
 
-Next: the launcher downloading a map's assets with the lobby (now `wc3
-test`, `wc3 assets`; one missing is the game's own or not there, said in
-wc3-run's log); an asset changed in the editor with the map's data moved
+- **Downloaded where they're played**: the launcher's lobby after the
+  map (the player ready once they're here), the launcher's game for a map
+  from the menus or Test Map (wc3-launcher README "A map's assets");
+  `wc3 assets` for a project.
+
+Next: an asset changed in the editor with the map's data moved
 to its new reference; an icon's disabled one (`DISBTN…`) made of it; the
 bytes a published map's `assets.bni` names kept for ever.
 
