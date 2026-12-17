@@ -3440,6 +3440,9 @@ button.chip {
 }
 
 .open-code {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
     margin: 10px 0;
 }
 
