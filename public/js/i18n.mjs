@@ -388,6 +388,7 @@ const STRINGS = {
     'Закрыть': ['Close', '关闭'],
     'удалён': ['deleted', '已删除'],
     'удалён навсегда': ['gone for good', '已永久删除'],
+    'Скачать': ['Download', '下载'],
     'файл игры — только просмотр': ['the game’s file: shown only', '游戏文件：仅展示'],
     'закрыл {name}': ['closed by {name}', '{name} 已关闭'],
     'Ваши права: как суперадмин, вы меняете их себе в любой момент, любые. Другим — как все, по праву «Выдавать права».': ['Your rights: as a superadmin you change any of them for yourself at any time. Others’, as anyone: by the right “Give rights”.', '你的权限：作为超级管理员，你可随时为自己更改任何权限。他人的权限则与常人一样，凭“授予权限”。'],

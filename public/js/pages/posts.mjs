@@ -43,6 +43,30 @@ function versionBadge(p) {
 /** Tags by their ids (any spelling works too), named in the page's language. */
 export const tagsOf = ids => Promise.all(ids.map(id => api(`tags/${encodeURIComponent(id)}`).catch(() => null).then(t => t ?? {id, name: id})))
 
+/** A file's kind by its extension, as its card's icon. */
+const fileIcon = name => {
+    const ext = name.split('.').pop().toLowerCase()
+    return ['mdx', 'mdl'].includes(ext) ? 'model'
+        : ['blp', 'tga', 'dds', 'png', 'jpg', 'jpeg'].includes(ext) ? 'image'
+        : ['w3x', 'w3m', 'w3n'].includes(ext) ? 'map'
+        : 'folder'
+}
+
+/**
+ * One file as a card: its kind's icon, its name, what's said of it under
+ * it (`notes`, the empty left out); with `url` the whole card downloads
+ * it, else (the game's own file) it's only shown.
+ */
+function fileCard(name, notes, url) {
+    const body = [
+        h('span.file-icon', {}, icon(fileIcon(name))),
+        h('span.file-text', {}, h('span.file-name', {}, name), h('span.file-meta', {}, notes.filter(Boolean).join(' · '))),
+    ]
+    return url
+        ? h('a.file-card', {href: url, 'data-tip': tr('Скачать')}, ...body, h('span.file-get', {}, icon('download')))
+        : h('div.file-card.shown', {}, ...body)
+}
+
 /** A post's files: images shown, the rest as downloads. */
 function filesOf(p) {
     // A map's newest version first, if its own files don't lead to it.
@@ -52,13 +76,13 @@ function filesOf(p) {
     const other = (p.files ?? []).filter(f => !f.image)
     const row = f => f.game
             // The game's: no download (everyone has it in their own game).
-            ? h('div.download', {}, icon('model'), ' ', f.name, h('span.text-muted', {}, ` ${size(f.size)} · ${tr('файл игры — только просмотр')}`))
+            ? fileCard(f.name, [size(f.size), tr('файл игры — только просмотр')])
             : f.latest
             // A replaced version: its link leads to the newest.
-            ? h('div.download', {}, h('a', {href: f.latest.url}, icon('download'), ' ', f.latest.name), h('span.text-muted', {}, ` ${size(f.latest.size)} · ${tr('версия {v}', {v: f.latest.version})} · ${tr('заменила {v}', {v: f.version})}`))
-            : h('div.download', {}, h('a', {href: f.url}, icon('download'), ' ', f.name), h('span.text-muted', {}, ` ${size(f.size)}`, f.version ? ` · ${tr('версия {v}', {v: f.version})}` : ''))
+            ? fileCard(f.latest.name, [size(f.latest.size), tr('версия {v}', {v: f.latest.version}), tr('заменила {v}', {v: f.version})], f.latest.url)
+            : fileCard(f.name, [size(f.size), f.version && tr('версия {v}', {v: f.version})], f.url)
     return h('div.files', {},
-        newest ? h('div.download', {}, h('a', {href: newest.url}, icon('download'), ' ', newest.name), h('span.text-muted', {}, ` ${size(newest.size)} · ${tr('последняя версия {v}', {v: newest.version})}`)) : null,
+        newest ? fileCard(newest.name, [size(newest.size), tr('последняя версия {v}', {v: newest.version})], newest.url) : null,
         images.length ? h('div.images', {}, ...images.map(f => h('a', {href: f.url, target: '_blank'}, h('img', {src: f.url, alt: f.name, loading: 'lazy'})))) : null,
         ...(other.length > 10 ? [h('details', {}, h('summary.text-muted', {}, tr('Файлы ({n})', {n: other.length})), ...other.map(row))] : other.map(row)))
 }

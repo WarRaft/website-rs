@@ -1414,6 +1414,61 @@ button.tag {
     margin-bottom: var(--gap);
 }
 
+/* A file of a post's (posts.mjs `fileCard`): its kind, name, size. */
+.file-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    max-width: 560px;
+    padding: 10px 14px;
+    border: 1px solid color-mix(in oklch, var(--color) 14%, var(--blockBackground));
+    border-radius: var(--radius);
+    background: color-mix(in oklch, var(--color) 4%, var(--blockBackground));
+    color: var(--color);
+    text-decoration: none;
+}
+
+a.file-card:hover {
+    border-color: var(--link);
+    background: color-mix(in oklch, var(--link) 8%, var(--blockBackground));
+}
+
+.file-icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius);
+    background: color-mix(in oklch, var(--link) 16%, var(--blockBackground));
+    color: var(--link);
+}
+
+.file-card.shown .file-icon {
+    background: color-mix(in oklch, var(--color) 10%, var(--blockBackground));
+    color: var(--muted);
+}
+
+.file-text {
+    display: grid;
+    min-width: 0;
+}
+
+.file-name {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.file-meta {
+    color: var(--muted);
+    font-size: 0.875em;
+}
+
+.file-get {
+    margin-left: auto;
+    color: var(--link);
+}
+
 /* Markdown: a post's text (md-dom.mjs's render). */
 
 .md {
