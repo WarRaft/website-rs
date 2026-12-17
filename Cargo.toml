@@ -16,6 +16,8 @@ mdx-rs = { path = "../mdx-rs" }
 wc3-build = { path = "../wc3-build" }
 # The host bot (games.rs).
 wc3-host = { path = "../wc3-host" }
+# A map's assets.bni read as it's uploaded (files.rs `map_assets`).
+storm-rs = { path = "../storm-rs" }
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs"] }
 tokio = { version = "1.44.2", features = ["full"] }
 hyper = "1.6.0"
@@ -42,7 +44,5 @@ similar = "3.2.1"
 tantivy = { version = "0.27.0", default-features = false, features = ["mmap", "stopwords", "lz4-compression", "stemmer"] }
 
 [dev-dependencies]
-# The game's models read for the asset store (examples/import_game).
-storm-rs = { path = "../storm-rs" }
 # The game's tables read for its models' names and tags (examples/import_game/game_data.rs).
 slk-rs = { path = "../slk-rs" }

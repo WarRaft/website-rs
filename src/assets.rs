@@ -398,11 +398,18 @@ pub async fn worn_by(key: &str) -> usize {
 }
 
 /// Whether something is made of the asset `key` (a post's `<bundle>`, a
-/// deleted one's that may be restored, a model's upload): its bytes stay
-/// though nobody's file has them (files.rs `drop_empty`).
+/// deleted one's that may be restored, a model's upload, a map whose
+/// `assets.bni` names it while its bytes are here: files.rs
+/// `map_assets`): its bytes stay though nobody's file has them (files.rs
+/// `drop_empty`). Gone with the last of them.
 pub async fn used(key: &str) -> bool {
     let Some(db) = crate::db() else { return true };
-    for (c, filter) in [("post", doc! { "bundle_keys": key }), ("post_gone", doc! { "post.bundle_keys": key }), ("file", doc! { "slots.key": key, "gone": { "$ne": true } })] {
+    for (c, filter) in [
+        ("post", doc! { "bundle_keys": key }),
+        ("post_gone", doc! { "post.bundle_keys": key }),
+        ("file", doc! { "slots.key": key, "gone": { "$ne": true } }),
+        ("file", doc! { "asset_keys": key, "gone": { "$ne": true } }),
+    ] {
         // Not known (the database): kept.
         if !matches!(db.collection::<Document>(c).find_one(filter).projection(doc! { "_id": 1 }).await, Ok(None)) {
             return true;

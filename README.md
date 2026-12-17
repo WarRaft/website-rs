@@ -29,8 +29,7 @@ repository is **public**.
   production yet, but **deploy only with the user's OK**.
 - **Related:** md-rs (Markdown rules, the server's truth), wc3-host (the
   host bot, built in), discord-rs, wc3-launcher (the lobby's client).
-- **Next:** the asset store ("`assets.bni`"'s Next: the
-  bytes a published map names kept for ever; then "Bundles" step 4: the
+- **Next:** the asset store ("Bundles" step 4: the
   previews' queue by variants, reports on posts).
 
 ## Rules
@@ -1425,8 +1424,14 @@ its new reference (wc3-rs `server/src/assets.rs` `moved`). A texture of
 (`CommandButtonsDisabled\DISbundle:<hash>`), made as the game's are
 (wc3-build `assets` `disabled_button`).
 
-Next: the
-bytes a published map's `assets.bni` names kept for ever.
+- **A map keeps what its `assets.bni` names:** read as the map's
+  uploaded (files.rs `map_assets`: wc3-build `Catalog::keys`, the store's
+  files, on its record as `asset_keys`; maps uploaded before: read by
+  `repair`). The asset's own file deleted, its bytes stay, the site's
+  (`kept`, `FILE_BOT`) while a map naming it has its bytes (assets.rs
+  `used`: a map deleted, or a version replaced and `gone`, no more); the
+  last of them gone, so are they (`repair`). Its own file, a `<bundle>`
+  and a model's slots count the same.
 
 ### Open
 

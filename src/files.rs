@@ -580,6 +580,9 @@ where
         f.insert("map", m);
         f.insert("settle", m);
     }
+    if let Some(keys) = map_assets(&ext, &tmp).await {
+        f.insert("asset_keys", keys);
+    }
     // What it takes: decided here, once, under the ledger's lock (of two
     // uploading the same bytes at once, the one recorded first pays).
     let ledger_lock = ledger().lock().await;
@@ -611,6 +614,25 @@ where
         v["bundle"] = json!(crate::bundles::offered(&sha, &slots));
     }
     Reply::json(201, v.to_string())
+}
+
+/// A map's (`ext`: `w3x`, `w3m`) assets: the store's files its
+/// `assets.bni` names (wc3-build `Catalog::keys`), none if it has none;
+/// not a map: `None`. Kept on its record (`asset_keys`), they stay while
+/// its bytes are here (assets.rs `used`), whoever deletes their own.
+async fn map_assets(ext: &str, path: &std::path::Path) -> Option<Vec<String>> {
+    if !matches!(ext, "w3x" | "w3m") {
+        return None;
+    }
+    let path = path.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        use wc3_build::assets::{Catalog, FILE, Kept, parse};
+        let text = storm_rs::MpqArchive::open(&path).ok().and_then(|m| m.read_file(FILE).ok());
+        let list = text.map(|t| parse(&String::from_utf8_lossy(&t)).0).unwrap_or_default();
+        Catalog::new(&list, Kept(std::path::PathBuf::new())).keys()
+    })
+    .await
+    .ok()
 }
 
 /// The owner of what isn't anyone's: the site's technical files (made by
@@ -1075,6 +1097,15 @@ pub async fn repair() {
                 println!("[files] {id}: replaced {KEEP_DAYS} days ago, its bytes gone");
             }
         }
+        // Maps uploaded before their assets were read (`map_assets`).
+        for f in found(doc! { "asset_keys": { "$exists": false }, "gone": { "$ne": true }, "uploading": { "$ne": true }, "name": { "$regex": "\\.w3[xm]$", "$options": "i" } }).await {
+            let (Ok(id), Ok(sha), Ok(name)) = (f.get_str("_id"), f.get_str("sha256"), f.get_str("name")) else { continue };
+            let ext = name.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default();
+            if let Some(keys) = map_assets(&ext, &path_of(sha)).await {
+                let _ = c.update_one(doc! { "_id": id }, doc! { "$set": { "asset_keys": &keys } }).await;
+                println!("[files] {id}: its map's assets read ({})", keys.len());
+            }
+        }
         // Assets kept for what was made of them, nothing is any more: gone.
         for f in found(doc! { "kept": true }).await {
             let (Ok(id), Ok(sha)) = (f.get_str("_id"), f.get_str("sha256")) else { continue };
@@ -1133,7 +1164,7 @@ pub async fn repair() {
 /// The indexes the queries use (made once at start).
 pub async fn indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
     let c = db.collection::<Document>("file");
-    for keys in [doc! { "owner": 1, "created": -1 }, doc! { "replaced_by": 1 }, doc! { "replaced": 1 }, doc! { "sha256": 1 }, doc! { "slots.key": 1 }] {
+    for keys in [doc! { "owner": 1, "created": -1 }, doc! { "replaced_by": 1 }, doc! { "replaced": 1 }, doc! { "sha256": 1 }, doc! { "slots.key": 1 }, doc! { "asset_keys": 1 }] {
         c.create_index(mongodb::IndexModel::builder().keys(keys).build()).await?;
     }
     let unique = mongodb::options::IndexOptions::builder().unique(true).sparse(true).build();
