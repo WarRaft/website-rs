@@ -1044,7 +1044,7 @@ To do, in order:
      by MCP (`warraft_upload`): done (2026-12-17, extension 0.0.32), by the
      site's `bundles/pack` too;
    - the map's assets file (`assets.bni`): the site, the extension, MCP
-     and the build done (2026-12-17, the local site); next the launcher's
+     and the build done (2026-12-17, extension 0.0.33); next the launcher's
      layer (below, "`assets.bni`").
 4. The preview queue by variants; reports and their notes on posts.
 
