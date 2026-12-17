@@ -1043,7 +1043,9 @@ To do, in order:
    - in the extension (several models picked: a post each or one), and
      by MCP (`warraft_upload`): done (2026-12-17, extension 0.0.32), by the
      site's `bundles/pack` too;
-   - the map's assets file (`assets.bni`): next after those.
+   - the map's assets file (`assets.bni`): the site, the extension, MCP
+     and the build done (2026-12-17, the local site); next the launcher's
+     layer (below, "`assets.bni`").
 4. The preview queue by variants; reports and their notes on posts.
 
 Steps 1 and 2 are on the site since 2026-12-16 (extension 0.0.30): 2523
@@ -1213,7 +1215,7 @@ put in a map and by the launcher.
   `create_post`.
 - **Picking a model anywhere one is named** (object editor, triggers,
   World Editor) opens one window: the game's files or the store.
-- **`assets.bni` in a map** says which models it uses with which files
+- **`assets.bni` in a map** (below, as built) says which models it uses with which files
   replaced, so one model is read with different textures (the
   Blademaster with texture A for one unit, B for another) and the user
   does nothing by hand. The launcher, finding it, adds the assets folder
@@ -1354,28 +1356,50 @@ them.
    picker (the game's or the store's).
 7. `assets.bni`, the launcher's layer (checked), the compatible build.
 
-### `assets.bni` (proposed)
+### `assets.bni`
 
-From before "Bundles", and still the shape meant: a path, its model,
-textures replaced by textures, all by hashes. Gone over again when it's
-built.
+A map's models and textures of the store, a file of the map's. Its form,
+how it's read and made into files: wc3-build `assets.rs` (one reader for
+the editor, the build and the launcher). Here: what the site gives.
 
 ```
-; A model the map names (object data, triggers): its path is the
-; section's, chosen in the picker.
-[Units\Orc\BladeMasterB.mdx]
-model = 3f9a…c1                  ; the model's hash: aa/bb/3f9a…c1.mdx
-; Any file the model names, replaced: its hash = the new one's.
-7d20…aa = e41b…09                ; the skin's texture
-portrait = 51c0…7e               ; its portrait (Units\Orc\BladeMasterB_Portrait.mdx)
+[Units\Orc\BladeMasterB.mdx]     // the path the map names
+post = 6b22…                     // where it was taken
+model = 3f9a….mdx                // the store's, by its key
+0 = e41b….blp                    // its places, as in a <bundle>
+1 = Textures\Clouds8x8.blp       // the game's own: by its path
+2 = ?gone.blp                    // missing
+portrait = 51c0….mdx             // …_Portrait.mdx
+portrait.0 = e41b….blp
+
+[ReplaceableTextures\CommandButtons\BTNBladeMasterB.blp]
+texture = 5d20….blp
 ```
 
-A section a path; `model` its model; every other key a hash the model
-names and the hash that replaces it (textures, an emitter's model: one
-rule for all); `portrait` optional. The same model under two sections
-with different replacements is two models to the game, one file in the
-assets. A replaced file's own files (a replacement model's textures)
-are its own.
+- **The lines are a `<bundle>`'s** (one notation), every place said: how a
+  model is usually dressed may change on the site, the map doesn't.
+- **The game's files are by their paths, never by keys** (decided as it
+  was built, 2026-12-17; before: keys and an index of each player's
+  game): nobody gives them out, everyone has them, and a retextured model
+  of the game's needs only its new texture downloaded.
+- **`post` is only for the authors** and "there's a newer one": nothing is
+  read by it.
+- **`GET /api/posts/<id>/assets?look=&skin=&path=`** (for_map.rs): what a
+  post shows, by the same `look` and `skin` as its address has, as such
+  sections (`{text, path}`): the model with its portrait, its icon as
+  `BTN…`, a set at its own paths, a texture alone.
+- **`GET /api/assets/<key>.<ext>`** (assets.rs `serve`): the asset as it's
+  kept, a model without paths; the game's 403. Kept by browsers for ever.
+- **"To my map"** on a model's and a texture's post:
+  `vscode://WarRaft.wc3/add?site=&post=&look=&skin=`, the look picked on
+  the page.
+- **Every build is compatible now:** the files are put in the map, so it
+  runs in any 1.26a.
+
+Next: the launcher's layer (the map without those files, downloaded with
+the lobby and checked: `Kept::put` does), then builds without them; the
+bytes a published map's `assets.bni` names kept for ever; credits by
+`post`; an icon's disabled one (`DISBTN…`) made of it.
 
 ### Open
 

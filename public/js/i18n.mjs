@@ -490,6 +490,8 @@ const STRINGS = {
     'Текстуры': ['Textures', '贴图'],
     'Этой текстуры на сайте нет': ['This texture isn’t on the site', '网站上没有这个贴图'],
     'Ни одна модель на сайте её не использует.': ['No model on the site uses it.', '网站上没有模型使用它。'],
+    'В карту': ['To my map', '加入地图'],
+    'Выбранный здесь образ: в assets.bni проекта': ["The look picked here, in the project's assets.bni", '此处所选外观，写入项目的 assets.bni'],
     'Открыть в VS Code': ['Open in VS Code', '在 VS Code 中打开'],
     'Технические: {what}': ['Technical: {what}', '技术文件：{what}'],
     '{n} файлов, {size}': ['{n} files, {size}', '{n} 个文件，{size}'],

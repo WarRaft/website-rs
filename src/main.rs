@@ -12,6 +12,7 @@ mod derived;
 mod edits;
 mod embed;
 mod files;
+mod for_map;
 mod game_files;
 mod games;
 mod history;
@@ -167,6 +168,7 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::GET, p) if p.starts_with("assets/") && p.ends_with("/view") => view::view(req, &p["assets/".len()..p.len() - "/view".len()]).await,
         (&Method::GET, p) if p.starts_with("assets/") && p.ends_with("/alike") => assets::alike(&p["assets/".len()..p.len() - "/alike".len()]).await,
         (&Method::GET, p) if p.starts_with("assets/") && p.ends_with("/bundle") => packs::look(req, &p["assets/".len()..p.len() - "/bundle".len()]).await,
+        (&Method::GET, p) if p.starts_with("assets/") && p.contains('.') => assets::serve(&p["assets/".len()..]).await,
         (&Method::POST, "bundles/pack") if json => packs::pack(req).await,
         (&Method::GET, "declarations") => declarations::list(req).await,
         (&Method::GET, "declarations/all") => declarations::all().await,
@@ -229,6 +231,7 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::PUT, p) if p.starts_with("reports/") && json => reports::close(req, &p["reports/".len()..]).await,
         (m, p) if p.starts_with("posts/") => match (m, p["posts/".len()..].split_once('/')) {
             (&Method::GET, Some((id, "history"))) => history::list(req, id).await,
+            (&Method::GET, Some((id, "assets"))) => for_map::of_post(req, id).await,
             (&Method::GET, Some((id, "source"))) => translations::source(req, id).await,
             (&Method::GET, Some((id, rev))) if rev.starts_with("rev/") => history::one(req, id, &rev["rev/".len()..]).await,
             (&Method::POST, Some((id, "restore"))) if json => history::restore(req, id).await,

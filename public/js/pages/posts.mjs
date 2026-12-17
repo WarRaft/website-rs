@@ -383,12 +383,22 @@ function replacing(p) {
 
 /**
  * Opened in VS Code (the WarRaft extension's `vscode://` link): a model
- * or a texture in its viewer, the game's from the user's own game.
+ * or a texture in its viewer, the game's from the user's own game; or
+ * put in a project's map as it's shown here (its look in the address:
+ * src/for_map.rs).
  */
 function openInCode(p) {
     if (!p.tags.some(t => t.id === 'model' || t.id === 'texture')) return null
     const q = new URLSearchParams({site: location.origin, post: p.id})
-    return h('div.open-code', {}, h('a.button', {href: `vscode://WarRaft.wc3/open?${q}`}, icon('code'), h('span.label', {}, tr('Открыть в VS Code'))))
+    return h('div.open-code', {}, h('a.button', {href: `vscode://WarRaft.wc3/open?${q}`}, icon('code'), h('span.label', {}, tr('Открыть в VS Code'))),
+        h('a.button', {href: `vscode://WarRaft.wc3/add?${q}`, 'data-tip': tr('Выбранный здесь образ: в assets.bni проекта'), onclick: e => {
+            const look = new URLSearchParams(q)
+            for (const k of ['look', 'skin']) {
+                const v = new URLSearchParams(location.search).get(k)
+                if (v) look.set(k, v)
+            }
+            e.currentTarget.href = `vscode://WarRaft.wc3/add?${look}`
+        }}, icon('download'), h('span.label', {}, tr('В карту'))))
 }
 
 function usedIn(p) {

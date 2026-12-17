@@ -329,6 +329,13 @@ pub async fn of_shas(shas: &[String]) -> Vec<Document> {
     }
 }
 
+/// Whether the file `sha` was put in as the game's (`game`).
+pub async fn is_game(sha: &str) -> bool {
+    let Some(c) = files() else { return true };
+    // Not known (the database): not given.
+    !matches!(c.find_one(doc! { "sha256": sha, "game": true }).projection(doc! { "_id": 1 }).await, Ok(None))
+}
+
 /// The files of these ids (the ones there), by id.
 pub async fn by_ids(ids: &[String]) -> Vec<Document> {
     let Some(c) = files() else { return Vec::new() };

@@ -148,6 +148,27 @@ pub async fn ext_of(key: &str) -> Option<String> {
     record(key).await?.get_str("ext").ok().map(String::from)
 }
 
+/// GET /api/assets/<key>.<ext>: the asset as it's kept, for a map's
+/// `assets.bni` (for_map.rs): a model without the paths it names. Never
+/// the game's. Its address is its content: kept for ever.
+pub async fn serve(name: &str) -> crate::http::Reply {
+    use crate::http::Reply;
+    let none = || Reply::error(404, "no such asset");
+    let Some((key, ext)) = name.split_once('.').filter(|(k, _)| crate::files::is_sha(k)) else { return none() };
+    if crate::game_files::path(key).is_some() || crate::files::is_game(key).await {
+        return Reply::error(403, "the game's file: in your own Warcraft III");
+    }
+    if ext_of(key).await.as_deref() != Some(ext) {
+        return none();
+    }
+    let Ok(file) = tokio::fs::File::open(crate::files::path_of(key)).await else { return none() };
+    let len = file.metadata().await.map(|m| m.len()).unwrap_or(0);
+    Reply::file("application/octet-stream", file, len)
+        .header("Content-Disposition", "attachment".into())
+        .header("Cache-Control", "public, max-age=31536000, immutable".into())
+        .header("Content-Security-Policy", "default-src 'none'; sandbox".into())
+}
+
 /// Whether `ext` is an asset's (a texture's, a model's).
 pub fn is_asset_ext(ext: &str) -> bool {
     matches!(ext, "blp" | "tga" | "dds" | "mdx" | "mdl")
