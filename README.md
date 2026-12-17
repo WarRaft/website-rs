@@ -29,9 +29,9 @@ repository is **public**.
   production yet, but **deploy only with the user's OK**.
 - **Related:** md-rs (Markdown rules, the server's truth), wc3-host (the
   host bot, built in), discord-rs, wc3-launcher (the lobby's client).
-- **Next:** the asset store's bundles ("Asset store", "Bundles": steps 1
-  and 2 done; 3: the site's part, the extension's and MCP's done and out;
-  the map's assets file next).
+- **Next:** the asset store ("`assets.bni`"'s Next: an icon's `DISBTN…`, the
+  bytes a published map names kept for ever; then "Bundles" step 4: the
+  previews' queue by variants, reports on posts).
 
 ## Rules
 
@@ -1419,8 +1419,10 @@ hash=5d20…
   from the menus or Test Map (wc3-launcher README "A map's assets");
   `wc3 assets` for a project.
 
-Next: an asset changed in the editor with the map's data moved
-to its new reference; an icon's disabled one (`DISBTN…`) made of it; the
+An asset changed (its section in `assets.bni`): the map's data moved to
+its new reference (wc3-rs `server/src/assets.rs` `moved`).
+
+Next: an icon's disabled one (`DISBTN…`) made of it; the
 bytes a published map's `assets.bni` names kept for ever.
 
 ### Open
