@@ -958,13 +958,16 @@ pub async fn serve(path: &str) -> Reply {
         .header("Content-Security-Policy", "default-src 'none'; sandbox".into())
 }
 
+/// The most files a post has (a pack's, with its folders).
+pub const POST_FILES: usize = 300;
+
 /// Files a post may have: ids of the poster's own (an admin's: anyone's).
 pub async fn for_post(ids: &[String], user: &crate::roles::User) -> Result<Vec<String>, Reply> {
     let mut list: Vec<String> = ids.iter().filter(|i| is_id(i)).cloned().collect();
     list.sort();
     list.dedup();
-    if list.len() != ids.len() || list.len() > 10 {
-        return Err(Reply::error(400, "up to 10 files"));
+    if list.len() != ids.len() || list.len() > POST_FILES {
+        return Err(Reply::error(400, &format!("up to {POST_FILES} files")));
     }
     let found = by_ids(&list).await;
     // Theirs, or the site's technical ones (their map's pictures it made).

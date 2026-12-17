@@ -389,7 +389,7 @@ function pointAt(root, n) {
  * space if not given); by `<name>`: inside that element, its word being
  * typed; `<author>`: all of it typed (a name has spaces).
  * Taking one replaces what was typed.
- * @param {{value?: string, placeholder?: string, onInput?: (text: string) => void, onPasteFiles?: (files: File[]) => void, // pasted or dropped
+ * @param {{value?: string, placeholder?: string, onInput?: (text: string) => void, onPasteFiles?: (files: File[]) => void, // pasted
  *   complete?: Record<string, (q: string) => Promise<{label: string, insert: string, hint?: string, image?: string}[]>>}} o
  */
 export function editor(o = {}) {
@@ -468,10 +468,10 @@ export function editor(o = {}) {
         }
         set(next, at)
     }
-    const set = (next, at) => {
+    const set = (next, at, here = true) => {
         value = next
         draw()
-        select(at)
+        if (here) select(at)
         history.splice(step + 1)
         history.push({value, at})
         step = history.length - 1
@@ -629,29 +629,26 @@ export function editor(o = {}) {
         if (files.length) o.onPasteFiles?.(files)
         else insert(e.clipboardData.getData('text/plain'))
     })
-    // Files dragged over it: taken (not opened by the browser), the field
-    // lit; dropped text: as text.
-    const carries = e => [...(e.dataTransfer?.types ?? [])].includes('Files')
-    el.addEventListener('dragover', e => {
-        if (!carries(e)) return
-        e.preventDefault()
-        e.dataTransfer.dropEffect = 'copy'
-        el.classList.add('dropping')
-    })
-    el.addEventListener('dragleave', () => el.classList.remove('dropping'))
-    el.addEventListener('drop', e => {
-        el.classList.remove('dropping')
-        const files = [...(e.dataTransfer?.files ?? [])]
-        if (files.length) {
-            e.preventDefault()
-            o.onPasteFiles?.(files)
-        }
-    })
+    // (Files dropped on it are its form's: posts.mjs.)
     draw()
     return {
         element: el,
         get value() { return value },
-        set value(v) { set(v, [v.length, v.length]) },
+        /** Another text: the caret, if it's here, where it was in what's the same. */
+        set value(v) {
+            const here = document.activeElement === el
+            let same = 0
+            while (same < v.length && v[same] === value[same]) same++
+            const moved = n => n <= same ? n : Math.max(same, n + v.length - value.length)
+            set(v, here ? selection().map(moved) : [v.length, v.length], here)
+        },
+        /** `before` and `after` put round the selection (where the caret was last), the caret between. */
+        insert: (before, after = '') => {
+            el.focus()
+            const [a, b] = selection().sort((x, y) => x - y)
+            const inner = value.slice(a, b)
+            set(value.slice(0, a) + before + inner + after + value.slice(b), [a + before.length, a + before.length + inner.length])
+        },
         focus: () => el.focus(),
         /** Focused, the caret at the `n`th character. */
         caret: n => {

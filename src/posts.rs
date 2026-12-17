@@ -735,8 +735,8 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
     let had = was.and_then(|w| w.get_str("text").ok()).map(named_files).unwrap_or_default();
     // In the order written: the first is the post's own (its preview's).
     let files: Vec<String> = m.files.clone();
-    if files.iter().collect::<std::collections::HashSet<_>>().len() != files.len() || files.len() > 10 {
-        return Err(Reply::error(400, "up to 10 files"));
+    if files.iter().collect::<std::collections::HashSet<_>>().len() != files.len() || files.len() > crate::files::POST_FILES {
+        return Err(Reply::error(400, &format!("up to {} files", crate::files::POST_FILES)));
     }
     let fresh: Vec<String> = files.iter().filter(|f| !had.contains(f)).cloned().collect();
     crate::files::for_post(&fresh, user).await?;

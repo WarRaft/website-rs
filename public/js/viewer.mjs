@@ -86,9 +86,11 @@ const named = t => t.post?.kind === 'texture' ? t.post.title : null
  * src/view.rs). `onSkin` told the variants picked, as they're picked.
  * `corner` (an element) over its animations: a card's other part; the
  * `small` one drawn there is the model alone, no list, not turned.
+ * `seq`: the animation shown first (`portrait`: its Portrait; none: its
+ * Stand); `onInfo` told what it is (src/view.rs) once it's known.
  * `el.wear()`: the variants picked elsewhere (the address') worn.
  */
-export function modelViewer(key, poster, worn = '', {onSkin = null, corner = null, small = false} = {}) {
+export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = null, corner = null, small = false, seq: at = ''} = {}) {
     const canvas = h('canvas.viewer-canvas')
     const stage = h('div.viewer-stage', {}, poster ? h('img.viewer-poster', {src: poster, alt: '', width: 256, height: 256}) : null, canvas)
     const status = h('span.text-muted.viewer-status')
@@ -103,7 +105,7 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, corner = nul
         return el
     }
     // From the front (a model faces +X), a little to its left, above.
-    const state = {yaw: 0.35, pitch: 0.25, distance: 300, target: [0, 0, 0], start: performance.now(), paused: 0, playing: true, seq: -1, info: null, objects: null, visible: false, frame: 0, fov: Math.PI / 3}
+    const state = {yaw: 0.35, pitch: 0.25, distance: 300, target: [0, 0, 0], start: performance.now(), paused: 0, playing: true, seq: -1, info: null, objects: null, visible: false, frame: 0, diagonal: 0}
     let picked = skins()
 
     /** The box `min`–`max` filling the view (60° high, the canvas' width). */
@@ -137,14 +139,14 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, corner = nul
 
     /** Where it's looked at from first: a portrait's own camera, else framed. */
     const home = () => {
-        const c = state.info?.camera
+        const c = state.portrait && state.info?.camera
+        state.diagonal = c ? c.fov || Math.PI / 4 : 0
         if (!c) return state.bounds && frame(...state.bounds)
         const v = c.position.map((p, k) => p - c.target[k])
         state.target = [...c.target]
         state.distance = Math.max(1, Math.hypot(...v))
         state.yaw = Math.atan2(v[1], v[0])
         state.pitch = Math.asin(v[2] / state.distance)
-        state.fov = c.fov || Math.PI / 4
     }
 
     const marked = () => [...sequence.children].forEach((b, i) => {
@@ -195,7 +197,7 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, corner = nul
         slots.replaceChildren(...own, ...(rest.length ? [h('details.viewer-common', open ? {open: true} : {}, h('summary.text-muted', {}, tr('Общие текстуры: {n}', {n: rest.length})), h('div.viewer-slots', {}, ...rest))] : []))
     }
 
-    /** The model at the animation `seq` (-1: its Stand). */
+    /** The model at the animation `seq` (a number; `portrait`; none: its Stand). */
     let turn = 0
     const show = seq => loading(brought(seq, ++turn))
     const brought = async (seq, mine) => {
@@ -224,14 +226,20 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, corner = nul
         // The one model where it is, in red's colour (the server's instance).
         state.objects.setInstances(msg.models.map(m => new Float32Array(m.instances)))
         const first = !state.info
+        const was = state.portrait
+        state.portrait = /^portrait/i.test(info.sequences[info.sequence]?.name ?? '')
         state.info = info
         state.seq = info.sequence ?? -1
-        if (first) {
+        // Looked at anew: at first, and from its portrait to the rest and back.
+        if (first || was !== state.portrait) {
             const m = msg.models[0]
             if (m?.geosets.length) {
                 state.bounds = body(m)
                 home()
             }
+        }
+        if (first) {
+            onInfo?.(info)
             sequence.replaceChildren(...info.sequences.map((s, i) => h('button.viewer-sequence', {type: 'button', role: 'option', onclick: () => show(i).catch(e => { status.textContent = tr('Не загрузилось: {e}', {e: e.message}) })}, s.name)))
             slotsShown()
         }
@@ -309,7 +317,10 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, corner = nul
         const right = rr.map(v => v / rl)
         const up = [right[1] * forward[2] - right[2] * forward[1], right[2] * forward[0] - right[0] * forward[2], right[0] * forward[1] - right[1] * forward[0]]
         const {mat4} = EditorCamera
-        const projection = mat4.perspective(state.fov, canvas.clientWidth / Math.max(canvas.clientHeight, 1), Math.max(distance / 1000, 0.1), distance * 20 + 1000)
+        const aspect = canvas.clientWidth / Math.max(canvas.clientHeight, 1)
+        // (A model's camera says its field over the view's diagonal, as the game takes it.)
+        const fov = state.diagonal ? state.diagonal / Math.hypot(1, aspect) : Math.PI / 3
+        const projection = mat4.perspective(fov, aspect, Math.max(distance / 1000, 0.1), distance * 20 + 1000)
         const mvp = mat4.multiply(projection, mat4.lookAt(eye, target, [0, 0, 1]))
         const seconds = (state.playing ? performance.now() - state.start : state.paused) / 1000
         state.objects.animate = true
@@ -321,7 +332,7 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, corner = nul
         state.visible = es.some(e => e.isIntersecting)
         if (state.visible && !state.info && !state.loading) {
             state.loading = true
-            show(-1).catch(e => { status.textContent = tr('Не загрузилось: {e}', {e: e.message}) })
+            show(at).catch(e => { status.textContent = tr('Не загрузилось: {e}', {e: e.message}) })
         }
     })
     seen.observe(stage)

@@ -52,7 +52,7 @@ export function modelCard(p) {
     const whole = looks.filter(l => !l.swaps.length)
     const q = new URLSearchParams(location.search)
     let worn = whole.find(l => l.id === q.get('look')) ?? whole[0]
-    let portrait = q.get('part') === 'portrait' && !!worn.portrait
+    let portrait = q.get('part') === 'portrait'
     const keep = () => {
         const u = new URL(location.href)
         const set = (k, v) => v ? u.searchParams.set(k, v) : u.searchParams.delete(k)
@@ -81,22 +81,31 @@ export function modelCard(p) {
         ].filter(Boolean))
     }
     const show = () => {
-        const asked = is => worn.worn + (is && worn.worn.startsWith('post=') ? '&portrait=1' : '')
-        const key = is => is ? worn.portrait : worn.model
+        // A model with no portrait of its own is shown as one by its own
+        // Portrait animation, as the game shows it.
+        const asked = is => worn.worn + (is && worn.portrait && worn.worn.startsWith('post=') ? '&portrait=1' : '')
+        const key = is => is && worn.portrait ? worn.portrait : worn.model
+        const seq = is => is && !worn.portrait ? 'portrait' : ''
         // The other part (the portrait; it shown large, the model) drawn in
         // the corner over the animations: pressed, they change places.
-        const other = worn.portrait ? modelViewer(key(!portrait), null, asked(!portrait), {small: true}) : null
+        let other = null
         const name = portrait ? tr('Показать модель') : tr('Показать портрет')
-        const swap = other && h('button.viewer-corner', {type: 'button', 'aria-label': name, 'data-tip': name, onclick: () => {
+        const swap = () => h('button.viewer-corner', {type: 'button', 'aria-label': name, 'data-tip': name, onclick: () => {
             portrait = !portrait
             keep()
             show()
-        }}, other)
+        }}, other = modelViewer(key(!portrait), null, asked(!portrait), {small: true, seq: seq(!portrait)}))
         // Its button in the game beside it.
         const icon = worn.icon && h('img.bundle-icon', {src: worn.icon, alt: tr('Иконка'), 'data-tip': tr('Иконка'), width: 32, height: 32})
-        const corner = swap || icon ? h('div.viewer-corners', {}, swap, icon) : null
+        const corner = h('div.viewer-corners', {}, worn.portrait ? swap() : null, icon)
+        const onInfo = info => {
+            if (worn.portrait) return
+            const has = info.sequences.filter(s => /^portrait/i.test(s.name)).length
+            // (All of them: it's a portrait itself.)
+            if (has && has < info.sequences.length) corner.prepend(swap())
+        }
         const poster = worn === whole[0] && !portrait && !skins().size ? (p.animation ?? p.preview)?.url : null
-        place.replaceChildren(modelViewer(key(portrait), poster, asked(portrait), {corner, onSkin: picked => {
+        place.replaceChildren(modelViewer(key(portrait), poster, asked(portrait), {corner, onInfo, seq: seq(portrait), onSkin: picked => {
             said(picked)
             other?.wear()
         }}))
@@ -104,7 +113,6 @@ export function modelCard(p) {
     }
     const wear = l => {
         worn = whole.find(w => w.worn === l.worn) ?? worn
-        portrait &&= !!worn.portrait
         keepSkins(new Map(l.swaps))
         keep()
         show()

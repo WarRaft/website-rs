@@ -1,12 +1,12 @@
 use super::*;
 
 fn texture(name: &str, key: &str) -> Item {
-    Item { id: format!("f{name}"), name: name.into(), key: key.into(), slots: None }
+    Item { id: format!("f{name}"), name: name.into(), folder: String::new(), key: key.into(), slots: None }
 }
 
 fn model(name: &str, key: &str, places: &[(&str, &str, Option<&str>)]) -> Item {
     let slots = places.iter().map(|(slot, name, key)| Slot { slot: slot.to_string(), name: name.to_string(), key: key.map(String::from) }).collect();
-    Item { id: format!("f{name}"), name: name.into(), key: key.into(), slots: Some(slots) }
+    Item { id: format!("f{name}"), name: name.into(), folder: String::new(), key: key.into(), slots: Some(slots) }
 }
 
 fn places(b: &Bundle) -> Vec<(&str, Option<&str>)> {
@@ -59,4 +59,19 @@ fn the_file_a_model_was_uploaded_with() {
     let a = apart(&items, &HashMap::new(), &HashMap::new());
     assert_eq!(places(&a.elements[0].1), [("0", Some("game")), ("1", Some("own"))]);
     assert!(a.unused.is_empty(), "{:?}", a.unused);
+}
+
+#[test]
+fn folders() {
+    let at = |folder: &str, i: Item| Item { id: format!("{folder}/{}", i.id), folder: folder.into(), ..i };
+    let items = [
+        at("Pack/Red", texture("skin.blp", "red")),
+        at("Pack/Blue/Textures", texture("skin.blp", "blue")),
+        at("Pack", texture("common.blp", "common")),
+        at("Pack/Blue", model("b.mdx", "b", &[("0", "skin.blp", None), ("1", "common.blp", None)])),
+        at("Pack/Red", model("a.mdx", "a", &[("0", "skin.blp", None)])),
+    ];
+    let a = apart(&items, &HashMap::new(), &HashMap::new());
+    assert_eq!(places(&a.elements[0].1), [("0", Some("blue")), ("1", Some("common"))]);
+    assert_eq!(places(&a.elements[1].1), [("0", Some("red"))]);
 }

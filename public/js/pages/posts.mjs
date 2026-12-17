@@ -5,7 +5,7 @@ import {icon} from '../icons.mjs'
 import {listHead, chips} from '../list-head.mjs'
 import {chatMap} from '../chat.mjs'
 import {confirmUnder} from '../confirm.mjs'
-import {h, api, me, moreButton, loading} from '../dom.mjs'
+import {h, api, me, moreButton, pageSignal} from '../dom.mjs'
 import {size} from './files.mjs'
 import {t as tr, locale} from '../i18n.mjs'
 import {render, editor} from '../md-dom.mjs'
@@ -14,6 +14,8 @@ import {diffView} from './history.mjs'
 import {bookShown, bookHidden} from '../book.mjs'
 import {modelCard} from '../model-card.mjs'
 import {packPanel, isAsset} from '../pack.mjs'
+import {uploader, dropped} from '../uploader.mjs'
+import {elementsPanel, withElement} from '../elements.mjs'
 
 const when = ms => new Date(ms).toLocaleString(locale(), {dateStyle: 'medium', timeStyle: 'short'})
 
@@ -48,16 +50,17 @@ function filesOf(p) {
     if (!p.files?.length && !newest) return null
     const images = (p.files ?? []).filter(f => f.image)
     const other = (p.files ?? []).filter(f => !f.image)
-    return h('div.files', {},
-        newest ? h('div.download', {}, h('a', {href: newest.url}, icon('download'), ' ', newest.name), h('span.text-muted', {}, ` ${size(newest.size)} · ${tr('последняя версия {v}', {v: newest.version})}`)) : null,
-        images.length ? h('div.images', {}, ...images.map(f => h('a', {href: f.url, target: '_blank'}, h('img', {src: f.url, alt: f.name, loading: 'lazy'})))) : null,
-        ...other.map(f => f.game
+    const row = f => f.game
             // The game's: no download (everyone has it in their own game).
             ? h('div.download', {}, icon('model'), ' ', f.name, h('span.text-muted', {}, ` ${size(f.size)} · ${tr('файл игры — только просмотр')}`))
             : f.latest
             // A replaced version: its link leads to the newest.
             ? h('div.download', {}, h('a', {href: f.latest.url}, icon('download'), ' ', f.latest.name), h('span.text-muted', {}, ` ${size(f.latest.size)} · ${tr('версия {v}', {v: f.latest.version})} · ${tr('заменила {v}', {v: f.version})}`))
-            : h('div.download', {}, h('a', {href: f.url}, icon('download'), ' ', f.name), h('span.text-muted', {}, ` ${size(f.size)}`, f.version ? ` · ${tr('версия {v}', {v: f.version})}` : ''))))
+            : h('div.download', {}, h('a', {href: f.url}, icon('download'), ' ', f.name), h('span.text-muted', {}, ` ${size(f.size)}`, f.version ? ` · ${tr('версия {v}', {v: f.version})}` : ''))
+    return h('div.files', {},
+        newest ? h('div.download', {}, h('a', {href: newest.url}, icon('download'), ' ', newest.name), h('span.text-muted', {}, ` ${size(newest.size)} · ${tr('последняя версия {v}', {v: newest.version})}`)) : null,
+        images.length ? h('div.images', {}, ...images.map(f => h('a', {href: f.url, target: '_blank'}, h('img', {src: f.url, alt: f.name, loading: 'lazy'})))) : null,
+        ...(other.length > 10 ? [h('details', {}, h('summary.text-muted', {}, tr('Файлы ({n})', {n: other.length})), ...other.map(row))] : other.map(row)))
 }
 
 /**
@@ -774,6 +777,7 @@ export async function post(main, id) {
 /** /new?answers=a,b&tags=x: a new post (signed in). */
 export async function newPost(main) {
     document.title = `${tr('Новый пост')} · WarRaft`
+    main.classList.add('writing')
     main.append(h('h1', {}, tr('Новый пост')))
     if (!await me()) {
         main.append(h('p', {}, ...tr('Чтобы писать, {link}.').split(/(\{link\})/).map(s => s === '{link}' ? h('a', {href: '/api/auth/login'}, tr('войдите через Discord')) : s)))
@@ -816,7 +820,6 @@ export async function newPost(main) {
  */
 function composer(o) {
     const status = h('p.text-muted')
-    const attached = h('div.images')
     // An edit's conflict, if there's one (`changed`).
     const conflict = h('div.conflict')
     // Its ```jass blocks' problems (code.rs), told before it's sent; the
@@ -833,55 +836,40 @@ function composer(o) {
         : o.answers?.length ? `<reply>${o.answers.join(' ')}</reply>\n\n`
         : o.kind ? `<title></title>\n<${o.kind}></${o.kind}>\n<tags></tags>\n\n`
         : `<title></title>\n<tags>${(o.tags ?? []).join(' ')}</tags>\n\n`)
-    /** `word` added to the element `name` (made at the start if there's none). */
-    const addTo = (name, word) => {
+    /** `words` (one or several) added to the element `name` (made after the others if there's none). */
+    const addTo = (name, words) => {
         const v = text.value
         const el = parse(v).parts.find(p => p.type === 'meta' && p.name === name)
         if (!el) {
-            text.value = `<${name}>${word}</${name}>\n${v}`
+            text.value = withElement(v, name, [words].flat().join(' '))[0]
             return
         }
         const close = el.parts.at(-1).mark[0]
         const inner = v.slice(el.parts[0].mark[1], close)
-        if (inner.split(/\s+/).includes(word)) return
+        const word = [words].flat().filter(w => !inner.split(/\s+/).includes(w)).join(' ')
+        if (!word) return
         // A space before it unless it's the first or one is there.
         text.value = v.slice(0, close) + (inner.trim() && !/\s$/.test(inner) ? ' ' : '') + word + v.slice(close)
     }
-    // A file (dropped or pasted into the text, or picked): its room
-    // checked first (the limits, what's used), then uploaded, then named
-    // in <files>.
-    const upload = async file => {
-        status.textContent = ''
-        try {
-            const name = file.name || `image.${(file.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`
-            // The file's own limit here; what it takes of the user's the
-            // server says (the site may have it already: then nothing).
-            const room = await api('files')
-            const image = /^image\/(png|jpeg|gif|webp)$/.test(file.type)
-            const max = image ? room.limits.image : room.limits.file
-            if (file.size > max) throw new Error(tr(image ? '{name}: {size}, а картинка — до {max}' : '{name}: {size}, а файл — до {max}', {name, size: size(file.size), max: size(max)}))
-            // A post's picture is kept as pixels (what it shows).
-            const r = await loading(fetch('/api/files', {method: 'POST', headers: {'X-Name': encodeURIComponent(name), ...(image ? {'X-As': 'pixels'} : isAsset(name) ? {'X-As': 'asset'} : {}), 'Content-Type': file.type || 'application/octet-stream'}, body: file}))
-            const v = await r.json()
-            if (!r.ok) throw new Error(v?.error ?? r.statusText)
-            // The game's own isn't the user's to post: a model finds it all the same.
-            if (v.asset && !v.mine) theirs.push(v.id)
-            else addTo('files', v.id)
-            if (!v.asset) attached.append(v.image ? h('img', {src: v.url, alt: v.name}) : h('span.download', {}, icon('download'), ' ', v.name))
-            status.textContent = ''
-        } catch (e) {
-            status.textContent = tr('Не загружено: {e}', {e: e.message})
-        }
+    /** `id` taken out of <files>. */
+    const dropFile = id => {
+        const el = parse(text.value).parts.find(p => p.type === 'meta' && p.name === 'files')
+        if (!el) return
+        const [a, b] = [el.parts[0].mark[1], el.parts.at(-1).mark[0]]
+        text.value = text.value.slice(0, a) + text.value.slice(a, b).split(/\s+/).filter(w => w && w !== id).join(' ') + text.value.slice(b)
     }
-    const theirs = []
-    const uploadAll = async list => {
-        let assets = false
-        for (const f of [...list]) {
-            await upload(f)
-            assets ||= isAsset(f.name ?? '')
-        }
-        if (assets) pack.refresh(theirs)
-    }
+    // Its files (uploader.mjs): come, named in <files>, the models and
+    // textures of them taken apart (pack.mjs).
+    const uploads = uploader({
+        small: !!o.compact,
+        onChange: ({added, removed}) => {
+            if (added?.length) addTo('files', added)
+            if (removed) dropFile(removed)
+            const all = uploads.files()
+            if (removed || all.some(f => isAsset(f.path))) pack.refresh(all)
+        },
+        onBusy: busy => { submit.disabled = busy },
+    })
     const tagItems = async q => (await api(`tags/search?q=${encodeURIComponent(q)}`)).map(t => ({
         label: `#${t.name}`,
         // Its name if it's one word, else its id.
@@ -900,6 +888,7 @@ function composer(o) {
         value: draft ?? start,
         // Kept as it's typed; nothing new in it: none.
         onInput: v => {
+            elements.marked()
             if (v === start || !v.trim()) {
                 sessionStorage.removeItem(key)
                 sessionStorage.removeItem(baseKey)
@@ -909,7 +898,8 @@ function composer(o) {
             }
         },
         placeholder: o.reply ? tr('Ваш ответ') : tr('Текст поста'),
-        onPasteFiles: uploadAll,
+        // (A picture pasted has no name of its own.)
+        onPasteFiles: files => uploads.add(files.map(file => ({file, path: file.name || `image.${(file.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`}))),
         complete: {
             '#': tagItems,
             '<tags>': tagItems,
@@ -928,39 +918,67 @@ function composer(o) {
     })
     // Its models and textures taken apart: what's in them, the `<bundle>`s.
     const pack = packPanel(text)
-    if (o.edit?.files?.some(f => f.asset)) pack.refresh()
-    const picker = h('input', {type: 'file', multiple: true})
-    picker.addEventListener('change', async () => {
-        await uploadAll(picker.files)
-        picker.value = ''
-    })
+    const elements = elementsPanel(text)
+    // The files it has already: an edit's, else a draft's (the user's own).
+    const had = () => parse(text.value).parts.filter(p => p.type === 'meta' && p.name === 'files').flatMap(p => text.value.slice(p.parts[0].mark[1], p.parts.at(-1).mark[0]).split(/\s+/).filter(Boolean))
+    if (had().length) {
+        const given = new Map((o.edit?.files ?? []).map(f => [f.id, f]))
+        const all = had().every(id => given.has(id)) ? Promise.resolve([]) : api('files').then(v => v.files)
+        all.catch(() => []).then(files => {
+            for (const f of files) given.set(f.id, f)
+            const list = had().map(id => given.get(id)).filter(Boolean)
+            uploads.kept(list)
+            if (list.some(f => f.asset)) pack.refresh(uploads.files())
+        })
+    }
     // Known tags: a click adds one to <tags>.
     const suggest = o.compact ? null : h('div.tags.suggest')
     if (suggest) api('tags').then(list => suggest.append(...list.slice(0, 30).map(t => h('button.tag', {type: 'button', onclick: () => addTo('tags', /^[\p{L}\p{N}_-]+$/u.test(t.name) ? t.name : t.id)}, '#' + t.name)))).catch(() => {})
-    const code = s => h('code', {}, s)
     // Under a post: what it is, its heading saying so (a reply, an edit
     // proposed, the post's edit); a new post's page has its own.
     const kind = o.edit ? 'edit' : o.propose ? 'propose' : o.translate ? 'translate' : o.reply ? 'reply' : 'new'
     const heading = {edit: [tr('Изменить'), 'edit'], propose: [tr('Предложить правку'), 'edit'], reply: [tr('Ответить'), 'reply']}[kind]
     const under = o.edit || o.propose || o.reply
-    const form = h(`form.post-form.block${o.compact ? '.compact' : ''}${under ? '.under' : ''}${o.edit ? '.editing' : ''}`, {'data-kind': kind, ...(o.edit ? {'data-post': o.edit.id} : {})},
+    const submit = h('button', {type: 'submit'}, icon(o.edit ? 'save' : 'send'), h('span.label', {}, o.edit ? tr('Сохранить') : o.reply ? tr('Ответить') : tr('Опубликовать')))
+    const body = [
         under && heading ? h('div.form-head', {}, icon(heading[1]), heading[0]) : null,
-        o.compact ? null : h('p.text-muted.post-help', {},
-            tr('Пост — это текст (markdown как в Discord). Его поля — элементы в начале строки: '),
-            code(`<title>${tr('Заголовок')}</title>`), tr(' (у комментария не нужен), '), code('<tags>map jass</tags>'), tr(' (через пробел, любое написание), '),
-            code(`<reply>${tr('id поста')}</reply>`), ', ', code('<files>…</files>'), tr(' (файлы, перетащенные в текст, добавляются сюда сами), '),
-            code(`<author>${tr('Имя')}</author>`), tr(' (кто сделал; известные авторы подсказываются). Ctrl+B, I, U; # и @ подсказывают. '),
-            tr('В ответе можно предложить правку поста, на который отвечаете: '), code('<tags add>…</tags>'), ', ', code('<tags rm>…</tags>'), ', ', code(`<author add>${tr('Имя')}</author>`), ', ', code(`<author rm>${tr('Имя')}</author>`),
-            tr(' — за них голосуют, решает автор поста или модератор.')),
         text.element,
         suggest,
-        h('label', {}, o.compact ? tr('Файлы (или перетащите в текст)') : tr('Файлы и картинки (или перетащите и вставьте прямо в текст)'), picker),
-        attached,
+        // Beside the text where there's room for it, else folded under it.
+        o.compact ? h('details.post-elements-fold', {}, h('summary.text-muted', {}, tr('Элементы поста')), elements.element) : null,
+        uploads.element,
         pack.element,
         conflict,
         problemsBox,
-        h('button', {type: 'submit'}, icon(o.edit ? 'save' : 'send'), h('span.label', {}, o.edit ? tr('Сохранить') : o.reply ? tr('Ответить') : tr('Опубликовать'))),
-        status)
+        submit,
+        status]
+    const form = h(`form.post-form.block${o.compact ? '.compact' : '.with-side'}${under ? '.under' : ''}${o.edit ? '.editing' : ''}`, {'data-kind': kind, ...(o.edit ? {'data-post': o.edit.id} : {})},
+        ...(o.compact ? body : [h('div.form-main', {}, ...body), h('aside.form-side', {}, elements.element)]))
+    // Files and folders dropped on it: anywhere on the page for a form
+    // that's the page's own (one that missed would open in the browser).
+    const on = o.compact ? form : window
+    // (One another form on the page took isn't this one's.)
+    const carries = e => form.isConnected && !e.defaultPrevented && [...(e.dataTransfer?.types ?? [])].includes('Files')
+    const heard = {signal: pageSignal()}
+    on.addEventListener('dragover', e => {
+        if (!carries(e)) return
+        e.preventDefault()
+        e.dataTransfer.dropEffect = 'copy'
+        form.classList.add('dropping')
+    }, heard)
+    on.addEventListener('dragleave', e => {
+        if (!e.relatedTarget || !(o.compact ? form : document.documentElement).contains(e.relatedTarget)) form.classList.remove('dropping')
+    }, heard)
+    on.addEventListener('drop', async e => {
+        form.classList.remove('dropping')
+        if (!carries(e)) return
+        e.preventDefault()
+        try {
+            uploads.add(await dropped(e.dataTransfer))
+        } catch (err) {
+            status.textContent = tr('Не загружено: {e}', {e: err.message})
+        }
+    }, heard)
     // An edit whose post changed meanwhile: the post as it is now, and
     // the choice (take it, or put this text over it).
     const changed = now => {

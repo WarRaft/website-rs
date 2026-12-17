@@ -8,6 +8,9 @@
 //! (whatever its folder or extension, as the game looks); one it was
 //! uploaded with (`X-Asset-Files`) before one only called so.
 //!
+//! (`paths`: where each file lay, by its id: of several called alike, the
+//! one in the model's folder, else the nearest.)
+//!
 //! - an element a model, with its portrait (`X_Portrait.mdx` of `X.mdx`)
 //!   and its icon (`BTN…`: the only one of an only element, else the one
 //!   named after it; or as `icons` says: a model's key → a texture's). A
@@ -39,6 +42,8 @@ const DEEP: usize = 4;
 struct Asked {
     files: Vec<String>,
     #[serde(default)]
+    paths: HashMap<String, String>,
+    #[serde(default)]
     fill: HashMap<String, String>,
     #[serde(default)]
     icons: HashMap<String, String>,
@@ -49,6 +54,8 @@ struct Asked {
 pub struct Item {
     pub id: String,
     pub name: String,
+    /// The folder it lay in, if it's said (`Pack/Red`).
+    pub folder: String,
     pub key: String,
     /// A model's places as it was uploaded; none: a texture.
     pub slots: Option<Vec<Slot>>,
@@ -58,6 +65,18 @@ pub struct Item {
 fn stem(path: &str) -> String {
     let file = path.rsplit(['\\', '/']).next().unwrap_or(path);
     file.rsplit_once('.').map_or(file, |(s, _)| s).to_lowercase()
+}
+
+/// Of `from`, the one `is` says that lies nearest to `m` (the most of its
+/// folders shared, then the fewest of its own), the first of equals.
+fn nearest<'a>(m: &Item, from: &[&'a Item], is: impl Fn(&Item) -> bool) -> Option<&'a Item> {
+    let parts = |f: &str| f.to_lowercase().split(['/', '\\']).filter(|p| !p.is_empty()).map(String::from).collect::<Vec<_>>();
+    let at = parts(&m.folder);
+    from.iter().filter(|i| is(i)).copied().min_by_key(|i| {
+        let its = parts(&i.folder);
+        let shared = at.iter().zip(&its).take_while(|(a, b)| a == b).count();
+        (at.len() - shared, its.len() - shared)
+    })
 }
 
 /// `x` of `x_portrait`.
@@ -90,7 +109,7 @@ pub fn apart(items: &[Item], fill: &HashMap<String, String>, icons: &HashMap<Str
             // The very file it was uploaded with, else by the name (two may
             // be called alike, in different folders).
             let exact = from.iter().find(|i| s.key.as_ref() == Some(&i.key));
-            let here = exact.or_else(|| from.iter().find(|i| stem(&i.name) == stem(&s.name) && i.key != m.key)).copied();
+            let here = exact.copied().or_else(|| nearest(m, from, |i| stem(&i.name) == stem(&s.name) && i.key != m.key));
             let key = match here {
                 Some(i) => {
                     taken.insert(&i.id);
@@ -118,7 +137,7 @@ pub fn apart(items: &[Item], fill: &HashMap<String, String>, icons: &HashMap<Str
         }
         taken.insert(&m.id);
         let mut b = Bundle { model: Some(m.key.clone()), slots: dress(m, "", DEEP, &textures, &models, &fill, &mut taken), ..Default::default() };
-        if let Some(p) = models.iter().find(|p| portrait_of(&stem(&p.name)) == Some(&at)) {
+        if let Some(p) = nearest(m, &models, |p| portrait_of(&stem(&p.name)) == Some(&at)) {
             taken.insert(&p.id);
             b.portrait = Some(p.key.clone());
             b.slots.extend(dress(p, "portrait.", DEEP, &textures, &models, &fill, &mut taken));
@@ -192,7 +211,9 @@ pub async fn pack(req: &Req) -> Reply {
         .filter(|f| f.get_str("as") == Ok("asset") && !f.contains_key("gone"))
         .filter_map(|f| {
             let slots = f.contains_key("slots").then(|| crate::assets::slots_of(f));
-            Some(Item { id: f.get_str("_id").ok()?.into(), name: f.get_str("original").or(f.get_str("name")).ok()?.into(), key: f.get_str("sha256").ok()?.into(), slots })
+            let id = f.get_str("_id").ok()?;
+            let folder = asked.paths.get(id).and_then(|p| p.rsplit_once(['/', '\\'])).map_or(String::new(), |(f, _)| f.into());
+            Some(Item { id: id.into(), folder, name: f.get_str("original").or(f.get_str("name")).ok()?.into(), key: f.get_str("sha256").ok()?.into(), slots })
         })
         .collect();
     let a = apart(&items, &asked.fill, &asked.icons);

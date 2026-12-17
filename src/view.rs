@@ -40,7 +40,8 @@ pub async fn view(req: &Req, key: &str) -> Reply {
     if !is_key(key) {
         return Reply::error(404, "no such model");
     }
-    let seq: i64 = req.query("seq").and_then(|s| s.parse().ok()).unwrap_or(-1);
+    // (`portrait`: its first Portrait animation.)
+    let seq: i64 = req.query("seq").and_then(|s| if s == "portrait" { Some(PORTRAIT) } else { s.parse().ok() }).unwrap_or(-1);
     // What it's dressed in: an upload's, a post's bundle's, else as usual.
     let worn = worn(req, key).await;
     let worn = match worn {
@@ -91,17 +92,21 @@ pub async fn view(req: &Req, key: &str) -> Reply {
     Reply::new(200, "application/octet-stream", out).header("ETag", tag).header("Cache-Control", "no-cache".into())
 }
 
+/// `seq` of a model's first Portrait animation.
+const PORTRAIT: i64 = -2;
+
 /// The model drawn at its animation `seq` (-1: its Stand, else its
-/// first): the JSON's start (its animations, which is shown), the
+/// first; [`PORTRAIT`], if it has one): the JSON's start (its animations, which is shown), the
 /// textures' paths in their order, the `OBJECTS` body.
 fn made(bytes: &[u8], seq: i64) -> Result<Made, String> {
     use mdx_rs::view;
     let m = mdx_rs::parse_file(bytes).map_err(|e| e.to_string())?;
     let seqs = m.sequences();
+    let named = |name: &str| seqs.iter().position(|s| s.name.text().to_ascii_lowercase().starts_with(name));
     let chosen = if seq >= 0 && (seq as usize) < seqs.len() {
         Some(seq as usize)
     } else {
-        seqs.iter().position(|s| s.name.text().to_ascii_lowercase().starts_with("stand")).or((!seqs.is_empty()).then_some(0))
+        named("portrait").filter(|_| seq == PORTRAIT).or_else(|| named("stand")).or((!seqs.is_empty()).then_some(0))
     };
     let shown = view::only(&m, chosen);
     let (mut paths, mut index) = (Vec::<String>::new(), HashMap::<String, i32>::new());
@@ -125,7 +130,7 @@ fn made(bytes: &[u8], seq: i64) -> Result<Made, String> {
     let objects = view::encode_objects(0, 0, &textures, &[model], &[]);
     let sequences: Vec<Value> = seqs.iter().map(|s| json!({ "name": s.name.text(), "start": s.start, "end": s.end, "looping": s.flags & 1 == 0 })).collect();
     // A portrait's own camera: what the game shows it by.
-    let portrait = seqs.iter().any(|s| s.name.text().to_ascii_lowercase().starts_with("portrait"));
+    let portrait = named("portrait").is_some();
     let camera = m.cameras().into_iter().next().filter(|_| portrait).map(|c| json!({ "position": c.position, "target": c.target, "fov": c.field_of_view }));
     Ok((json!({ "sequences": sequences, "sequence": chosen, "camera": camera }), paths, objects))
 }

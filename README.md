@@ -586,7 +586,11 @@ parse gives both the post shown (`md-dom.mjs` `render`: elements and
 text nodes, never HTML; links only http(s)) and the editor
 (`md-dom.mjs` `editor`): Discord's, the text as typed with its marks
 dimmed and what they mark styled while it's typed; Ctrl+B, I, U; its own
-undo; images pasted or dropped uploaded. As Discord's, `#` and `@` offer
+undo; images pasted uploaded, files and whole folders dropped anywhere on
+the form (a new post's: on the page) too (uploader.mjs: a row each with
+its folder, three at once, a failed one tried again, up to 300 a post);
+every element a text may have is listed beside it, put in by a press
+(elements.mjs: a new element is added there too). As Discord's, `#` and `@` offer
 a list as they're typed (↑ ↓, Enter or Tab, Esc): tags by any spelling,
 the most used first (`GET /api/tags/search?q=`), users by name
 (`GET /api/users/search?q=`, signed in); inside `<tags>`, tags as
@@ -1081,7 +1085,8 @@ not whole, but a run with it changes nothing.
 - **The store:** `GET /api/posts?store=1`, the posts with a `<bundle>`;
   a post's page has its variants as buttons over the viewer.
 - **Files are taken apart in one place** (packs.rs): `POST
-  /api/bundles/pack {files, fill, icons}` (files uploaded as assets) gives
+  /api/bundles/pack {files, paths, fill, icons}` (files uploaded as assets; `paths`: where
+  each lay, so of two `skin.blp` the one nearest the model's folder) gives
   `elements` (each a model with its portrait `X_Portrait`, its icon
   `BTN…`, its textures, its `<bundle>`'s `text`), `missing` (by the name
   asked for, the asker's own uploads of that name in `maybe`), `unused`.
@@ -1194,7 +1199,7 @@ put in a map and by the launcher.
   JSON's length, `{sequences, sequence, textures: [{path, key, picture,
   post, variants}]}`, then mdx-rs `view::encode_objects`' body, the
   textures named without pixels; the newest 32 kept in memory);
-  public/js/viewer.mjs on a model's post (in its preview's place, the post's whole width, its animations listed on the right; the camera from the front, framing its opaque geosets; drag
+  public/js/viewer.mjs on a model's post (in its preview's place, the post's whole width, its animations listed on the right, over them the portrait: its `_Portrait`, else its own Portrait animation by its camera, whose field is the view's diagonal's as in the game; the camera from the front, framing its opaque geosets; drag
   turns, wheel nears, double click frames it; the choice in
   `?skin=<key>~<variant's key>,…`). The renderer is public/js/viewer/:
   the extension's webview/editor files copied by `viewer-sync.sh`,

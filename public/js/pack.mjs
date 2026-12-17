@@ -29,24 +29,26 @@ function withBundle(src, bundle) {
 
 /**
  * The panel of the form whose text is `text` (`{value}`): its element, and
- * `refresh(more)`, asked for when the text's files changed (`more`: ids
- * of files known to the site that aren't the user's to post).
+ * `refresh(sent)`, asked for when its files changed (`sent`: what's
+ * uploaded here, `{id, path, mine}`: the game's own too, which isn't the
+ * user's to post; a path's folder says whose a texture is).
  */
 export function packPanel(text) {
     const el = h('section.pack')
-    const known = new Set()
+    let known = []
     const said = {fill: {}, icons: {}}
     const tile = (x, ...under) => h('span.tile', {'data-tip': x.name}, h('span.tile-pic', {}, x.picture ? h('img', {src: x.picture, alt: '', loading: 'lazy'}) : icon(x.model ? 'model' : 'image')), h('span.tile-title', {}, x.name.split(/[\\/]/).pop()), ...under)
     let turn = 0
-    const refresh = async (more = []) => {
-        more.forEach(id => known.add(id))
+    const refresh = async (sent = known) => {
+        known = sent
         const named = metas(text.value, 'files').flatMap(f => inner(text.value, f).split(/\s+/).filter(Boolean))
-        const files = [...new Set([...named, ...known])]
+        const files = [...new Set([...named, ...known.filter(f => !f.mine).map(f => f.id)])]
+        const paths = Object.fromEntries(known.map(f => [f.id, f.path]))
         const mine = ++turn
         if (!files.length) return el.replaceChildren()
         let v
         try {
-            v = await api('bundles/pack', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({files, ...said})})
+            v = await api('bundles/pack', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({files, paths, ...said})})
         } catch (e) {
             if (mine === turn) el.replaceChildren(h('p.text-muted', {}, tr('Файлы не разобраны: {e}', {e: e.message})))
             return
