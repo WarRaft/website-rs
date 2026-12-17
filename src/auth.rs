@@ -320,21 +320,40 @@ pub async fn me(req: &Req) -> Reply {
     }
 }
 
+/// A palette's colours (theme.js's `PALETTE`): shown as they are.
+pub const PALETTE: [&str; 5] = ["background", "block", "text", "link", "border"];
+
 /// The site's theme as an account keeps it (theme.js's): the mode, each
-/// theme's background and accent; none if it isn't one.
+/// theme's background and accent, and a palette a scheme may have (the
+/// launcher's: `palette-light` / `palette-dark`, every colour of
+/// [`PALETTE`]); none if it isn't one.
 pub fn theme(v: &serde_json::Value) -> Option<mongodb::bson::Document> {
     let mode = v["mode"].as_str().filter(|m| matches!(*m, "light" | "dark" | "auto"))?;
-    let hex = |k: &str| v[k].as_str().filter(|c| c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|c| c.is_ascii_hexdigit())).map(str::to_ascii_lowercase);
-    Some(doc! { "mode": mode, "light": hex("light")?, "dark": hex("dark")?, "accent-light": hex("accent-light")?, "accent-dark": hex("accent-dark")? })
+    let hex_of = |v: &serde_json::Value| v.as_str().filter(|c| c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|c| c.is_ascii_hexdigit())).map(str::to_ascii_lowercase);
+    let hex = |k: &str| hex_of(&v[k]);
+    let mut t = doc! { "mode": mode, "light": hex("light")?, "dark": hex("dark")?, "accent-light": hex("accent-light")?, "accent-dark": hex("accent-dark")? };
+    for scheme in ["palette-light", "palette-dark"] {
+        let p = &v[scheme];
+        if p.is_null() {
+            continue;
+        }
+        let mut d = mongodb::bson::Document::new();
+        for k in PALETTE {
+            d.insert(k, hex_of(&p[k])?);
+        }
+        t.insert(scheme, d);
+    }
+    Some(t)
 }
 
-/// PUT /api/me/theme (`{mode, light, dark, accent-light, accent-dark}`):
+/// PUT /api/me/theme (`{mode, light, dark, accent-light, accent-dark}`,
+/// `palette-light` / `palette-dark` if a scheme has one):
 /// the site's theme kept with the account, for its every browser and the
 /// launcher.
 pub async fn set_theme(req: &Req) -> Reply {
     let Some(u) = crate::roles::user(req).await else { return Reply::error(401, "sign in") };
     let Some(db) = crate::db() else { return Reply::error(503, "no database") };
-    let Some(t) = serde_json::from_slice(&req.body).ok().as_ref().and_then(theme) else { return Reply::error(400, "{mode: light|dark|auto, light, dark, accent-light, accent-dark: #rrggbb}") };
+    let Some(t) = serde_json::from_slice(&req.body).ok().as_ref().and_then(theme) else { return Reply::error(400, "{mode: light|dark|auto, light, dark, accent-light, accent-dark: #rrggbb, palette-light, palette-dark: {background, block, text, link, border: #rrggbb}}") };
     match db.collection::<mongodb::bson::Document>("user").update_one(doc! { "_id": &u.id }, doc! { "$set": { "theme": t } }).await {
         Ok(_) => Reply::json(200, "null".into()),
         Err(_) => Reply::error(500, "the database"),
@@ -348,3 +367,7 @@ pub async fn logout(req: &Req) -> Reply {
     }
     Reply::json(200, "null".into()).cookie(cookie(req, SESSION_COOKIE, "", "/", 0))
 }
+
+#[cfg(test)]
+#[path = "auth.test.rs"]
+mod tests;

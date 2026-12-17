@@ -268,6 +268,7 @@ pub fn all() -> Vec<(&'static str, &'static str, Document)> {
                     ("bot", f(&["bool"], "")),
                     ("made_by", f(&["string"], "a bot's maker")),
                     ("hidden", list(&["array"], "tag sets hidden (hidden.rs)")),
+                    ("theme", f(&["object"], "the site's theme (auth.rs theme): mode, light, dark, accent-light, accent-dark, palette-light / palette-dark (the launcher's)")),
                 ],
             ),
         ),

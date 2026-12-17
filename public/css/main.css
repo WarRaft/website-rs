@@ -30,6 +30,16 @@
     --link: oklch(from var(--accent-dark, #60a5fa) 0.78 clamp(0.06, c, 0.13) h);
 }
 
+/* A scheme's palette (the launcher's: theme.js), its colours as they are:
+ nothing held in a band. */
+:root.palette {
+    --background: var(--palette-background);
+    --blockBackground: var(--palette-block);
+    --color: var(--palette-text);
+    --link: var(--palette-link);
+    --border: var(--palette-border);
+}
+
 :root {
     scroll-padding-top: 1rem;
     --gap: 16px;
@@ -936,6 +946,32 @@ body:not(.has-book) .book {
     padding: 0;
     display: grid;
     gap: 4px;
+}
+
+.theme-form fieldset[hidden], .palette-row[hidden] {
+    display: none;
+}
+
+.palette-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.palette-row button {
+    margin-left: auto;
+}
+
+.palette-swatches {
+    display: inline-flex;
+    border: 1px solid var(--muted);
+    border-radius: 4px;
+    overflow: hidden;
+}
+
+.palette-swatch {
+    width: 16px;
+    height: 22px;
 }
 
 .account {

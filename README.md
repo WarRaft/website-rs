@@ -72,7 +72,11 @@ and the rest, and the games hosted for wc3-launcher's lobby.
   the account's taken as a page opens, the user's changes sent), the
   same in every browser; the launcher's "The launcher's colours on the
   site" puts its own look in it (wc3-launcher `colors.rs`: the system's
-  or the desktop's background and accent). Three columns, as the
+  or the desktop's palette): a scheme's palette (`palette-light` /
+  `palette-dark`: background, block, text, link, border; auth.rs
+  `theme`) is shown as it is (main.css `:root.palette`, nothing held in
+  a band), till that scheme's background or accent is picked on
+  /settings, where it's shown and can be dropped. Three columns, as the
   launcher's window: on the left the menu: at its top the user (their
   page, the unread count on their picture; no site logo: the tab's icon
   says the site), the sections, VS Code, the launcher, Support (the

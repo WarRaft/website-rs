@@ -507,7 +507,13 @@ const STRINGS = {
     'Тёмной темы': ['The dark theme’s', '深色主题'],
     'Цвета по умолчанию': ['Default colours', '默认颜色'],
     'Когда вы вошли, тема хранится в аккаунте: она та же в других браузерах, а лаунчер может прислать в неё свои цвета (его Настройки → «Цвета лаунчера на сайте»).': ['Signed in, the theme is kept with your account: the same in your other browsers, and the launcher can send its own colours to it (its Settings → “The launcher’s colours on the site”).', '登录后，主题保存在你的账号中：在其他浏览器中相同，启动器也可以把它的颜色发送过来（启动器的设置 → “在网站上使用启动器的颜色”）。'],
-    'Остальные цвета сайта выводятся из фона и акцента, так что текст читается при любом выборе.': ['The site’s other colours come from the background and the accent, so the text reads whatever you pick.', '站点的其他颜色都由背景和强调色推导，所以无论怎么选，文字都清晰可读。'],
+    'Остальные цвета сайта выводятся из фона и акцента, так что текст читается при любом выборе (кроме палитры лаунчера: она как есть).': ['The site’s other colours come from the background and the accent, so the text reads whatever you pick (but the launcher’s palette: it’s as it is).', '站点的其他颜色都由背景和强调色推导，所以无论怎么选，文字都清晰可读（启动器的调色板除外：按原样使用）。'],
+    'Палитра лаунчера': ['The launcher’s palette', '启动器的调色板'],
+    'Цвета темы, в которой лаунчер, как они есть. Выбор фона или акцента схемы здесь её убирает.': ['The colours of the theme the launcher is in, as they are. Picking a scheme’s background or accent here drops it.', '启动器所用主题的颜色，按原样使用。在这里选择该配色的背景或强调色会移除它。'],
+    'Блоки': ['Blocks', '区块'],
+    'Текст': ['Text', '文本'],
+    'Ссылки': ['Links', '链接'],
+    'Рамки': ['Borders', '边框'],
 }
 
 const KEY = 'lang'
