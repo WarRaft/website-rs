@@ -32,7 +32,8 @@ export function settings(main) {
             </fieldset>
             <button type="reset">${t('Цвета по умолчанию')}</button>
         </form>
-        <p class="text-muted">${t('Остальные цвета сайта выводятся из фона и акцента, так что текст читается при любом выборе.')}</p>`
+        <p class="text-muted">${t('Остальные цвета сайта выводятся из фона и акцента, так что текст читается при любом выборе.')}</p>
+        <p class="text-muted">${t('Когда вы вошли, тема хранится в аккаунте: она та же в других браузерах и в лаунчере (Настройки → «Цвета как на сайте»).')}</p>`
     const form = main.querySelector('form')
     const show = () => {
         form.elements['base-light'].value = Theme.base('light')

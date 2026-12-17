@@ -311,9 +311,33 @@ pub async fn me(req: &Req) -> Reply {
             };
             j["rights"] = serde_json::json!(who.rights());
             j["superadmin"] = serde_json::json!(who.superadmin);
+            if let Ok(t) = u.get_document("theme") {
+                j["theme"] = serde_json::to_value(t).unwrap_or_default();
+            }
             Reply::json(200, j.to_string())
         }
         _ => Reply::json(200, "null".into()),
+    }
+}
+
+/// The site's theme as an account keeps it (theme.js's): the mode, each
+/// theme's background and accent; none if it isn't one.
+pub fn theme(v: &serde_json::Value) -> Option<mongodb::bson::Document> {
+    let mode = v["mode"].as_str().filter(|m| matches!(*m, "light" | "dark" | "auto"))?;
+    let hex = |k: &str| v[k].as_str().filter(|c| c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|c| c.is_ascii_hexdigit())).map(str::to_ascii_lowercase);
+    Some(doc! { "mode": mode, "light": hex("light")?, "dark": hex("dark")?, "accent-light": hex("accent-light")?, "accent-dark": hex("accent-dark")? })
+}
+
+/// PUT /api/me/theme (`{mode, light, dark, accent-light, accent-dark}`):
+/// the site's theme kept with the account, for its every browser and the
+/// launcher.
+pub async fn set_theme(req: &Req) -> Reply {
+    let Some(u) = crate::roles::user(req).await else { return Reply::error(401, "sign in") };
+    let Some(db) = crate::db() else { return Reply::error(503, "no database") };
+    let Some(t) = serde_json::from_slice(&req.body).ok().as_ref().and_then(theme) else { return Reply::error(400, "{mode: light|dark|auto, light, dark, accent-light, accent-dark: #rrggbb}") };
+    match db.collection::<mongodb::bson::Document>("user").update_one(doc! { "_id": &u.id }, doc! { "$set": { "theme": t } }).await {
+        Ok(_) => Reply::json(200, "null".into()),
+        Err(_) => Reply::error(500, "the database"),
     }
 }
 

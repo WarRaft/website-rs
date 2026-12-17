@@ -68,7 +68,11 @@ and the rest, and the games hosted for wc3-launcher's lobby.
 - **Minimal design**: the look is the user's (the theme: light, dark or
   the system's, each made of one background colour the user picks, and
   an accent, the links', its lightness the theme's; `public/css/main.css`,
-  OKLCH), so the pages are plain structure. Three columns, as the
+  OKLCH), so the pages are plain structure. Signed in, it's kept with the
+  account (`PUT /api/me/theme`, `/api/me`'s `theme`; `theme-sync.mjs`:
+  the account's taken as a page opens, the user's changes sent), the
+  same in every browser and in the launcher's "Colours as on the site"
+  (wc3-launcher `colors.rs`: main.css's formulas in Rust). Three columns, as the
   launcher's window: on the left the menu: at its top the user (their
   page, the unread count on their picture; no site logo: the tab's icon
   says the site), the sections, VS Code, the launcher, Support (the

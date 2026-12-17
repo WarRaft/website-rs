@@ -3,6 +3,7 @@
 // same index.html for every path that isn't a file or /api/.
 import {t, onLang, translateStatic} from './i18n.mjs'
 import './theme-switch.mjs'
+import './theme-sync.mjs'
 import './lang-switch.mjs'
 import {icon} from './icons.mjs'
 import {account} from './account.mjs'

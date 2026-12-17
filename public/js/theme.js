@@ -2,7 +2,7 @@
 // system's (auto), and each theme's background, the colour the rest of
 // the page's colours are made of (main.css, OKLCH), and its accent (the
 // links': its hue and chroma, the lightness the theme's). Kept in
-// localStorage.
+// localStorage, and with a signed-in user's account (theme-sync.mjs).
 (() => {
     const modeKey = 'theme-mode'
     const baseKey = 'theme-base'
@@ -27,6 +27,11 @@
     for (const t in defaults) if (isHex(stored[t])) base[t] = stored[t]
 
     const listeners = new Set()
+    /** Told of the user's own changes (theme-sync.mjs: to the account). */
+    const changes = new Set()
+    const changed = () => {
+        for (const f of changes) f()
+    }
 
     /** @returns {'light'|'dark'} the theme shown */
     const shown = () => mode === 'auto' ? (system.matches ? 'dark' : 'light') : mode
@@ -59,6 +64,7 @@
             if (mode === 'auto') localStorage.removeItem(modeKey)
             else localStorage.setItem(modeKey, JSON.stringify(mode))
             apply()
+            changed()
         },
         toggle() {
             this.mode = shown() === 'dark' ? 'light' : 'dark'
@@ -71,11 +77,32 @@
             base[t] = hex
             localStorage.setItem(baseKey, JSON.stringify(base))
             apply()
+            changed()
         },
         reset() {
             Object.assign(base, defaults)
             localStorage.removeItem(baseKey)
             apply()
+            changed()
+        },
+        /** @returns the theme as the account keeps it */
+        get saved() {
+            return {mode, ...base}
+        },
+        /** The account's theme (`saved`'s form) taken: kept here too, not told back. */
+        load(t) {
+            if (!t) return
+            mode = t.mode === 'light' || t.mode === 'dark' ? t.mode : 'auto'
+            for (const k in defaults) if (isHex(t[k])) base[k] = t[k]
+            if (mode === 'auto') localStorage.removeItem(modeKey)
+            else localStorage.setItem(modeKey, JSON.stringify(mode))
+            localStorage.setItem(baseKey, JSON.stringify(base))
+            apply()
+        },
+        /** @param {() => void} f called after each change the user makes; returns its removal */
+        onChange: f => {
+            changes.add(f)
+            return () => changes.delete(f)
         },
         /** @param {() => void} f called after every change; returns its removal */
         listen: f => {

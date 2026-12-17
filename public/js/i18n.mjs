@@ -506,6 +506,7 @@ const STRINGS = {
     'Светлой темы': ['The light theme’s', '浅色主题'],
     'Тёмной темы': ['The dark theme’s', '深色主题'],
     'Цвета по умолчанию': ['Default colours', '默认颜色'],
+    'Когда вы вошли, тема хранится в аккаунте: она та же в других браузерах и в лаунчере (Настройки → «Цвета как на сайте»).': ['Signed in, the theme is kept with your account: the same in your other browsers and in the launcher (Settings → “Colours as on the site”).', '登录后，主题保存在你的账号中：在其他浏览器和启动器中相同（设置 → “颜色与网站一致”）。'],
     'Остальные цвета сайта выводятся из фона и акцента, так что текст читается при любом выборе.': ['The site’s other colours come from the background and the accent, so the text reads whatever you pick.', '站点的其他颜色都由背景和强调色推导，所以无论怎么选，文字都清晰可读。'],
 }
 
