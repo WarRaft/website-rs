@@ -30,7 +30,8 @@ repository is **public**.
 - **Related:** md-rs (Markdown rules, the server's truth), wc3-host (the
   host bot, built in), discord-rs, wc3-launcher (the lobby's client).
 - **Next:** the asset store's bundles ("Asset store", "Bundles": steps 1
-  and 2 done, 3 next).
+  and 2 done; 3: the site's part done, not deployed; the extension, MCP
+  and the map's assets file next).
 
 ## Rules
 
@@ -900,7 +901,7 @@ What's decided, what's built ("Steps") and what's still open. The store
 is the site's; the model picker is wc3-rs's (object editor, World
 Editor), the assets layer the launcher's and wc3-run's. 1.26a only.
 
-### Bundles (decided 2026-12-16, steps 1 and 2 built)
+### Bundles (decided 2026-12-16, steps 1, 2 and 3's site built)
 
 The store's next shape, the user's idea: files, what they're for, and
 posts are three things apart. Where "Decided" or "Steps" below say
@@ -1033,8 +1034,10 @@ To do, in order:
    kept; `game-files.tsv` made again.
 2. Done (2026-12-16, a copy of the site's): the game's posts put together
    by the importer.
-3. Bundles made: on the site, in the extension, by MCP; the card; the
-   map's assets file.
+3. Bundles made, the card, the map's assets file:
+   - on the site: done (2026-12-17, the local site only: not deployed);
+   - in the extension, and by MCP: by the site's `bundles/pack` too;
+   - the map's assets file (`assets.bni`): next after those.
 4. The preview queue by variants; reports and their notes on posts.
 
 Steps 1 and 2 are on the site since 2026-12-16 (extension 0.0.30): 2523
@@ -1043,7 +1046,7 @@ made again of the site's posts, only read (`import-game.sh <site>
 <state.json> --found <the bot's user id>`); of posts put together it's
 not whole, but a run with it changes nothing.
 
-**Built** (steps 1 and 2)
+**Built** (steps 1, 2, the site's part of 3)
 
 - **A model is kept without its paths** (assets.rs `model`, mdx-rs
   `undress`); what an upload of it is dressed in is the file's `slots`:
@@ -1075,6 +1078,25 @@ not whole, but a run with it changes nothing.
   ready (`bundle`).
 - **The store:** `GET /api/posts?store=1`, the posts with a `<bundle>`;
   a post's page has its variants as buttons over the viewer.
+- **Files are taken apart in one place** (packs.rs): `POST
+  /api/bundles/pack {files, fill, icons}` (files uploaded as assets) gives
+  `elements` (each a model with its portrait `X_Portrait`, its icon
+  `BTN…`, its textures, its `<bundle>`'s `text`), `missing` (by the name
+  asked for, the asker's own uploads of that name in `maybe`), `unused`.
+  The person's choices go back in: `fill` (a missing name → a texture),
+  `icons` (a model → a texture). The form (pack.mjs) shows it under the
+  text as files are added, or a post with such is edited; a press puts
+  the `<bundle>` in, in place of the same model's.
+- **The card** (model-card.mjs): the looks whole first: the post's own
+  bundles, other posts' of the model (`looks` in the post's answer), the
+  textures that `<replaces>` one of its; model or portrait with the look
+  kept; then the textures by places, those worn by more than 10 models
+  folded with how many said. All in the address: `?look=<n>` an own
+  bundle, `<post>.<n>` another post's that dresses it whole, `?skin=`
+  textures replaced, `?part=portrait`.
+- **A look put together by hand** has "Post this look": `/new?look=<model>…`
+  asks `GET /api/assets/<model>/bundle?skin=…` for its text, the shortest
+  (only what's replaced, if it's dressed as usual).
 - **The viewer** takes what the model wears: `view?file=<id>`,
   `view?post=<id>&bundle=<n>[&portrait=1]`, else as usual. A portrait is
   looked at by its own camera. The answer is asked again each time

@@ -12,7 +12,8 @@ import {render, editor} from '../md-dom.mjs'
 import {parse, plain} from '../md.mjs'
 import {diffView} from './history.mjs'
 import {bookShown, bookHidden} from '../book.mjs'
-import {modelViewer} from '../viewer.mjs'
+import {modelCard} from '../model-card.mjs'
+import {packPanel, isAsset} from '../pack.mjs'
 
 const when = ms => new Date(ms).toLocaleString(locale(), {dateStyle: 'medium', timeStyle: 'short'})
 
@@ -82,37 +83,15 @@ function alikeOf(p) {
 }
 
 /**
- * A post's bundles with a model, each a button (its name; a portrait one
- * more beside it): the one picked in the viewer.
- */
-function bundled(p, variants) {
-    // Its buttons in the game (a variant's `icon`), beside its name.
-    const pic = b => b.icon_picture ? h('img.bundle-icon', {src: b.icon_picture, alt: '', width: 24, height: 24}) : null
-    const all = variants.flatMap(b => [
-        {name: b.name ?? p.title ?? '…', icon: pic(b), key: b.model, worn: `post=${p.id}&bundle=${b.n}`},
-        ...(b.portrait ? [{name: `${b.name ?? p.title ?? '…'} · ${tr('портрет')}`, key: b.portrait, worn: `post=${p.id}&bundle=${b.n}&portrait=1`}] : []),
-    ])
-    const place = h('div')
-    const show = v => {
-        place.replaceChildren(modelViewer(v.key, v === all[0] ? (p.animation ?? p.preview)?.url : null, v.worn))
-        buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(all[i] === v)))
-    }
-    const buttons = all.map(v => h('button.small', {type: 'button', 'aria-pressed': 'false', onclick: () => show(v)}, v.icon, v.name))
-    show(all[0])
-    return h('div', {}, all.length > 1 || all[0].icon ? h('div.buttons', {}, ...buttons) : null, place)
-}
-
-/**
  * A map's pictures in its post: the preview (a map may have none) and
  * the minimap side by side, above the text.
  */
 function pictures(p) {
-    // The store's (`<bundle>`s, src/bundles.rs): its models, a variant at a time.
-    const variants = (p.bundles ?? []).map((b, n) => ({...b, n})).filter(b => b.model)
-    if (variants.length) return bundled(p, variants)
-    // A model's: the viewer (viewer.mjs), its preview till it's drawn.
-    const model = p.tags.some(t => t.id === 'model') && p.files?.find(f => f.asset && /\.(mdx|mdl)$/i.test(f.name))
-    if (model) return modelViewer(model.asset, (p.animation ?? p.preview)?.url, `file=${model.id}`)
+    // A model's (the store's by its `<bundle>`s, src/bundles.rs): its card.
+    if (p.bundles?.some(b => b.model) || p.tags.some(t => t.id === 'model')) {
+        const card = modelCard(p)
+        if (card) return card
+    }
     // Else its preview going round (previews.rs), else its still.
     if (p.animation || (p.preview && p.tags.some(t => t.id === 'model'))) {
         const f = p.animation ?? p.preview
@@ -300,7 +279,7 @@ export function byTags(main, rest) {
  * (the language switched, the page reloaded or come back to) starts from
  * it, and a thread's reply forms with one are opened again.
  */
-const draftKey = o => `draft:${o.edit ? `edit:${o.edit.id}` : o.propose ? `propose:${o.propose}` : o.translate ? `translate:${o.reply}:${o.translate}` : o.reply ? `reply:${o.reply}` : `new:${(o.answers ?? []).join(',')}|${(o.tags ?? []).join(',')}`}`
+const draftKey = o => `draft:${o.edit ? `edit:${o.edit.id}` : o.propose ? `propose:${o.propose}` : o.translate ? `translate:${o.reply}:${o.translate}` : o.reply ? `reply:${o.reply}` : `new:${(o.answers ?? []).join(',')}|${(o.tags ?? []).join(',')}${o.look ? `|${o.look}` : ''}`}`
 const hasDraft = reply => sessionStorage.getItem(draftKey({reply})) !== null
 
 /** How deep a thread nests on its page; deeper: "continue" to its own. */
@@ -801,7 +780,20 @@ export async function newPost(main) {
         return
     }
     const q = new URLSearchParams(location.search)
+    // A look of a model put together on its page (model-card.mjs): its text.
+    let start = null
+    if (q.get('look')) {
+        const ask = new URLSearchParams([...q].filter(([k]) => ['post', 'bundle', 'file', 'skin'].includes(k)))
+        try {
+            const {text} = await api(`assets/${q.get('look')}/bundle?${ask}`)
+            start = `<title></title>\n<tags>model</tags>\n${text}\n\n`
+        } catch (e) {
+            main.append(h('p.text-muted', {}, tr('Не загрузилось: {e}', {e: e.message})))
+        }
+    }
     main.append(composer({
+        start,
+        look: start && location.search,
         answers: q.get('answers')?.split(',').filter(Boolean),
         tags: (q.get('tags') ?? '').split(',').filter(Boolean),
         kind: ['map', 'model', 'texture'].includes(q.get('kind')) ? q.get('kind') : null,
@@ -869,15 +861,26 @@ function composer(o) {
             const max = image ? room.limits.image : room.limits.file
             if (file.size > max) throw new Error(tr(image ? '{name}: {size}, а картинка — до {max}' : '{name}: {size}, а файл — до {max}', {name, size: size(file.size), max: size(max)}))
             // A post's picture is kept as pixels (what it shows).
-            const r = await fetch('/api/files', {method: 'POST', headers: {'X-Name': encodeURIComponent(name), ...(image ? {'X-As': 'pixels'} : {}), 'Content-Type': file.type || 'application/octet-stream'}, body: file})
+            const r = await fetch('/api/files', {method: 'POST', headers: {'X-Name': encodeURIComponent(name), ...(image ? {'X-As': 'pixels'} : isAsset(name) ? {'X-As': 'asset'} : {}), 'Content-Type': file.type || 'application/octet-stream'}, body: file})
             const v = await r.json()
             if (!r.ok) throw new Error(v?.error ?? r.statusText)
-            addTo('files', v.id)
-            attached.append(v.image ? h('img', {src: v.url, alt: v.name}) : h('span.download', {}, icon('download'), ' ', v.name))
+            // The game's own isn't the user's to post: a model finds it all the same.
+            if (v.asset && !v.mine) theirs.push(v.id)
+            else addTo('files', v.id)
+            if (!v.asset) attached.append(v.image ? h('img', {src: v.url, alt: v.name}) : h('span.download', {}, icon('download'), ' ', v.name))
             status.textContent = ''
         } catch (e) {
             status.textContent = tr('Не загружено: {e}', {e: e.message})
         }
+    }
+    const theirs = []
+    const uploadAll = async list => {
+        let assets = false
+        for (const f of [...list]) {
+            await upload(f)
+            assets ||= isAsset(f.name ?? '')
+        }
+        if (assets) pack.refresh(theirs)
     }
     const tagItems = async q => (await api(`tags/search?q=${encodeURIComponent(q)}`)).map(t => ({
         label: `#${t.name}`,
@@ -906,9 +909,7 @@ function composer(o) {
             }
         },
         placeholder: o.reply ? tr('Ваш ответ') : tr('Текст поста'),
-        onPasteFiles: async list => {
-            for (const f of list) await upload(f)
-        },
+        onPasteFiles: uploadAll,
         complete: {
             '#': tagItems,
             '<tags>': tagItems,
@@ -925,9 +926,12 @@ function composer(o) {
             })),
         },
     })
+    // Its models and textures taken apart: what's in them, the `<bundle>`s.
+    const pack = packPanel(text)
+    if (o.edit?.files?.some(f => f.asset)) pack.refresh()
     const picker = h('input', {type: 'file', multiple: true})
     picker.addEventListener('change', async () => {
-        for (const f of picker.files) await upload(f)
+        await uploadAll(picker.files)
         picker.value = ''
     })
     // Known tags: a click adds one to <tags>.
@@ -952,6 +956,7 @@ function composer(o) {
         suggest,
         h('label', {}, o.compact ? tr('Файлы (или перетащите в текст)') : tr('Файлы и картинки (или перетащите и вставьте прямо в текст)'), picker),
         attached,
+        pack.element,
         conflict,
         problemsBox,
         h('button', {type: 'submit'}, icon(o.edit ? 'save' : 'send'), h('span.label', {}, o.edit ? tr('Сохранить') : o.reply ? tr('Ответить') : tr('Опубликовать'))),

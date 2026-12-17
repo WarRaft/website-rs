@@ -1,0 +1,107 @@
+// A model's card in its post (README "Asset store", "Bundles"): the
+// looks whole first (its own `<bundle>`s, the skins of others' posts: a
+// `<bundle>` of this model, a texture that `<replaces>` one of its), the
+// model or its portrait with the look kept, the viewer, whose textures
+// are picked one by one. What's shown is in the address (`?look=`, the
+// viewer's `?skin=`); a look put together by hand may be made a post.
+
+import {h} from './dom.mjs'
+import {icon} from './icons.mjs'
+import {t as tr} from './i18n.mjs'
+import {modelViewer, skins, keepSkins} from './viewer.mjs'
+
+/** The same textures replaced by the same. */
+const same = (map, swaps) => map.size === swaps.length && swaps.every(([a, b]) => map.get(a) === b)
+
+/**
+ * The looks of the post's model, its own first: each `{id, name, author,
+ * picture, model, portrait, worn, swaps}`. `worn` what the viewer is
+ * asked for; `swaps` textures replaced over the first own one's.
+ */
+function looksOf(p) {
+    const own = (p.bundles ?? []).map((b, n) => ({...b, n})).filter(b => b.model).map(b => ({
+        id: String(b.n), name: b.name ?? p.title ?? '…', picture: b.icon_picture, icon: b.icon_picture, model: b.model, portrait: b.portrait, worn: `post=${p.id}&bundle=${b.n}`, swaps: [], textures: [...b.textures ?? [], ...b.portrait_textures ?? []],
+    }))
+    if (!own.length) {
+        const f = p.files?.find(f => f.asset && /\.(mdx|mdl)$/i.test(f.name))
+        if (!f) return []
+        own.push({id: '0', name: p.title ?? f.name, model: f.asset, worn: `file=${f.id}`, swaps: [], textures: p.textures ?? []})
+    }
+    const first = own[0]
+    if (!first.picture) first.picture = p.preview?.url
+    const others = (p.looks ?? []).map(l => {
+        const base = own.find(o => o.model === l.model) ?? first
+        const says = {id: `${l.post}.${l.n}`, post: l.post, name: l.name ?? '…', author: l.author, picture: l.picture}
+        return l.swaps
+            ? {...base, ...says, swaps: l.swaps}
+            : {...says, model: l.model, portrait: l.portrait, worn: `post=${l.post}&bundle=${l.n}`, swaps: []}
+    })
+    const textures = new Map()
+    for (const o of own)
+        for (const t of o.textures)
+            for (const v of t.variants ?? []) textures.set(`${t.key}~${v.key}`, {...o, id: v.id, post: v.id, name: v.title || '…', picture: v.picture, swaps: [[t.key, v.key]]})
+    return [...own, ...others, ...textures.values()]
+}
+
+/** The card of the post `p`'s model; null: it has none. */
+export function modelCard(p) {
+    const looks = looksOf(p)
+    if (!looks.length) return null
+    // Said by the address: which dressing is worn (an own one or another
+    // post's whole); the textures replaced are the viewer's.
+    const whole = looks.filter(l => !l.swaps.length)
+    const q = new URLSearchParams(location.search)
+    let worn = whole.find(l => l.id === q.get('look')) ?? whole[0]
+    let portrait = q.get('part') === 'portrait' && !!worn.portrait
+    const keep = () => {
+        const u = new URL(location.href)
+        const set = (k, v) => v ? u.searchParams.set(k, v) : u.searchParams.delete(k)
+        set('look', worn === whole[0] ? '' : worn.id)
+        set('part', portrait ? 'portrait' : '')
+        history.replaceState(history.state, '', u)
+    }
+    const place = h('div')
+    const parts = h('div.buttons.look-parts')
+    const tiles = h('div.tiles.small')
+    const made = h('div.buttons')
+    /** What's marked, what can be made of it: as the textures are now. */
+    const said = picked => {
+        tiles.replaceChildren(...looks.map(l => {
+            const on = l.worn === worn.worn && same(picked, l.swaps)
+            return h(`button.tile${on ? '.chosen' : ''}`, {type: 'button', 'aria-pressed': String(on), 'data-tip': [l.name, l.author].filter(Boolean).join(' · '), onclick: () => wear(l)},
+                h('span.tile-pic', {}, l.picture ? h('img', {src: l.picture, alt: '', loading: 'lazy'}) : icon('model')),
+                h('span.tile-title', {}, l.name),
+                l.author ? h('span.tile-title.text-muted', {}, l.author) : null)
+        }))
+        const shown = looks.find(l => l.worn === worn.worn && same(picked, l.swaps))
+        // Another's post shown; a look nobody posted: a post of it.
+        const skin = [...picked].map(([a, b]) => `${a}~${b}`).join(',')
+        made.replaceChildren(...[
+            shown?.post && shown.post !== p.id ? h('a.button', {href: `/post/${shown.post}`}, icon('image'), h('span.label', {}, tr('Пост этого образа'))) : null,
+            !shown ? h('a.button', {href: `/new?look=${worn.model}&${worn.worn}&skin=${skin}`}, icon('plus'), h('span.label', {}, tr('Опубликовать этот образ'))) : null,
+        ].filter(Boolean))
+    }
+    const show = () => {
+        // Its button in the game, beside what's shown of it.
+        parts.replaceChildren(...(worn.icon ? [h('img.bundle-icon', {src: worn.icon, alt: tr('Иконка'), 'data-tip': tr('Иконка'), width: 32, height: 32})] : []), ...(worn.portrait ? [[false, tr('Модель')], [true, tr('Портрет')]] : []).map(([is, name]) =>
+            h('button.small', {type: 'button', 'aria-pressed': String(is === portrait), onclick: () => {
+                portrait = is
+                keep()
+                show()
+            }}, name)))
+        const poster = worn === whole[0] && !portrait && !skins().size ? (p.animation ?? p.preview)?.url : null
+        place.replaceChildren(modelViewer(portrait ? worn.portrait : worn.model, poster, worn.worn + (portrait && worn.worn.startsWith('post=') ? '&portrait=1' : ''), said))
+        said(skins())
+    }
+    const wear = l => {
+        worn = whole.find(w => w.worn === l.worn) ?? worn
+        portrait &&= !!worn.portrait
+        keepSkins(new Map(l.swaps))
+        keep()
+        show()
+    }
+    show()
+    return h('div.model-card', {},
+        looks.length > 1 ? h('section.asset-links.looks', {}, h('h3.text-muted', {}, tr('Образы')), tiles) : null,
+        parts, place, made)
+}

@@ -48,12 +48,12 @@ async function pixels(url) {
 }
 
 /** The variants picked, by the texture's key, from the address. */
-function skins() {
+export function skins() {
     const s = new URLSearchParams(location.search).get('skin') ?? ''
     return new Map(s.split(',').map(p => p.split('~')).filter(p => p.length === 2 && p[0] && p[1]))
 }
 
-function keepSkins(map) {
+export function keepSkins(map) {
     const u = new URL(location.href)
     const s = [...map].map(([a, b]) => `${a}~${b}`).join(',')
     if (s) u.searchParams.set('skin', s)
@@ -70,6 +70,12 @@ function rgb(css) {
     return [d[0] / 255, d[1] / 255, d[2] / 255]
 }
 
+/** A texture worn by more models than this is a common one (a cloud, a glow): folded. */
+const COMMON = 10
+
+/** Where texture `i` goes: its path, else (an asset has no name) which it is. */
+const placed = (t, i) => /^[0-9a-f]{64}\./i.test(t.path) ? tr('Текстура {n}', {n: i + 1}) : t.path
+
 /** What a texture is called: its own post's title (in its model's post: its file's name, none here). */
 const named = t => t.post?.kind === 'texture' ? t.post.title : null
 
@@ -77,9 +83,9 @@ const named = t => t.post?.kind === 'texture' ? t.post.title : null
  * The viewer of the model `key` (a store key), `poster` shown till it's
  * drawn (and if it can't be): an element. `worn`: what it's dressed in
  * (`file=<id>` an upload of it, `post=<id>&bundle=<n>` a post's bundle;
- * src/view.rs).
+ * src/view.rs). `onSkin` told the variants picked, as they're picked.
  */
-export function modelViewer(key, poster, worn = '') {
+export function modelViewer(key, poster, worn = '', onSkin = null) {
     const canvas = h('canvas.viewer-canvas')
     const stage = h('div.viewer-stage', {}, poster ? h('img.viewer-poster', {src: poster, alt: '', width: 256, height: 256}) : null, canvas)
     const status = h('span.text-muted.viewer-status', {}, tr('Загрузка модели…'))
@@ -154,7 +160,7 @@ export function modelViewer(key, poster, worn = '') {
 
     /** Each slot: the texture and what can stand for it, the one drawn marked. */
     const slotsShown = () => {
-        slots.replaceChildren(...state.info.textures.map((t, i) => {
+        const all = state.info.textures.map((t, i) => {
             // One the site hasn't: said so (drawn white).
             if (!t.picture) {
                 return h('div.viewer-slot', {}, h('div.text-muted.viewer-slot-head', {}, t.path),
@@ -163,27 +169,35 @@ export function modelViewer(key, poster, worn = '') {
             const chosen = picked.get(t.key) ?? t.key
             const tile = (x, original) => h(`button.tile${x.key === chosen ? '.chosen' : ''}`, {
                 type: 'button',
-                'data-tip': original ? (named(t) ?? t.path) : x.title,
+                'data-tip': original ? (named(t) ?? placed(t, i)) : x.title || placed(t, i),
                 onclick: async () => {
                     if (original) picked.delete(t.key)
                     else picked.set(t.key, x.key)
                     keepSkins(picked)
+                    onSkin?.(picked)
                     slotsShown()
                     await put(i, x.picture)
                 },
-            }, h('span.tile-pic', {}, h('img', {src: x.picture, alt: '', loading: 'lazy'})), h('span.tile-title', {}, original ? (named(t) ?? t.path.split(/[\\/]/).pop()) : x.title))
+            }, h('span.tile-pic', {}, h('img', {src: x.picture, alt: '', loading: 'lazy'})), h('span.tile-title', {}, original ? (named(t) ?? placed(t, i).split(/[\\/]/).pop()) : x.title || '…'))
             // The post of the one drawn.
             const to = chosen === t.key ? t.post : t.variants?.find(v => v.key === chosen)
             return h('div.viewer-slot', {},
-                h('div.text-muted.viewer-slot-head', {}, t.path, ...(to && !location.pathname.endsWith(`/${to.id}`) ? [' · ', h('a', {href: `/post/${to.id}`}, tr('пост'))] : [])),
+                h('div.text-muted.viewer-slot-head', {}, placed(t, i), ...(t.models > COMMON ? [` · ${tr('в моделях: {n}', {n: t.models})}`] : []), ...(to?.id && !location.pathname.endsWith(`/${to.id}`) ? [' · ', h('a', {href: `/post/${to.id}`}, tr('пост'))] : [])),
                 h('div.tiles.small', {}, tile(t, true), ...(t.variants ?? []).map(v => tile(v, false))))
-        }))
+        })
+        // Its own first; the common ones after, folded (unless one is changed, or they're all it has).
+        const common = i => state.info.textures[i].models > COMMON && !picked.has(state.info.textures[i].key)
+        const [own, rest] = [all.filter((_, i) => !common(i)), all.filter((_, i) => common(i))]
+        const open = !own.length || slots.querySelector('details')?.open
+        slots.replaceChildren(...own, ...(rest.length ? [h('details.viewer-common', open ? {open: true} : {}, h('summary.text-muted', {}, tr('Общие текстуры: {n}', {n: rest.length})), h('div.viewer-slots', {}, ...rest))] : []))
     }
 
     /** The model at the animation `seq` (-1: its Stand). */
     const show = async seq => {
         status.textContent = tr('Загрузка модели…')
-        const r = await fetch(`/api/assets/${key}/view?seq=${seq}${worn && `&${worn}`}`, {signal: pageSignal()})
+        // (Its variants named too: one picked that nobody posted is drawn all the same.)
+        const skin = [...picked].map(([a, b]) => `${a}~${b}`).join(',')
+        const r = await fetch(`/api/assets/${key}/view?seq=${seq}${worn && `&${worn}`}${skin && `&skin=${skin}`}`, {signal: pageSignal()})
         if (!r.ok) throw new Error(`${r.status}`)
         const b = new Uint8Array(await r.arrayBuffer())
         const n = new DataView(b.buffer).getUint32(0, true)
@@ -255,7 +269,16 @@ export function modelViewer(key, poster, worn = '') {
         home()
     })
 
+    let there = false
     const draw = () => {
+        // Taken off the page (another look shown): its WebGL given back (a
+        // browser has few).
+        if (there && !el.isConnected) {
+            seen.disconnect()
+            gl.getExtension('WEBGL_lose_context')?.loseContext()
+            return
+        }
+        there ||= el.isConnected
         requestAnimationFrame(draw)
         if (!state.visible || !state.objects) return
         const dpr = devicePixelRatio || 1
@@ -283,13 +306,14 @@ export function modelViewer(key, poster, worn = '') {
         state.objects.draw(mvp, seconds, {right, up, forward, view: forward, eye}, null, 12)
     }
     // Drawn only while it's on the screen; loaded when it first is.
-    new IntersectionObserver(es => {
+    const seen = new IntersectionObserver(es => {
         state.visible = es.some(e => e.isIntersecting)
         if (state.visible && !state.info && !state.loading) {
             state.loading = true
             show(-1).catch(e => { status.textContent = tr('Не загрузилось: {e}', {e: e.message}) })
         }
-    }).observe(stage)
+    })
+    seen.observe(stage)
     requestAnimationFrame(draw)
     return el
 }

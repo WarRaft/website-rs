@@ -53,3 +53,24 @@ fn refused() {
         assert_eq!(is_place(s), yes, "{s}");
     }
 }
+
+#[test]
+fn a_look() {
+    let slot = |slot: &str, key: &str| Slot { slot: slot.into(), name: "x.blp".into(), key: Some(key.into()) };
+    let usual = [slot("0", A), slot("1", B)];
+    let skin = [(A.to_string(), C.to_string())];
+    // As usual: what's replaced alone.
+    let mut b = Bundle { model: Some(A.into()), slots: usual.to_vec(), ..Default::default() };
+    b.look(&skin, &usual);
+    assert_eq!((b.slots.len(), &b.swaps[..]), (0, &skin[..]));
+    // Dressed otherwise: every place, with it in.
+    let mut b = Bundle { model: Some(A.into()), slots: vec![slot("0", A), slot("1", C)], ..Default::default() };
+    b.look(&skin, &usual);
+    assert_eq!((b.slots.iter().map(|s| s.key.as_deref().unwrap()).collect::<Vec<_>>(), b.swaps.len()), (vec![C, C], 0));
+    // A skin's texture replaced again, and put back.
+    let mut b = Bundle { model: Some(A.into()), swaps: skin.to_vec(), ..Default::default() };
+    b.look(&[(C.into(), B.into())], &usual);
+    assert_eq!(b.swaps, [(A.to_string(), B.to_string())]);
+    b.look(&[(B.into(), A.into())], &usual);
+    assert!(b.swaps.is_empty());
+}

@@ -1121,7 +1121,7 @@ pub async fn repair() {
 /// The indexes the queries use (made once at start).
 pub async fn indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
     let c = db.collection::<Document>("file");
-    for keys in [doc! { "owner": 1, "created": -1 }, doc! { "replaced_by": 1 }, doc! { "replaced": 1 }, doc! { "sha256": 1 }] {
+    for keys in [doc! { "owner": 1, "created": -1 }, doc! { "replaced_by": 1 }, doc! { "replaced": 1 }, doc! { "sha256": 1 }, doc! { "slots.key": 1 }] {
         c.create_index(mongodb::IndexModel::builder().keys(keys).build()).await?;
     }
     let unique = mongodb::options::IndexOptions::builder().unique(true).sparse(true).build();

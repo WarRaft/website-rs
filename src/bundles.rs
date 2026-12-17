@@ -194,6 +194,31 @@ impl Bundle {
         }).collect()
     }
 
+    /// Its look with `skin` (textures instead of textures) over it, said
+    /// the shortest: dressed as `usual` says, only what's replaced; else
+    /// every place.
+    pub fn look(&mut self, skin: &[(String, String)], usual: &[Slot]) {
+        let keys = |l: &[Slot]| l.iter().map(|s| (s.slot.clone(), s.key.clone())).collect::<std::collections::BTreeSet<_>>();
+        if keys(&self.wear("")) == keys(usual) {
+            self.slots.clear();
+        }
+        // What's replaced already is replaced again by what it's worn as.
+        for (from, to) in skin {
+            let mut worn = false;
+            for (_, by) in self.swaps.iter_mut().filter(|(_, by)| by == from) {
+                (*by, worn) = (to.clone(), true);
+            }
+            if !worn && !self.swaps.iter().any(|(a, _)| a == from) {
+                self.swaps.push((from.clone(), to.clone()));
+            }
+        }
+        self.swaps.retain(|(a, b)| a != b);
+        if !self.slots.is_empty() {
+            self.slots = self.swapped(self.slots.clone());
+            self.swaps.clear();
+        }
+    }
+
     fn doc(&self) -> Document {
         let mut d = doc! {};
         for (k, v) in [("name", &self.name), ("model", &self.model), ("portrait", &self.portrait), ("icon", &self.icon)] {

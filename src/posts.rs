@@ -394,8 +394,15 @@ pub async fn one(req: &Req, id: &str) -> Reply {
     let shown = shown(&post, req).await;
     let replaces_keys: Vec<String> = post.get_array("replaces").into_iter().flatten().filter_map(Bson::as_str).map(String::from).collect();
     let bundles = crate::bundles::json(&post).await;
+    let own = post.get("_id").cloned().unwrap_or(Bson::Null);
     let mut post = to_json(vec![post], &lang).await[0].clone();
     post["bundles"] = bundles;
+    // Its models (the bundles', else its files'): the looks others' posts give them.
+    let mut models: Vec<String> = post["bundles"].as_array().into_iter().flatten().filter_map(|b| b["model"].as_str().map(String::from)).collect();
+    if models.is_empty() {
+        models = post["files"].as_array().into_iter().flatten().filter(|f| f["slots"].is_array()).filter_map(|f| f["asset"].as_str().map(String::from)).collect();
+    }
+    post["looks"] = json!(crate::packs::looks(&models, &own).await);
     // A model's textures, a texture's models (assets.rs): shown under it.
     let keys: Vec<String> = post["files"].as_array().into_iter().flatten().filter_map(|f| f["asset"].as_str().map(String::from)).collect();
     match post["tags"].as_array().map(|t| t.iter().any(|t| t["id"] == "model")).zip(post["tags"].as_array().map(|t| t.iter().any(|t| t["id"] == "texture"))) {

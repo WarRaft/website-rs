@@ -3348,6 +3348,28 @@ button.chip {
     flex-wrap: wrap;
 }
 
+/* A post's files taken apart, under its form (pack.mjs). */
+.pack-element .row,
+.pack-missing p {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.pack-missing p {
+    flex-wrap: wrap;
+}
+
+.pack .tile button,
+.pack .tile select {
+    width: 100%;
+}
+
+.viewer-common summary {
+    cursor: pointer;
+    margin-bottom: 8px;
+}
+
 .viewer-slots {
     display: grid;
     gap: 8px;
@@ -3359,7 +3381,21 @@ button.chip {
     margin-bottom: 4px;
 }
 
-.viewer-slot .tile {
+.look-parts [aria-pressed='true'] {
+    border-color: var(--link);
+    color: var(--link);
+}
+
+/* A tile that's a button: laid out as one that's a link. */
+button.tile {
+    align-items: stretch;
+    justify-content: flex-start;
+    white-space: normal;
+    min-width: 0;
+}
+
+.viewer-slot .tile,
+.looks .tile {
     border: 2px solid transparent;
     background: none;
     padding: 0;
@@ -3367,6 +3403,7 @@ button.chip {
     color: inherit;
 }
 
-.viewer-slot .tile.chosen {
+.viewer-slot .tile.chosen,
+.looks .tile.chosen {
     border-color: var(--link);
 }

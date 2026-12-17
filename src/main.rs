@@ -25,6 +25,7 @@ mod declarations;
 mod moved;
 mod notify;
 mod oauth;
+mod packs;
 mod pixels;
 mod posts;
 mod proposals;
@@ -165,6 +166,8 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::PUT, p) if json && p.starts_with("previews/") => previews::put(req, &p["previews/".len()..]).await,
         (&Method::GET, p) if p.starts_with("assets/") && p.ends_with("/view") => view::view(req, &p["assets/".len()..p.len() - "/view".len()]).await,
         (&Method::GET, p) if p.starts_with("assets/") && p.ends_with("/alike") => assets::alike(&p["assets/".len()..p.len() - "/alike".len()]).await,
+        (&Method::GET, p) if p.starts_with("assets/") && p.ends_with("/bundle") => packs::look(req, &p["assets/".len()..p.len() - "/bundle".len()]).await,
+        (&Method::POST, "bundles/pack") if json => packs::pack(req).await,
         (&Method::GET, "declarations") => declarations::list(req).await,
         (&Method::GET, "declarations/all") => declarations::all().await,
         (&Method::GET, "declarations/version") => declarations::version().await,

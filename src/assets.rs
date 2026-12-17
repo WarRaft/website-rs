@@ -368,6 +368,12 @@ pub async fn models_using(keys: &[String]) -> Vec<serde_json::Value> {
     out
 }
 
+/// How many models wear the texture `key` (uploads' dressings).
+pub async fn worn_by(key: &str) -> usize {
+    let Some(db) = crate::db() else { return 0 };
+    db.collection::<Document>("file").distinct("sha256", doc! { "slots.key": key, "gone": { "$ne": true } }).await.map_or(0, |l| l.len())
+}
+
 /// Whether something is made of the asset `key` (a post's `<bundle>`, a
 /// deleted one's that may be restored, a model's upload): its bytes stay
 /// though nobody's file has them (files.rs `drop_empty`).
