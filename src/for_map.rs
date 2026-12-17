@@ -1,17 +1,18 @@
 //! An element of the store for a map (README "Asset store",
-//! "`assets.bni`"): `GET /api/posts/<id>/assets?look=&skin=&path=`, what
-//! the post shows (its address's `look` and `skin`, as its card has them)
-//! as sections of a map's `assets.bni`: `{text, path}`. Read by wc3-build
-//! `assets` (`wc3 asset-add`): the hashes of the store's files, the paths
-//! of the game's, nothing that a post edited later would change.
+//! "`assets.bni`"): `GET /api/posts/<id>/assets?look=&skin=`, what the
+//! post shows (its address's `look` and `skin`, as its card has them) as
+//! sections of a map's `assets.bni` (wc3-build `assets`: its form):
+//! `{text, name}`. Nothing that a post edited later would change.
 //!
-//! A model is at `path`, else by its name in `war3mapImported`; its icon,
-//! if it's the store's, at that name's `BTN`; a set's files at theirs; a
-//! texture alone at `path`.
+//! - A model of the store's says every texture; one of the game's
+//!   (`ingame=`) only those that aren't as the game has them.
+//! - Its icon, if it's the store's: a `[texture]` of the same name; a
+//!   set's files in place of the game's; a texture alone.
 
-use mongodb::bson::oid::ObjectId;
 use mongodb::bson::Document;
+use mongodb::bson::oid::ObjectId;
 use serde_json::json;
+use wc3_build::assets::Asset;
 
 use crate::assets::Slot;
 use crate::bundles::Bundle;
@@ -43,49 +44,36 @@ pub async fn of_post(req: &Req, id: &str) -> Reply {
         return Reply::error(404, "no model and no texture of the store in this post");
     };
     let skin = crate::packs::skin_of(&q("skin").unwrap_or_default());
-    let title = [b.name.as_deref(), p.get_str("title").ok()].into_iter().flatten().find_map(file_name).unwrap_or_else(|| b.keys().first().map_or("Asset".into(), |k| k[..8].into()));
-    let post = p.get_object_id("_id").map(|o| o.to_hex()).unwrap_or_default();
-    let said = q("path").map(|p| p.trim().replace('/', "\\"));
-    if said.as_ref().is_some_and(|p| crate::assets::path_key(p).is_err() || p.contains(['[', ']', '\n', '\r'])) {
-        return Reply::error(400, "path: a path of the map's, with .mdx (a model's) or .blp .tga (a texture's)");
-    }
-    let mut out = Sections { text: String::new(), post };
-    let mut path = said.clone();
-    if b.model.is_some() {
-        let at = said.unwrap_or_else(|| format!("war3mapImported\\{title}.mdx"));
-        if !at.to_ascii_lowercase().ends_with(".mdx") {
-            return Reply::error(400, "path: a model's is .mdx");
+    let name = named(b.name.as_deref(), p.get_str("title").unwrap_or("")).unwrap_or_else(|| b.keys().first().map_or("Asset".into(), |k| k[..8].into()));
+    let mut out: Vec<Asset> = Vec::new();
+    if let Some((key, slots)) = crate::bundles::dressed(&b, false).await {
+        let mut a = model(&key, &slots, &skin, &name, &mut out).await;
+        if let Some((key, slots)) = crate::bundles::dressed(&b, true).await {
+            let of = model(&key, &slots, &skin, &name, &mut out).await;
+            // The game's own portrait of the game's model: not said.
+            let own = a.ingame.as_deref().map(wc3_build::assets::portrait_of);
+            a.portrait = of.hash.or(of.ingame).filter(|p| own.as_ref().is_none_or(|o| !o.eq_ignore_ascii_case(p)));
+            a.portrait_textures = of.textures;
         }
-        let mut lines = Vec::new();
-        for (portrait, what, part) in [(false, "model", ""), (true, "portrait", "portrait.")] {
-            let Some((key, slots)) = crate::bundles::dressed(&b, portrait).await else { continue };
-            lines.push((what.to_string(), value(&key).await));
-            places(&mut lines, part, &slots, &skin).await;
-        }
-        out.section(&at, &lines);
-        path = Some(at.clone());
+        a.name = Some(name.clone());
+        out.insert(0, a);
         if let Some(k) = b.icon.as_ref().filter(|k| crate::game_files::path(k).is_none()) {
-            let v = value(k).await;
-            let name = at.rsplit('\\').next().unwrap_or("").trim_end_matches(".mdx").trim_end_matches(".MDX").to_string();
-            out.section(&format!("ReplaceableTextures\\CommandButtons\\BTN{name}.{}", v.rsplit('.').next().unwrap_or("blp")), &[("texture".into(), v)]);
+            out.push(texture(k, &name));
         }
     } else if !b.paths.is_empty() {
         for (p, k) in &b.paths {
-            let model = p.to_ascii_lowercase().ends_with(".mdx");
-            let mut lines = vec![(if model { "model" } else { "texture" }.to_string(), value(k).await)];
-            if model {
-                places(&mut lines, "", &crate::bundles::usual(k).await, &skin).await;
-            }
-            out.section(p, &lines);
+            out.push(match p.to_ascii_lowercase().ends_with(".mdx") {
+                // (A whole model in place of the game's isn't one of the
+                // game's read with other textures: beside it.)
+                true => Asset { name: Some(p.rsplit('\\').next().unwrap_or(p).into()), ..model(k, &crate::bundles::usual(k).await, &skin, &name, &mut Vec::new()).await },
+                false => Asset { ingame: Some(p.clone()), hash: Some(k.clone()), ..Default::default() },
+            });
         }
-        path = b.paths.first().map(|(p, _)| p.clone());
     } else if let Some(k) = &b.icon {
-        let v = value(k).await;
-        let at = said.unwrap_or_else(|| format!("war3mapImported\\{title}.{}", v.rsplit('.').next().unwrap_or("blp")));
-        out.section(&at, &[("texture".into(), v)]);
-        path = Some(at);
+        out.push(texture(k, &name));
     }
-    Reply::json(200, json!({ "text": out.text, "path": path }).to_string())
+    let text = out.iter().map(Asset::text).collect::<Vec<_>>().join("\n");
+    Reply::json(200, json!({ "text": text, "name": name }).to_string())
 }
 
 /// A post with no `<bundle>`: its model as it was uploaded, else its
@@ -101,74 +89,77 @@ async fn of_files(p: &Document) -> Option<Bundle> {
     }
 }
 
-/// What a model wears, a line a place; an emitter's model that's the
-/// store's with what it wears itself, said or as usual.
-async fn places(lines: &mut Vec<(String, String)>, part: &str, slots: &[Slot], skin: &[(String, String)]) {
-    let mut all: Vec<Slot> = slots.to_vec();
-    for s in slots.iter().filter(|s| !s.slot.contains('.') && s.slot.starts_with('e')) {
-        let Some(k) = s.key.as_ref().filter(|k| crate::game_files::path(k).is_none()) else { continue };
-        let inner = format!("{}.", s.slot);
-        if !slots.iter().any(|x| x.slot.starts_with(&inner)) {
-            all.extend(crate::bundles::usual(k).await.into_iter().map(|x| Slot { slot: format!("{inner}{}", x.slot), ..x }));
+fn texture(key: &str, name: &str) -> Asset {
+    Asset { name: Some(name.into()), hash: Some(key.into()), ..Default::default() }
+}
+
+/// The model `key` in what `slots` fill. Its emitters' models that are
+/// the store's: each a section of its own in `more`, worn as it's said
+/// (`e0.1`) or as usual, named by its reference.
+async fn model(key: &str, slots: &[Slot], skin: &[(String, String)], name: &str, more: &mut Vec<Asset>) -> Asset {
+    let game = crate::game_files::path(key);
+    // What the game's model has itself isn't said.
+    let has = if game.is_some() { crate::bundles::uploaded(key).await } else { Vec::new() };
+    let worn = |slots: &[Slot], has: &[Slot], emitters: bool| {
+        let mut out: Vec<String> = Vec::new();
+        for s in slots {
+            let place = if emitters { s.slot.strip_prefix('e') } else { Some(s.slot.as_str()) };
+            let (Some(n), Some(k)) = (place.and_then(|p| p.parse::<usize>().ok()), &s.key) else { continue };
+            let k = skin.iter().find(|(from, _)| from == k).map_or(k, |(_, to)| to);
+            if has.iter().any(|h| h.slot == s.slot && h.key.as_ref() == Some(k)) {
+                continue;
+            }
+            if out.len() <= n {
+                out.resize(n + 1, String::new());
+            }
+            out[n] = k.clone();
         }
-    }
-    for s in &all {
-        let v = match &s.key {
-            Some(k) => value(skin.iter().find(|(from, _)| from == k).map_or(k, |(_, to)| to)).await,
-            None => format!("?{}", s.name),
-        };
-        lines.push((format!("{part}{}", s.slot), v));
-    }
-}
-
-/// An asset in a map's file: the game's its path, the store's
-/// `<key>.<ext>`.
-async fn value(key: &str) -> String {
-    match crate::game_files::path(key) {
-        Some(p) => p.into(),
-        None => format!("{key}.{}", crate::assets::ext_of(key).await.unwrap_or_else(|| "blp".into())),
-    }
-}
-
-/// A title as a file's name: what every system and 1.26a read (Latin
-/// letters, digits), none if nothing of it is.
-fn file_name(title: &str) -> Option<String> {
-    if !title.is_ascii() {
-        return None;
-    }
-    let words: Vec<String> = title.split(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-').filter(|w| !w.is_empty()).map(|w| w[..1].to_ascii_uppercase() + &w[1..]).collect();
-    Some(words.concat()).filter(|w| w.contains(|c: char| c.is_ascii_alphanumeric())).map(|w| w[..w.len().min(40)].into())
-}
-
-struct Sections {
-    text: String,
-    post: String,
-}
-
-impl Sections {
-    fn section(&mut self, path: &str, lines: &[(String, String)]) {
-        if !self.text.is_empty() {
-            self.text.push('\n');
+        out
+    };
+    let mut a = Asset { model: true, ingame: game.map(String::from), hash: game.is_none().then(|| key.to_string()), textures: worn(slots, &has, false), emitters: worn(slots, &has, true), ..Default::default() };
+    for (i, k) in a.emitters.iter_mut().enumerate().filter(|(_, k)| crate::game_files::path(k).is_none() && !k.is_empty()) {
+        let inner = format!("e{i}.");
+        let mut own: Vec<Slot> = slots.iter().filter_map(|s| Some(Slot { slot: s.slot.strip_prefix(&inner)?.into(), ..s.clone() })).collect();
+        if own.is_empty() {
+            own = crate::bundles::usual(k).await;
         }
-        self.text += &format!("[{path}]\npost = {}\n", self.post);
-        for (a, b) in lines {
-            self.text += &format!("{a} = {b}\n");
-        }
+        let of = Asset { model: true, name: Some(format!("{name}: e{i}")), hash: Some(k.clone()), textures: worn(&own, &[], false), ..Default::default() };
+        *k = of.reference();
+        more.push(of);
     }
+    a
+}
+
+/// What it's called in the map's list: the bundle's name after the
+/// post's title, on one line.
+fn named(look: Option<&str>, title: &str) -> Option<String> {
+    let one = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let (look, title) = (one(look.unwrap_or("")), one(title));
+    Some(match (title.is_empty(), look.is_empty() || look == title) {
+        (false, false) => format!("{title}: {look}"),
+        (false, true) => title,
+        _ => look,
+    })
+    .filter(|n| !n.is_empty())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn names() {
-        assert_eq!(file_name("Orc Blademaster (v2)").as_deref(), Some("OrcBlademasterV2"));
-        assert_eq!(file_name("Мечник"), None);
-        assert_eq!(file_name("--!"), None);
-        let mut s = Sections { text: String::new(), post: "6b".into() };
-        s.section("A.mdx", &[("model".into(), "x.mdx".into())]);
-        s.section("B.blp", &[("texture".into(), "y.blp".into())]);
-        assert_eq!(s.text, "[A.mdx]\npost = 6b\nmodel = x.mdx\n\n[B.blp]\npost = 6b\ntexture = y.blp\n");
+    #[tokio::test]
+    async fn sections() {
+        assert_eq!(named(Some("Blue"), " Jaina\n2").as_deref(), Some("Jaina 2: Blue"));
+        assert_eq!((named(Some("A"), "A").as_deref(), named(None, "")), (Some("A"), None));
+        let k = |c: &str| c.repeat(64);
+        let slot = |s: &str, k: Option<String>| Slot { slot: s.into(), name: "x.blp".into(), key: k };
+        let mut more = Vec::new();
+        let slots = [slot("0", Some(k("a"))), slot("1", None), slot("2", Some(k("b"))), slot("e0", Some(k("c"))), slot("e0.0", Some(k("d")))];
+        let a = model(&k("f"), &slots, &[(k("b"), k("e"))], "N", &mut more).await;
+        assert_eq!(a.textures, [k("a"), String::new(), k("e")]);
+        assert_eq!(a.emitters, [more[0].reference()]);
+        assert_eq!(more[0].text(), format!("[model]\nname=N: e0\nhash={}\ntextures={}\n", k("c"), k("d")));
+        let text = a.text() + &more[0].text();
+        assert_eq!(wc3_build::assets::parse(&text).1, vec![]);
     }
 }

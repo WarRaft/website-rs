@@ -12,6 +12,8 @@ md = { package = "md-rs", path = "../md-rs" }
 # The asset store (assets.rs): a texture's key, a model's parts.
 blp = { path = "../blp-rs", default-features = false }
 mdx-rs = { path = "../mdx-rs" }
+# A map's assets.bni (for_map.rs), the game's files by their keys.
+wc3-build = { path = "../wc3-build" }
 # The host bot (games.rs).
 wc3-host = { path = "../wc3-host" }
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs"] }

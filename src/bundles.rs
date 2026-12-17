@@ -345,6 +345,12 @@ pub async fn usual(key: &str) -> Vec<Slot> {
     {
         return b.swapped(b.wear(""));
     }
+    uploaded(key).await
+}
+
+/// What the model `key` was uploaded in: the game's own first.
+pub async fn uploaded(key: &str) -> Vec<Slot> {
+    let Some(db) = crate::db() else { return Vec::new() };
     let uploads = doc! { "sha256": key, "as": "asset", "gone": { "$ne": true }, "uploading": { "$ne": true } };
     match db.collection::<Document>("file").find_one(uploads).sort(doc! { "game": -1, "created": 1 }).await {
         Ok(Some(f)) => crate::assets::slots_of(&f),

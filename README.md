@@ -1159,7 +1159,7 @@ put in a map and by the launcher.
   its pixels) and keeps the same once; no hash is ever taken from a
   client. So a model and its files are one graph by hashes (`slots`).
 - **The game's own files are known by their content**
-  (`src/game_files.rs`: `game-files.tsv`, every texture and model of
+  (`src/game_files.rs`: wc3-build's `game-files.tsv`, every texture and model of
   1.26a by its hash, with its path; made by examples/game_files),
   whoever uploads them by whatever name: kept as the site's, marked the
   game's, no one's room, never given out. As a model is downloaded,
@@ -1360,46 +1360,60 @@ them.
 
 A map's models and textures of the store, a file of the map's. Its form,
 how it's read and made into files: wc3-build `assets.rs` (one reader for
-the editor, the build and the launcher). Here: what the site gives.
+the editor, the build and wc3-run). Here: what the site gives.
 
 ```
-[Units\Orc\BladeMasterB.mdx]     // the path the map names
-post = 6b22…                     // where it was taken
-model = 3f9a….mdx                // the store's, by its key
-0 = e41b….blp                    // its places, as in a <bundle>
-1 = Textures\Clouds8x8.blp       // the game's own: by its path
-2 = ?gone.blp                    // missing
-portrait = 51c0….mdx             // …_Portrait.mdx
-portrait.0 = e41b….blp
+[model]                          // the game's: not downloaded, read
+name=Jaina in blue               // with these textures
+ingame=Units\Human\Jaina\Jaina.mdx
+textures=e41b…,,                 // by its places; empty: as it has it
 
-[ReplaceableTextures\CommandButtons\BTNBladeMasterB.blp]
-texture = 5d20….blp
+[model]                          // the store's: downloaded
+name=Knight Paul
+hash=3f9a…
+textures=e41b…,,77aa…
+portrait=51c0…
+portrait_textures=e41b…
+
+[texture]
+name=Knight Paul
+hash=5d20…
 ```
 
-- **The lines are a `<bundle>`'s** (one notation), every place said: how a
-  model is usually dressed may change on the site, the map doesn't.
-- **The game's files are by their paths, never by keys** (decided as it
-  was built, 2026-12-17; before: keys and an index of each player's
-  game): nobody gives them out, everyone has them, and a retextured model
-  of the game's needs only its new texture downloaded.
-- **`post` is only for the authors** and "there's a newer one": nothing is
-  read by it.
-- **`GET /api/posts/<id>/assets?look=&skin=&path=`** (for_map.rs): what a
-  post shows, by the same `look` and `skin` as its address has, as such
-  sections (`{text, path}`): the model with its portrait, its icon as
-  `BTN…`, a set at its own paths, a texture alone.
-- **`GET /api/assets/<key>.<ext>`** (assets.rs `serve`): the asset as it's
+- **The map's data names an asset `bundle:<hash>`** (decided 2026-12-17,
+  over paths asked of the user and over random ids): the hash of all its
+  section says but `name`. So nobody types a place, the same thing is
+  there once, two people's files never clash at a path, the file is the
+  same on every computer, and `name` is a label, free to change. A
+  model's is written with `.mdl` (the game's effects open none without).
+- **The files are kept once for every project** (`<settings>/wc3/assets`,
+  as npm's cache, by a file's hash).
+- **`ingame`**: the player's own file, made anew in memory with other
+  textures; only those are downloaded. Its own portrait follows it. A key
+  of the game's file anywhere means the game's file.
+- **Every texture of a store's model is said**: how it's usually dressed
+  may change on the site, the map doesn't.
+- **wc3-run makes the files** as it opens the map (wc3-run
+  `src/game/assets.rs`), so a map has `assets.bni` alone; a build with
+  `compatible=1` has them in it, for any 1.26a.
+- **Picked from a list**, never typed: a model's and an icon's field in
+  the object editor; `asset_add` gives the reference to assistants.
+- **`GET /api/posts/<id>/assets?look=&skin=`** (for_map.rs): what a post
+  shows, by the same `look` and `skin` as its address has, as such
+  sections (`{text, name}`): the model with its portrait, its icon as a
+  texture, an emitter's model as a section of its own, a set in place of
+  the game's textures (`[texture]` with `ingame=`), a texture alone.
+- **`GET /api/assets/<key>`** (assets.rs `serve`): the asset as it's
   kept, a model without paths; the game's 403. Kept by browsers for ever.
 - **"To my map"** on a model's and a texture's post:
   `vscode://WarRaft.wc3/add?site=&post=&look=&skin=`, the look picked on
   the page.
-- **Every build is compatible now:** the files are put in the map, so it
-  runs in any 1.26a.
 
-Next: the launcher's layer (the map without those files, downloaded with
-the lobby and checked: `Kept::put` does), then builds without them; the
-bytes a published map's `assets.bni` names kept for ever; credits by
-`post`; an icon's disabled one (`DISBTN…`) made of it.
+Next: the launcher downloading a map's assets with the lobby (now `wc3
+test`, `wc3 assets`; one missing is the game's own or not there, said in
+wc3-run's log); an asset changed in the editor with the map's data moved
+to its new reference; an icon's disabled one (`DISBTN…`) made of it; the
+bytes a published map's `assets.bni` names kept for ever.
 
 ### Open
 

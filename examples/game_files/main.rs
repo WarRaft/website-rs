@@ -1,9 +1,9 @@
-//! `src/game-files.tsv` made: every texture and model of Warcraft III
+//! `../wc3-build/src/game-files.tsv` made: every texture and model of Warcraft III
 //! 1.26a by its key as the asset store knows it (assets.rs), and its path
 //! in the game. The site knows the game's own files by it whoever uploads
 //! them (game_files.rs).
 //!
-//!   cargo run --release --example game_files -- <1.26a folder> > src/game-files.tsv
+//!   cargo run --release --example game_files -- <1.26a folder> > ../wc3-build/src/game-files.tsv
 //!
 //! A file as the game reads it (the patch's over War3.mpq's: what's under
 //! isn't at its path any more); a file at several paths: a line each, the

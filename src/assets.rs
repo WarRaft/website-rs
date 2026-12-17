@@ -148,17 +148,19 @@ pub async fn ext_of(key: &str) -> Option<String> {
     record(key).await?.get_str("ext").ok().map(String::from)
 }
 
-/// GET /api/assets/<key>.<ext>: the asset as it's kept, for a map's
+/// GET /api/assets/<key>: the asset as it's kept, for a map's
 /// `assets.bni` (for_map.rs): a model without the paths it names. Never
 /// the game's. Its address is its content: kept for ever.
-pub async fn serve(name: &str) -> crate::http::Reply {
+pub async fn serve(key: &str) -> crate::http::Reply {
     use crate::http::Reply;
     let none = || Reply::error(404, "no such asset");
-    let Some((key, ext)) = name.split_once('.').filter(|(k, _)| crate::files::is_sha(k)) else { return none() };
+    if !crate::files::is_sha(key) {
+        return none();
+    }
     if crate::game_files::path(key).is_some() || crate::files::is_game(key).await {
         return Reply::error(403, "the game's file: in your own Warcraft III");
     }
-    if ext_of(key).await.as_deref() != Some(ext) {
+    if record(key).await.is_none() {
         return none();
     }
     let Ok(file) = tokio::fs::File::open(crate::files::path_of(key)).await else { return none() };
