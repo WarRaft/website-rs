@@ -189,6 +189,7 @@ pub fn all() -> Vec<(&'static str, &'static str, Document)> {
                     ("replaced_by", f(&["string"], "the newer version replacing it")),
                     ("replaced", f(&["date"], "")),
                     ("slots", list(&["object"], "a model's (an asset): what this upload is dressed in: {slot, name: as it asked for it, key: the asset, none: missing} (assets.rs)")),
+                    ("asset_keys", list(&["string"], "a map's: the assets its assets.bni makes (what keeps them on the site: assets.rs used)")),
                     ("kept", f(&["bool"], "the site's, for what's made of it (a bundle, a model): nobody's file has it any more")),
                     ("gone", f(&["date", "bool"], "its bytes gone (the record kept, for the links)")),
                 ],
