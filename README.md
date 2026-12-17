@@ -1385,7 +1385,7 @@ hash=5d20…
   section says but `name`. So nobody types a place, the same thing is
   there once, two people's files never clash at a path, the file is the
   same on every computer, and `name` is a label, free to change. A
-  model's is written with `.mdl` (the game's effects open none without).
+  model's is written with `.mdx` (the game's effects open none without).
 - **The files are kept once for every project** (`<settings>/wc3/assets`,
   as npm's cache, by a file's hash).
 - **`ingame`**: the player's own file, made anew in memory with other
