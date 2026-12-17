@@ -71,8 +71,9 @@ and the rest, and the games hosted for wc3-launcher's lobby.
   OKLCH), so the pages are plain structure. Signed in, it's kept with the
   account (`PUT /api/me/theme`, `/api/me`'s `theme`; `theme-sync.mjs`:
   the account's taken as a page opens, the user's changes sent), the
-  same in every browser and in the launcher's "Colours as on the site"
-  (wc3-launcher `colors.rs`: main.css's formulas in Rust). Three columns, as the
+  same in every browser; the launcher's "The launcher's colours on the
+  site" puts its own look in it (wc3-launcher `colors.rs`: the system's
+  or the desktop's background and accent). Three columns, as the
   launcher's window: on the left the menu: at its top the user (their
   page, the unread count on their picture; no site logo: the tab's icon
   says the site), the sections, VS Code, the launcher, Support (the
