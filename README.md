@@ -30,7 +30,7 @@ repository is **public**.
 - **Related:** md-rs (Markdown rules, the server's truth), wc3-host (the
   host bot, built in), discord-rs, wc3-launcher (the lobby's client).
 - **Next:** the asset store's bundles ("Asset store", "Bundles": steps 1
-  and 2 done; 3: the site's part, the extension's and MCP's done, not out;
+  and 2 done; 3: the site's part, the extension's and MCP's done and out;
   the map's assets file next).
 
 ## Rules
@@ -1035,9 +1035,9 @@ To do, in order:
 2. Done (2026-12-16, a copy of the site's): the game's posts put together
    by the importer.
 3. Bundles made, the card, the map's assets file:
-   - on the site: done (2026-12-17, the local site only: not deployed);
+   - on the site: done (2026-12-17);
    - in the extension (several models picked: a post each or one), and
-     by MCP (`warraft_upload`): done (2026-12-17, not released), by the
+     by MCP (`warraft_upload`): done (2026-12-17, extension 0.0.32), by the
      site's `bundles/pack` too;
    - the map's assets file (`assets.bni`): next after those.
 4. The preview queue by variants; reports and their notes on posts.
