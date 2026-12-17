@@ -33,6 +33,39 @@ export const pageSignal = () => leaving.signal
 
 const never = new Promise(() => {})
 
+/** What's being loaded or sent now, and the line at the window's top that says so. */
+let busy = 0, line = null, soon = 0
+
+/**
+ * The site's one sign of loading: a thin line along the window's top (as
+ * YouTube's) while `work` goes, creeping right, run to the end as it's
+ * done. What's on the page stays as it is meanwhile. Work done at once
+ * doesn't show it. Gives `work`.
+ */
+export function loading(work) {
+    if (!busy++) {
+        soon = setTimeout(() => {
+            line?.remove()
+            line = h('div.loading-bar', {role: 'progressbar'})
+            document.body.append(line)
+        }, 150)
+    }
+    const done = () => {
+        if (--busy) return
+        clearTimeout(soon)
+        const old = line
+        line = null
+        if (!old) return
+        // From where it's got to, to the end.
+        old.style.transform = getComputedStyle(old).transform
+        old.classList.add('done')
+        requestAnimationFrame(() => { old.style.transform = 'none' })
+        setTimeout(() => old.remove(), 450)
+    }
+    work.then(done, done)
+    return work
+}
+
 /**
  * JSON from the API; throws its error's text. What a page reads (no
  * `method`) is dropped once another page is shown: its request aborted,
@@ -46,9 +79,13 @@ export async function api(path, {page = true, ...options} = {}) {
     // Tags' names in the page's language.
     const headers = {'X-Lang': document.documentElement.lang, ...options.headers}
     let r, v
-    try {
+    const ask = async () => {
         r = await fetch(`/api/${path}`, {...options, headers, signal})
         v = await r.json().catch(() => null)
+    }
+    try {
+        // What outlives a page is asked quietly.
+        await (page ? loading(ask()) : ask())
     } catch (e) {
         if (!signal?.aborted) throw e
     }

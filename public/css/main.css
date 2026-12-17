@@ -3226,6 +3226,59 @@ button.chip {
     margin-bottom: 0;
 }
 
+/* Loading (dom.mjs `loading`): a line along the window's top. */
+.loading-bar {
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 1000;
+    height: 3px;
+    background: var(--link);
+    transform-origin: left;
+    animation: loading-creep 12s cubic-bezier(0.05, 0.75, 0.2, 1) both;
+    pointer-events: none;
+}
+
+.loading-bar.done {
+    animation: none;
+    opacity: 0;
+    transition: transform 0.2s, opacity 0.2s 0.2s;
+}
+
+@keyframes loading-creep {
+    from {
+        transform: scaleX(0);
+    }
+
+    to {
+        transform: scaleX(0.95);
+    }
+}
+
+/* The same in a place of its own (the chat, not the page's). */
+.loading-line {
+    height: 3px;
+    overflow: hidden;
+}
+
+.loading-line::before {
+    content: '';
+    display: block;
+    width: 40%;
+    height: 100%;
+    background: var(--link);
+    animation: loading-run 1.2s ease-in-out infinite;
+}
+
+@keyframes loading-run {
+    from {
+        transform: translateX(-100%);
+    }
+
+    to {
+        transform: translateX(250%);
+    }
+}
+
 /* The model viewer (viewer.mjs): the model turned about with the mouse
    across the post's whole width, its animations beside it, each
    texture's variants under it. */
@@ -3286,6 +3339,10 @@ button.chip {
     overflow-wrap: anywhere;
 }
 
+.viewer-sequence:nth-child(even) {
+    background-color: color-mix(in oklch, var(--color) 5%, transparent);
+}
+
 .viewer-sequence:hover {
     background-color: color-mix(in oklch, var(--color) 8%, transparent);
 }
@@ -3296,21 +3353,6 @@ button.chip {
 }
 
 /* Narrow: the animations under the model, in a row that wraps. */
-@media (max-width: 700px) {
-    .viewer-main {
-        grid-template-columns: minmax(0, 1fr);
-    }
-
-    .viewer-side {
-        border-left: none;
-    }
-
-    .viewer-sequences {
-        flex-direction: row;
-        flex-wrap: wrap;
-    }
-}
-
 .viewer-canvas {
     position: absolute;
     inset: 0;
@@ -3381,9 +3423,52 @@ button.chip {
     margin-bottom: 4px;
 }
 
-.look-parts [aria-pressed='true'] {
+.viewer-corners {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 6px;
+}
+
+.viewer-corner {
+    display: block;
+    flex: 1 1 100%;
+    align-self: stretch;
+    padding: 0;
+    overflow: hidden;
+    border-color: color-mix(in oklch, var(--color) 18%, transparent);
+}
+
+.viewer-corner:hover {
     border-color: var(--link);
-    color: var(--link);
+}
+
+.viewer-corner .viewer-stage {
+    aspect-ratio: 1;
+}
+
+.viewer-corner .viewer-canvas {
+    cursor: pointer;
+}
+
+@media (max-width: 700px) {
+    .viewer-main {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .viewer-side {
+        border-left: none;
+    }
+
+    .viewer-sequences {
+        flex-direction: row;
+        flex-wrap: wrap;
+    }
+
+    .viewer-corner {
+        flex: 0 0 120px;
+    }
 }
 
 /* A tile that's a button: laid out as one that's a link. */

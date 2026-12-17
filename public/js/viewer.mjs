@@ -11,7 +11,7 @@
 // The mouse (or a finger): a drag turns about the model, the wheel
 // brings it nearer, a double click looks at all of it again.
 
-import {h, pageSignal} from './dom.mjs'
+import {h, loading, pageSignal} from './dom.mjs'
 import {icon} from './icons.mjs'
 import {t as tr} from './i18n.mjs'
 
@@ -84,16 +84,19 @@ const named = t => t.post?.kind === 'texture' ? t.post.title : null
  * drawn (and if it can't be): an element. `worn`: what it's dressed in
  * (`file=<id>` an upload of it, `post=<id>&bundle=<n>` a post's bundle;
  * src/view.rs). `onSkin` told the variants picked, as they're picked.
+ * `corner` (an element) over its animations: a card's other part; the
+ * `small` one drawn there is the model alone, no list, not turned.
+ * `el.wear()`: the variants picked elsewhere (the address') worn.
  */
-export function modelViewer(key, poster, worn = '', onSkin = null) {
+export function modelViewer(key, poster, worn = '', {onSkin = null, corner = null, small = false} = {}) {
     const canvas = h('canvas.viewer-canvas')
     const stage = h('div.viewer-stage', {}, poster ? h('img.viewer-poster', {src: poster, alt: '', width: 256, height: 256}) : null, canvas)
-    const status = h('span.text-muted.viewer-status', {}, tr('Загрузка модели…'))
+    const status = h('span.text-muted.viewer-status')
     // The animations: a list beside the model, the one shown marked.
     const sequence = h('div.viewer-sequences', {role: 'listbox', 'aria-label': tr('Анимация')})
     const play = h('button.icon-button.small', {type: 'button', 'aria-label': tr('Пауза'), 'data-tip': tr('Пауза')}, icon('pause'))
     const slots = h('div.viewer-slots')
-    const el = h('section.viewer', {}, h('div.viewer-main', {}, stage, h('div.viewer-side', {}, h('div.viewer-bar', {}, play, status), sequence)), slots)
+    const el = small ? stage : h('section.viewer', {}, h('div.viewer-main', {}, stage, h('div.viewer-side', {}, corner, h('div.viewer-bar', {}, play, status), sequence)), slots)
     const gl = canvas.getContext('webgl2', {antialias: true, premultipliedAlpha: false, alpha: false})
     if (!gl) {
         status.textContent = tr('Браузер не рисует WebGL 2: только превью.')
@@ -101,7 +104,7 @@ export function modelViewer(key, poster, worn = '', onSkin = null) {
     }
     // From the front (a model faces +X), a little to its left, above.
     const state = {yaw: 0.35, pitch: 0.25, distance: 300, target: [0, 0, 0], start: performance.now(), paused: 0, playing: true, seq: -1, info: null, objects: null, visible: false, frame: 0, fov: Math.PI / 3}
-    const picked = skins()
+    let picked = skins()
 
     /** The box `min`–`max` filling the view (60° high, the canvas' width). */
     const frame = (min, max) => {
@@ -193,8 +196,9 @@ export function modelViewer(key, poster, worn = '', onSkin = null) {
     }
 
     /** The model at the animation `seq` (-1: its Stand). */
-    const show = async seq => {
-        status.textContent = tr('Загрузка модели…')
+    let turn = 0
+    const show = seq => loading(brought(seq, ++turn))
+    const brought = async (seq, mine) => {
         // (Its variants named too: one picked that nobody posted is drawn all the same.)
         const skin = [...picked].map(([a, b]) => `${a}~${b}`).join(',')
         const r = await fetch(`/api/assets/${key}/view?seq=${seq}${worn && `&${worn}`}${skin && `&skin=${skin}`}`, {signal: pageSignal()})
@@ -213,6 +217,8 @@ export function modelViewer(key, poster, worn = '', onSkin = null) {
             // colour: white under it, as the game's TeamColor00 is).
             else if (!/teamcolor/i.test(t.path)) Object.assign(msg.textures[i], {width: 1, height: 1, rgba: new Uint8Array(4)})
         }))
+        // Another animation asked for meanwhile: that one's shown.
+        if (mine !== turn) return
         state.objects ??= new EditorObjects.Objects(gl)
         state.objects.set(msg)
         // The one model where it is, in red's colour (the server's instance).
@@ -245,9 +251,14 @@ export function modelViewer(key, poster, worn = '', onSkin = null) {
         play.dataset.tip = tr(state.playing ? 'Пауза' : 'Играть')
     })
 
+    el.wear = () => {
+        picked = skins()
+        if (state.info) show(state.seq).catch(() => {})
+    }
+
     // Turning about it, nearer and farther.
     let drag = null
-    canvas.addEventListener('pointerdown', e => {
+    if (!small) canvas.addEventListener('pointerdown', e => {
         drag = {x: e.clientX, y: e.clientY}
         canvas.setPointerCapture(e.pointerId)
     })
@@ -261,11 +272,11 @@ export function modelViewer(key, poster, worn = '', onSkin = null) {
     // The browser's menu not over the model (a drag with any button turns it).
     canvas.addEventListener('contextmenu', e => e.preventDefault())
     canvas.addEventListener('pointercancel', () => { drag = null })
-    canvas.addEventListener('wheel', e => {
+    if (!small) canvas.addEventListener('wheel', e => {
         e.preventDefault()
         state.distance = Math.max(1, state.distance * Math.exp(e.deltaY * 0.001))
     }, {passive: false})
-    canvas.addEventListener('dblclick', () => {
+    if (!small) canvas.addEventListener('dblclick', () => {
         home()
     })
 

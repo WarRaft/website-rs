@@ -61,7 +61,6 @@ export function modelCard(p) {
         history.replaceState(history.state, '', u)
     }
     const place = h('div')
-    const parts = h('div.buttons.look-parts')
     const tiles = h('div.tiles.small')
     const made = h('div.buttons')
     /** What's marked, what can be made of it: as the textures are now. */
@@ -82,15 +81,25 @@ export function modelCard(p) {
         ].filter(Boolean))
     }
     const show = () => {
-        // Its button in the game, beside what's shown of it.
-        parts.replaceChildren(...(worn.icon ? [h('img.bundle-icon', {src: worn.icon, alt: tr('Иконка'), 'data-tip': tr('Иконка'), width: 32, height: 32})] : []), ...(worn.portrait ? [[false, tr('Модель')], [true, tr('Портрет')]] : []).map(([is, name]) =>
-            h('button.small', {type: 'button', 'aria-pressed': String(is === portrait), onclick: () => {
-                portrait = is
-                keep()
-                show()
-            }}, name)))
+        const asked = is => worn.worn + (is && worn.worn.startsWith('post=') ? '&portrait=1' : '')
+        const key = is => is ? worn.portrait : worn.model
+        // The other part (the portrait; it shown large, the model) drawn in
+        // the corner over the animations: pressed, they change places.
+        const other = worn.portrait ? modelViewer(key(!portrait), null, asked(!portrait), {small: true}) : null
+        const name = portrait ? tr('Показать модель') : tr('Показать портрет')
+        const swap = other && h('button.viewer-corner', {type: 'button', 'aria-label': name, 'data-tip': name, onclick: () => {
+            portrait = !portrait
+            keep()
+            show()
+        }}, other)
+        // Its button in the game beside it.
+        const icon = worn.icon && h('img.bundle-icon', {src: worn.icon, alt: tr('Иконка'), 'data-tip': tr('Иконка'), width: 32, height: 32})
+        const corner = swap || icon ? h('div.viewer-corners', {}, swap, icon) : null
         const poster = worn === whole[0] && !portrait && !skins().size ? (p.animation ?? p.preview)?.url : null
-        place.replaceChildren(modelViewer(portrait ? worn.portrait : worn.model, poster, worn.worn + (portrait && worn.worn.startsWith('post=') ? '&portrait=1' : ''), said))
+        place.replaceChildren(modelViewer(key(portrait), poster, asked(portrait), {corner, onSkin: picked => {
+            said(picked)
+            other?.wear()
+        }}))
         said(skins())
     }
     const wear = l => {
@@ -103,5 +112,5 @@ export function modelCard(p) {
     show()
     return h('div.model-card', {},
         looks.length > 1 ? h('section.asset-links.looks', {}, h('h3.text-muted', {}, tr('Образы')), tiles) : null,
-        parts, place, made)
+        place, made)
 }

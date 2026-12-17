@@ -48,7 +48,7 @@ function drawTabs() {
 
 function drawLog() {
     const list = lines.get(shown)
-    log.replaceChildren(...(list?.length ? list.map(line) : [h('p.text-muted', {}, list ? t('Пока тихо: напишите первым.') : t('Загрузка…'))]))
+    log.replaceChildren(...(list?.length ? list.map(line) : [list ? h('p.text-muted', {}, t('Пока тихо: напишите первым.')) : h('div.loading-line', {role: 'progressbar', 'aria-label': t('Загрузка…')})]))
     log.scrollTop = log.scrollHeight
 }
 

@@ -44,7 +44,6 @@ export async function notificationsPage(main) {
         return a
     }
     const empty = () => h('p.text-muted', {}, t('Пока ничего: здесь будет, когда вам ответят или вас упомянут (@имя).'))
-    list.replaceChildren(h('p.text-muted', {}, t('Загрузка…')))
     try {
         const v = await api('notifications')
         list.replaceChildren(...(v.items.length ? v.items.map(item) : [empty()]))

@@ -543,7 +543,9 @@ where
     if let Some(path) = known.filter(|_| !theirs) {
         if let Some(f) = of_shas(std::slice::from_ref(&sha)).await.into_iter().find(|f| f.get_bool("game").unwrap_or(false)) {
             let _ = tokio::fs::remove_file(&tmp).await;
-            return Reply::json(200, json(&f).to_string());
+            let mut v = json(&f);
+            v["mine"] = json!(f.get_str("owner") == Ok(&user));
+            return Reply::json(200, v.to_string());
         }
         name = path.rsplit('\\').next().unwrap_or(path).to_string();
     }

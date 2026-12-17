@@ -5,7 +5,8 @@
 //! `POST /api/bundles/pack {files, fill, icons}`: files uploaded as assets
 //! (the asker's, or a post's), by their names, the only time names say
 //! anything: a model asks for `skin.blp`, the file called so is it
-//! (whatever its folder or extension, as the game looks).
+//! (whatever its folder or extension, as the game looks); one it was
+//! uploaded with (`X-Asset-Files`) before one only called so.
 //!
 //! - an element a model, with its portrait (`X_Portrait.mdx` of `X.mdx`)
 //!   and its icon (`BTN…`: the only one of an only element, else the one
@@ -86,7 +87,10 @@ pub fn apart(items: &[Item], fill: &HashMap<String, String>, icons: &HashMap<Str
         for s in m.slots.iter().flatten() {
             let emitter = s.slot.starts_with('e');
             let from = if emitter { models } else { textures };
-            let here = from.iter().find(|i| stem(&i.name) == stem(&s.name) && i.key != m.key).copied();
+            // The very file it was uploaded with, else by the name (two may
+            // be called alike, in different folders).
+            let exact = from.iter().find(|i| s.key.as_ref() == Some(&i.key));
+            let here = exact.or_else(|| from.iter().find(|i| stem(&i.name) == stem(&s.name) && i.key != m.key)).copied();
             let key = match here {
                 Some(i) => {
                     taken.insert(&i.id);

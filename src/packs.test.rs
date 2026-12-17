@@ -52,3 +52,11 @@ fn skins() {
     let (a, b) = ("a".repeat(64), "B".repeat(64));
     assert_eq!(skin_of(&format!("{a}~{b},x~y,{a}")), [(a, b.to_lowercase())]);
 }
+
+#[test]
+fn the_file_a_model_was_uploaded_with() {
+    let items = [texture("Fire.blp", "game"), texture("fire.blp", "own"), model("a.mdx", "m", &[("0", "Textures\\Fire.blp", Some("game")), ("1", "fire.blp", Some("own"))])];
+    let a = apart(&items, &HashMap::new(), &HashMap::new());
+    assert_eq!(places(&a.elements[0].1), [("0", Some("game")), ("1", Some("own"))]);
+    assert!(a.unused.is_empty(), "{:?}", a.unused);
+}

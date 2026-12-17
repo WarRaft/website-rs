@@ -30,8 +30,8 @@ repository is **public**.
 - **Related:** md-rs (Markdown rules, the server's truth), wc3-host (the
   host bot, built in), discord-rs, wc3-launcher (the lobby's client).
 - **Next:** the asset store's bundles ("Asset store", "Bundles": steps 1
-  and 2 done; 3: the site's part done, not deployed; the extension, MCP
-  and the map's assets file next).
+  and 2 done; 3: the site's part, the extension's and MCP's done, not out;
+  the map's assets file next).
 
 ## Rules
 
@@ -1036,7 +1036,9 @@ To do, in order:
    by the importer.
 3. Bundles made, the card, the map's assets file:
    - on the site: done (2026-12-17, the local site only: not deployed);
-   - in the extension, and by MCP: by the site's `bundles/pack` too;
+   - in the extension (several models picked: a post each or one), and
+     by MCP (`warraft_upload`): done (2026-12-17, not released), by the
+     site's `bundles/pack` too;
    - the map's assets file (`assets.bni`): next after those.
 4. The preview queue by variants; reports and their notes on posts.
 
@@ -1289,8 +1291,8 @@ put in a map and by the launcher.
    with its blob. `GET /api/assets/<key>/alike`: models by shared parts,
    textures by perceptual bits (models: 10% of their parts shared at
    least); a post's page lists the posts with assets alike ("Alike").
-   The extension publishes one (wc3-rs `wc3.publishAsset`: a model with
-   every file it names).
+   The extension publishes them (wc3-rs `wc3.publishAsset`: models with
+   their portraits and every file they name).
 4. Done: a file marked the game's (`game`: `X-Game: 1` on upload or
    `PUT /api/files/<id> {game}`, the right `game_files`): shown, never
    given (`/files/...` 403). Complaints of any post (reports.rs: `POST

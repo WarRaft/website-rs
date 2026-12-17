@@ -95,7 +95,6 @@ export async function games(main) {
         p.set('offset', String(append ? shown : 0))
         p.set('limit', String(Math.max(PAGE, keep)))
         const n = ++asking
-        if (!append && !keep) said.textContent = t('Загрузка…')
         let v
         try {
             v = await api(`maps?${p}`)

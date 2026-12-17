@@ -4,7 +4,7 @@
 // limits (`limits`).
 import {ownHeader} from './user.mjs'
 import {icon} from '../icons.mjs'
-import {h, api, me} from '../dom.mjs'
+import {h, api, me, loading} from '../dom.mjs'
 import {t as tr, locale} from '../i18n.mjs'
 import {meter, size} from './files.mjs'
 import {proposalSays} from './posts.mjs'
@@ -65,7 +65,7 @@ async function bots(main) {
                 const f = file.files[0]
                 if (!f) return
                 try {
-                    const r = await fetch('/api/files', {method: 'POST', headers: {'X-Name': encodeURIComponent(f.name), 'X-As': 'pixels', 'Content-Type': f.type || 'application/octet-stream'}, body: f})
+                    const r = await loading(fetch('/api/files', {method: 'POST', headers: {'X-Name': encodeURIComponent(f.name), 'X-As': 'pixels', 'Content-Type': f.type || 'application/octet-stream'}, body: f}))
                     const up = await r.json()
                     if (!r.ok) throw new Error(up.error || r.statusText)
                     await api(`bots/${b.id}/picture`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({file: up.id})})

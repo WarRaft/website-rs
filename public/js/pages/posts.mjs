@@ -5,7 +5,7 @@ import {icon} from '../icons.mjs'
 import {listHead, chips} from '../list-head.mjs'
 import {chatMap} from '../chat.mjs'
 import {confirmUnder} from '../confirm.mjs'
-import {h, api, me, moreButton} from '../dom.mjs'
+import {h, api, me, moreButton, loading} from '../dom.mjs'
 import {size} from './files.mjs'
 import {t as tr, locale} from '../i18n.mjs'
 import {render, editor} from '../md-dom.mjs'
@@ -851,7 +851,7 @@ function composer(o) {
     // checked first (the limits, what's used), then uploaded, then named
     // in <files>.
     const upload = async file => {
-        status.textContent = tr('Загрузка {name}…', {name: file.name || tr('картинки')})
+        status.textContent = ''
         try {
             const name = file.name || `image.${(file.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`
             // The file's own limit here; what it takes of the user's the
@@ -861,7 +861,7 @@ function composer(o) {
             const max = image ? room.limits.image : room.limits.file
             if (file.size > max) throw new Error(tr(image ? '{name}: {size}, а картинка — до {max}' : '{name}: {size}, а файл — до {max}', {name, size: size(file.size), max: size(max)}))
             // A post's picture is kept as pixels (what it shows).
-            const r = await fetch('/api/files', {method: 'POST', headers: {'X-Name': encodeURIComponent(name), ...(image ? {'X-As': 'pixels'} : isAsset(name) ? {'X-As': 'asset'} : {}), 'Content-Type': file.type || 'application/octet-stream'}, body: file})
+            const r = await loading(fetch('/api/files', {method: 'POST', headers: {'X-Name': encodeURIComponent(name), ...(image ? {'X-As': 'pixels'} : isAsset(name) ? {'X-As': 'asset'} : {}), 'Content-Type': file.type || 'application/octet-stream'}, body: file}))
             const v = await r.json()
             if (!r.ok) throw new Error(v?.error ?? r.statusText)
             // The game's own isn't the user's to post: a model finds it all the same.
