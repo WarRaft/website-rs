@@ -29,7 +29,7 @@ repository is **public**.
   production yet, but **deploy only with the user's OK**.
 - **Related:** md-rs (Markdown rules, the server's truth), wc3-host (the
   host bot, built in), discord-rs, wc3-launcher (the lobby's client).
-- **Next:** the asset store ("`assets.bni`"'s Next: an icon's `DISBTN…`, the
+- **Next:** the asset store ("`assets.bni`"'s Next: the
   bytes a published map names kept for ever; then "Bundles" step 4: the
   previews' queue by variants, reports on posts).
 
@@ -1420,9 +1420,12 @@ hash=5d20…
   `wc3 assets` for a project.
 
 An asset changed (its section in `assets.bni`): the map's data moved to
-its new reference (wc3-rs `server/src/assets.rs` `moved`).
+its new reference (wc3-rs `server/src/assets.rs` `moved`). A texture of
+64×64 has its disabled button where the game asks for it
+(`CommandButtonsDisabled\DISbundle:<hash>`), made as the game's are
+(wc3-build `assets` `disabled_button`).
 
-Next: an icon's disabled one (`DISBTN…`) made of it; the
+Next: the
 bytes a published map's `assets.bni` names kept for ever.
 
 ### Open
