@@ -72,9 +72,13 @@ function filesOf(p) {
     // A map's newest version first, if its own files don't lead to it.
     const newest = p.latest && !(p.files ?? []).some(f => (f.latest ?? f).id === p.latest.id) ? p.latest : null
     if (!p.files?.length && !newest) return null
-    const images = (p.files ?? []).filter(f => f.image)
-    const other = (p.files ?? []).filter(f => !f.image)
-    const row = f => f.game
+    // A closed file (src/closed.rs) a row, an image too: there's nothing to show.
+    const images = (p.files ?? []).filter(f => f.image && !f.closed)
+    const other = (p.files ?? []).filter(f => !f.image || f.closed)
+    const row = f => f.closed
+            // Access closed (a complaint): seen, never given.
+            ? fileCard(f.name, [size(f.size), tr('доступ закрыт')])
+            : f.game
             // The game's: no download (everyone has it in their own game).
             ? fileCard(f.name, [size(f.size), tr('файл игры — только просмотр')])
             : f.latest
@@ -85,6 +89,17 @@ function filesOf(p) {
         newest ? fileCard(newest.name, [size(newest.size), tr('последняя версия {v}', {v: newest.version})], newest.url) : null,
         images.length ? h('div.images', {}, ...images.map(f => h('a', {href: f.url, target: '_blank'}, h('img', {src: f.url, alt: f.name, loading: 'lazy'})))) : null,
         ...(other.length > 10 ? [h('details', {}, h('summary.text-muted', {}, tr('Файлы ({n})', {n: other.length})), ...other.map(row))] : other.map(row)))
+}
+
+/**
+ * Its files' access closed, or opened again, last (src/closed.rs): who,
+ * when, why; nothing if never.
+ */
+function accessOf(p) {
+    const a = p.access
+    if (!a) return null
+    const said = a.closed ? 'Доступ к файлам закрыт {when}, {name}: {why}' : 'Доступ к файлам открыт снова {when}, {name}: {why}'
+    return h('div.md', {}, h(`div.callout.${a.closed ? 'callout-warning' : 'callout-tip'}`, {}, tr(said, {when: when(a.at), name: a.by?.name ?? '?', why: a.why})))
 }
 
 /**
@@ -313,7 +328,7 @@ const hasDraft = reply => sessionStorage.getItem(draftKey({reply})) !== null
 const NEST = 8
 
 /** A post's actions: reply (a form under it), edit (its author's), delete (its author's, or by the right). */
-function actions(p, user, {onReply, onEdit, onPropose, onDeleted}) {
+function actions(p, user, {onReply, onEdit, onPropose, onDeleted, onAccess}) {
     const button = (name, tip, onclick) => h('button.icon-button.small', {type: 'button', 'aria-label': tip, 'data-tip': tip, onclick}, icon(name))
     const del = button('trash', tr('Удалить'), () => {
         // What goes: its title, else its text's start.
@@ -339,10 +354,27 @@ function actions(p, user, {onReply, onEdit, onPropose, onDeleted}) {
             report.classList.add('done')
         },
     }))
+    // Its files closed (a complaint) or opened again (its author allowed
+    // it), by the right `reports` (src/closed.rs).
+    const shut = p.access?.closed === true
+    const access = button('key', shut ? tr('Открыть доступ к файлам') : tr('Закрыть доступ к файлам'), () => confirmUnder(access.closest('.reply-body, article.post'), {
+        question: shut ? tr('Открыть доступ к файлам?') : tr('Закрыть доступ к файлам?'),
+        details: [shut
+            ? tr('Файлы снова можно скачать и смотреть. Напишите, кто разрешил.')
+            : tr('Пост и названия файлов останутся на виду, файлы — на сайте, но скачать и смотреть их нельзя никому. Те же файлы в других постах тоже закроются.')],
+        text: shut ? tr('Кто разрешил') : tr('Почему'),
+        button: {icon: 'key', label: shut ? tr('Открыть') : tr('Закрыть')},
+        action: async why => {
+            await api(`posts/${p.id}/${shut ? 'open' : 'close'}`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({why})})
+            onAccess?.()
+        },
+    }))
+    const files = (p.files ?? []).some(f => !f.game)
     return h('div.actions', {},
         user ? button('reply', tr('Ответить'), onReply) : null,
         p.writers?.includes(user?.id) ? button('edit', tr('Изменить'), onEdit) : user ? button('edit', tr('Предложить правку'), onPropose) : null,
         user?.id === p.author.id || user?.rights?.includes('delete_posts') ? del : null,
+        user?.rights?.includes('reports') && files ? access : null,
         user ? report : null)
 }
 
@@ -413,6 +445,8 @@ function replacing(p) {
  */
 function openInCode(p) {
     if (!p.tags.some(t => t.id === 'model' || t.id === 'texture')) return null
+    // Its assets closed (src/closed.rs): nothing to open or put in a map.
+    if ((p.files ?? []).some(f => f.asset && f.closed)) return null
     const q = new URLSearchParams({site: location.origin, post: p.id})
     return h('div.open-code', {}, h('a.button', {href: `vscode://WarRaft.wc3/open?${q}`}, icon('code'), h('span.label', {}, tr('Открыть в VS Code'))),
         h('a.button', {href: `vscode://WarRaft.wc3/add?${q}`, 'data-tip': tr('Выбранный здесь образ: в assets.bni проекта'), onclick: e => {
@@ -705,9 +739,10 @@ export async function post(main, id) {
         title ? h('div.post-head', {}, h('h1', {}, title), versionBadge(p)) : null,
         p.declaration ? render(`\`\`\`jass\n${p.declaration}\n\`\`\``, {post: p.id}) : null,
         metaRow(h('div.meta.text-muted', {}, byline(p.author), ' · ', when(p.created), edited(p), p.credits?.length ? h('span', {}, ' · ', ...credits(p)) : ''),
-            actions(p, user, {onReply: () => replyUnder(head, p.id, 0), onEdit: () => editIn(head, p), onPropose: () => proposeIn(head, p), onDeleted: () => history.back()})),
+            actions(p, user, {onReply: () => replyUnder(head, p.id, 0), onEdit: () => editIn(head, p), onPropose: () => proposeIn(head, p), onDeleted: () => history.back(), onAccess: () => again()})),
         proposalsOf(p, user, () => again(), byId, openEdit),
         languagesOf(p, user, () => head),
+        accessOf(p),
         pictures(p),
         body && platformBar(body),
         body,
@@ -751,7 +786,7 @@ export async function post(main, id) {
             metaRow(h('div.meta.text-muted', {},
                 byline(t.author), ' · ',
                 h('a.text-muted', {href: `/post/${t.id}`, 'data-tip': tr('Ссылка на этот ответ')}, when(t.created)), edited(t)),
-                actions(t, user, {onReply: () => replyUnder(body, t.id, depth), onEdit: () => editIn(body, t), onPropose: () => proposeIn(body, t), onDeleted: () => again()})),
+                actions(t, user, {onReply: () => replyUnder(body, t.id, depth), onEdit: () => editIn(body, t), onPropose: () => proposeIn(body, t), onDeleted: () => again(), onAccess: () => again()})),
             t.title ? h('div.post-head', {}, h('h4', {}, folded ? h('a', {href: `/post/${t.id}`}, t.title) : t.title), versionBadge(t)) : null,
             content)
         if (folded) {

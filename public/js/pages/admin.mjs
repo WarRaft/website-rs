@@ -122,7 +122,17 @@ async function reports(main) {
             if (r.state === 'open') {
                 const answer = h('input', {type: 'text', placeholder: tr('Что сделано'), maxlength: 2000})
                 const status = h('span.text-muted')
-                const form = h('form.row', {}, answer, h('button', {type: 'submit'}, icon('check'), h('span.label', {}, tr('Закрыть'))), status)
+                // The post's files closed (src/closed.rs), the complaint its why.
+                const shut = r.of && !r.of.deleted ? h('button', {type: 'button', onclick: async () => {
+                    try {
+                        const got = await api(`posts/${r.post}/close`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({why: r.why})})
+                        status.textContent = tr('Закрыто файлов: {n}', {n: got.closed})
+                        if (!answer.value) answer.value = tr('Доступ к файлам закрыт')
+                    } catch (err) {
+                        status.textContent = err.message
+                    }
+                }}, icon('key'), h('span.label', {}, tr('Закрыть доступ к файлам'))) : null
+                const form = h('form.row', {}, answer, h('button', {type: 'submit'}, icon('check'), h('span.label', {}, tr('Закрыть'))), shut, status)
                 form.addEventListener('submit', async e => {
                     e.preventDefault()
                     try {

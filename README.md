@@ -1129,7 +1129,7 @@ not whole, but a run with it changes nothing.
 - **A file lives while something is made of it** (`assets::used`: a
   bundle, a deleted post's that may be restored, a model's upload): its
   last upload deleted, it's the site's (`kept`), gone by the sweep once
-  nothing is. Not yet: taking one down for a complaint whatever uses it.
+  nothing is. A complaint closes it (closed.rs), never takes it away.
 - **The game's model in one's own textures** is one's own upload (its
   dressing is), marked the game's: never given out, takes no room.
 - **Models kept the old way are moved at start** (`assets::start`,
@@ -1326,6 +1326,14 @@ put in a map and by the launcher.
    given (`/files/...` 403). Complaints of any post (reports.rs: `POST
    /api/posts/<id>/report {why}`, one open a user's a post); the right
    `reports` sees and closes them ("Administration"), gone with the post.
+   Access closed (closed.rs, the right `reports`: `POST
+   /api/posts/<id>/close {why}`, `/open {why}`; a complaint's button
+   "Close access to the files", the post's key button, MCP `file_access`):
+   the post's files' blobs in `closed` (by SHA-256, so the same bytes in
+   any post), refused with 403 by `/files/...`, `/api/assets/<key>`, the
+   viewer (`/api/assets/<key>/view`) and a hosted game; the file JSON's
+   `closed`, the post's `access` (closed or opened, who, when, why) shown
+   above it; previews and texture tiles stay; Cloudflare's copies purged.
 5. 1.26a's unit and doodad models and the textures they name put in
    (`import-game.sh`, examples/import_game: a bot with `game_files`
    and `files`; each the game's, exempt, a post an element ("Bundles"),

@@ -40,6 +40,10 @@ pub async fn view(req: &Req, key: &str) -> Reply {
     if !is_key(key) {
         return Reply::error(404, "no such model");
     }
+    // Access closed (closed.rs): what it is isn't drawn either.
+    if crate::closed::is(key).await {
+        return crate::closed::reply();
+    }
     // (`portrait`: its first Portrait animation.)
     let seq: i64 = req.query("seq").and_then(|s| if s == "portrait" { Some(PORTRAIT) } else { s.parse().ok() }).unwrap_or(-1);
     // What it's dressed in: an upload's, a post's bundle's, else as usual.

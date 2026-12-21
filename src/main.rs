@@ -5,6 +5,7 @@ mod bot;
 mod bots;
 mod bundles;
 mod chat;
+mod closed;
 mod hidden;
 mod maps;
 mod code;
@@ -237,6 +238,8 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
             (&Method::GET, Some((id, rev))) if rev.starts_with("rev/") => history::one(req, id, &rev["rev/".len()..]).await,
             (&Method::POST, Some((id, "restore"))) if json => history::restore(req, id).await,
             (&Method::POST, Some((id, "report"))) if json => reports::create(req, id).await,
+            (&Method::POST, Some((id, "close"))) if json => closed::close(req, id).await,
+            (&Method::POST, Some((id, "open"))) if json => closed::open(req, id).await,
             (_, Some(_)) => Reply::error(404, "not found"),
             (&Method::GET, None) => posts::one(req, &p["posts/".len()..]).await,
             (&Method::DELETE, None) => posts::delete(req, &p["posts/".len()..]).await,
@@ -284,6 +287,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         said("files' indexes", files::indexes(&db).await);
         said("assets' indexes", assets::indexes(&db).await);
         said("reports' indexes", reports::indexes(&db).await);
+        said("closed files' indexes", closed::indexes(&db).await);
         said("notifications' indexes", notify::indexes(&db).await);
         said("authors' indexes", authors::indexes(&db).await);
         said("proposals' indexes", proposals::indexes(&db).await);

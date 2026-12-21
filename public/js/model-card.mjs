@@ -61,6 +61,8 @@ export function modelCard(p) {
         history.replaceState(history.state, '', u)
     }
     const place = h('div')
+    // Its files' access closed (src/closed.rs): not drawn, its preview only.
+    const shut = new Set((p.files ?? []).filter(f => f.closed && f.asset).map(f => f.asset))
     const tiles = h('div.tiles.small')
     const made = h('div.buttons')
     /** What's marked, what can be made of it: as the textures are now. */
@@ -81,6 +83,13 @@ export function modelCard(p) {
         ].filter(Boolean))
     }
     const show = () => {
+        if (shut.has(worn.model)) {
+            const still = (p.animation ?? p.preview)?.url
+            place.replaceChildren(h('div.map-pictures', {},
+                still ? h('figure.map-picture', {}, h('img', {src: still, alt: tr('Превью'), width: 256, height: 256, loading: 'lazy'})) : null,
+                h('p.text-muted', {}, tr('Доступ к файлам закрыт: модель не показывается.'))))
+            return said(skins())
+        }
         // A model with no portrait of its own is shown as one by its own
         // Portrait animation, as the game shows it.
         const asked = is => worn.worn + (is && worn.portrait && worn.worn.startsWith('post=') ? '&portrait=1' : '')

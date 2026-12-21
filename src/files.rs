@@ -962,6 +962,10 @@ pub async fn serve(path: &str) -> Reply {
         return Reply::new(403, "text/plain", "the game's file: in your own Warcraft III").header("Cache-Control", "no-store".into());
     }
     let (Ok(sha), Ok(kind)) = (f.get_str("sha256"), f.get_str("type")) else { return Reply::new(404, "text/plain", "") };
+    // Access closed (closed.rs): kept, given to no one.
+    if crate::closed::is(sha).await {
+        return crate::closed::reply();
+    }
     // A model of the store (kept without paths): those of this upload written in.
     let given = if f.contains_key("slots") {
         let (at, slots) = (path_of(sha), crate::assets::slots_of(&f));
@@ -1023,9 +1027,13 @@ pub async fn picture(id: &str, user: &crate::roles::User) -> Result<String, Repl
 pub async fn json_of(ids: &[Bson]) -> Vec<Value> {
     let ids: Vec<String> = ids.iter().filter_map(Bson::as_str).map(String::from).collect();
     let found = by_ids(&ids).await;
+    // Access closed (closed.rs): shown, never given.
+    let shas: Vec<String> = found.iter().filter_map(|f| f.get_str("sha256").ok().map(String::from)).collect();
+    let shut = crate::closed::of(&shas).await;
     let mut out = Vec::new();
     for f in ids.iter().filter_map(|id| found.iter().find(|f| f.get_str("_id").ok() == Some(id.as_str()))) {
         let mut j = json(f);
+        j["closed"] = f.get_str("sha256").is_ok_and(|s| shut.contains(s)).into();
         if f.contains_key("replaced_by")
             && let Some(n) = newest(f.clone()).await
         {
@@ -1039,7 +1047,7 @@ pub async fn json_of(ids: &[Bson]) -> Vec<Value> {
 /// Cloudflare's copies of these URLs dropped: `CLOUDFLARE_ZONE_ID`, and
 /// `CLOUDFLARE_TOKEN` a token that may purge that zone's cache (without
 /// them nothing: no Cloudflare in front).
-async fn purge(urls: Vec<String>) {
+pub async fn purge(urls: Vec<String>) {
     let (Ok(zone), Ok(token)) = (std::env::var("CLOUDFLARE_ZONE_ID"), std::env::var("CLOUDFLARE_TOKEN")) else { return };
     let sent = reqwest::Client::new()
         .post(format!("https://api.cloudflare.com/client/v4/zones/{zone}/purge_cache"))

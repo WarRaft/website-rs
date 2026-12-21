@@ -399,6 +399,9 @@ pub async fn create(req: &Req) -> Reply {
         return Reply::error(400, "not a map (.w3x, .w3m)");
     }
     let Ok(sha) = f.get_str("sha256") else { return Reply::error(500, "the file's bytes") };
+    if crate::closed::is(sha).await {
+        return crate::closed::reply();
+    }
     let path = crate::files::path_of(sha);
     let owner_name = user_name(&user).await;
     let map_post = crate::posts::map_of_file(file).await;

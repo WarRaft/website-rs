@@ -66,7 +66,10 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
         }
     }
     let mut out = Vec::new();
+    // Its files' access closed or opened, last (closed.rs).
+    let mut access = Vec::new();
     for p in &list {
+        access.push(crate::closed::access_json(p).await);
         // A map's pictures with its files, then taken apart by id.
         let mut ids = p.get_array("files").cloned().unwrap_or_default();
         let pictures: Vec<Option<String>> = ["preview", "minimap"].iter().map(|k| p.get_str(k).ok().map(String::from)).collect();
@@ -116,9 +119,11 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
         out.push((all, preview, minimap, animation, latest, crate::authors::writers(p).await, used_in, native.map(|(_, d)| d)));
     }
     let mut out = out.into_iter();
+    let mut access = access.into_iter();
     Value::Array(
         list.iter()
             .map(|p| {
+                let access = access.next().unwrap_or_default();
                 let (files, preview, minimap, animation, latest, writers, used_in, native) = out.next().unwrap_or_default();
                 let author = p.get_str("author").unwrap_or("");
                 json!({
@@ -138,6 +143,8 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
                     "text": p.get_str("text").unwrap_or(""),
                     "tags": p.get_array("tags").map(|a| a.iter().filter_map(Bson::as_str).map(|t| crate::tags::json(t, &tag_names)).collect::<Vec<_>>()).unwrap_or_default(),
                     "files": files,
+                    // Its files' access closed or opened again, last (closed.rs).
+                    "access": access,
                     "preview": preview,
                     "minimap": minimap,
                     // A model's preview going round (previews.rs).

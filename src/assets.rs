@@ -160,6 +160,9 @@ pub async fn serve(key: &str) -> crate::http::Reply {
     if crate::game_files::path(key).is_some() || crate::files::is_game(key).await {
         return Reply::error(403, "the game's file: in your own Warcraft III");
     }
+    if crate::closed::is(key).await {
+        return crate::closed::reply();
+    }
     if record(key).await.is_none() {
         return none();
     }

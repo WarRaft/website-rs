@@ -34,6 +34,7 @@ const INSTRUCTIONS_ME: &str = "WarRaft (warraft.org): Warcraft III maps, models,
 Reading: search_posts, get_post (with the post's source and rev, to edit it), list_tags, search_authors, get_author. \
 Writing as the user: create_post (a post, or an answer with reply_to), edit_post (the whole source, with the rev get_post gave), replace_in_post (parts of it: old → new), \
 delete_post, upload_image (a picture for a post, then given to create_post's images), my_files (their files and room), delete_file; a post's history: post_history, get_revision (a version's source and diff; put back with edit_post), deleted_posts and restore_post (kept 30 days). \
+file_access (the right reports): a post's files closed (a complaint: kept and shown, given to no one) or opened again (its author allowed it). \
 Others' posts: propose (tags, authors), propose_edit (a new text); proposals lists what's proposed to the user (or to one post), decide_proposal accepts or rejects (or votes), take_edit takes some of an edit's changes into a post: deciding is the post's writers' or by the rights whoami gives (those the user gave this connection). \
 proposals_waiting in an answer is how many proposals wait for the user's decision (to_me: to their posts; by_right: to others', by their rights): tell the user, and when they ask, read each (proposals) and decide it. \
 Maps and other big files are published from VS Code (the WarRaft extension), not here. \
@@ -117,6 +118,17 @@ fn write_tools() -> Value {
             "title": "Delete a WarRaft post",
             "description": "The user's own post deleted (its answers stay). `into`: what it had is in another of the user's posts now; its address and its answers lead there. Only when the user asked for it.",
             "inputSchema": { "type": "object", "properties": { "id": { "type": "string" }, "into": { "type": "string", "description": "The post it is in now (its id)" } }, "required": ["id"] },
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": true },
+        },
+        {
+            "name": "file_access",
+            "title": "Close or open a WarRaft post's files",
+            "description": "By the right reports (whoami): a post's files closed, saying why (a complaint of its rights' holder): the post and the files' names stay seen, marked closed, their bytes given to no one (downloads, the viewer, maps' assets) but kept; or opened again (`close` false), saying who allowed it (its author). Closed by their bytes: the same file in any post too. Only when the user asked for it.",
+            "inputSchema": { "type": "object", "properties": {
+                "id": { "type": "string", "description": "The post's id" },
+                "close": { "type": "boolean", "description": "true: closed; false: opened again" },
+                "why": { "type": "string", "description": "Why (the complaint; who allowed it)" }
+            }, "required": ["id", "close", "why"] },
             "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": true },
         },
         {
@@ -577,6 +589,8 @@ fn post(p: &Value, site: &str, whole: bool) -> Value {
             // Its own link (a replaced version's leads to the newest).
             "url": format!("{site}{}", f["url"].as_str().unwrap_or("")),
             "replaced_by_version": f["latest"]["version"],
+            // Access closed (a complaint): shown, never given.
+            "closed": f["closed"].as_bool().unwrap_or(false),
         })
     };
     // The text without its elements (they're the fields above).
@@ -597,6 +611,8 @@ fn post(p: &Value, site: &str, whole: bool) -> Value {
         "files": p["files"].as_array().map(|f| f.iter().filter(|f| !f["image"].as_bool().unwrap_or(false)).map(file).collect::<Vec<_>>()),
         "images": p["files"].as_array().map(|f| f.iter().filter(|f| f["image"].as_bool().unwrap_or(false)).map(|f| json!({ "id": f["id"], "name": f["name"], "url": format!("{site}{}", f["url"].as_str().unwrap_or("")) })).collect::<Vec<_>>()),
         "preview": p["preview"]["url"].as_str().map(|u| format!("{site}{u}")),
+        // Its files closed or opened again, last: who, when, why.
+        "access": p["access"],
         "answers": p["answers"],
         "text": text,
         "text_cut": !whole && text.chars().count() < body.trim().chars().count(),
@@ -788,6 +804,12 @@ async fn call(name: &str, args: &Value, site: &str, who: As<'_>) -> Result<Value
                 return Err(v["error"].as_str().unwrap_or("failed").to_string());
             }
             Ok(json!({ "id": v["id"], "name": v["name"], "url": format!("{site}{}", v["url"].as_str().unwrap_or("")), "size": v["size"], "took_of_room": v["charged"] }))
+        }
+        "file_access" => {
+            let id = post_id("id")?;
+            let close = args["close"].as_bool().ok_or("close: true or false")?;
+            let r = send(hyper::Method::POST, &format!("posts/{id}/{}", if close { "close" } else { "open" }), &json!({ "why": s("why") }), who).await?;
+            Ok(json!({ "id": id, "done": r, "url": format!("{site}/post/{id}") }))
         }
         "deleted_posts" => Ok(json!({ "note": NOTE, "posts": ask("deleted-posts", &[], who).await? })),
         "restore_post" => {
