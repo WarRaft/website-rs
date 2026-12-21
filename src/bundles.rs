@@ -35,7 +35,7 @@ use serde_json::{Value, json};
 use crate::assets::Slot;
 
 /// The most bundles a post has, the most lines one has.
-const BUNDLES_MAX: usize = 50;
+const BUNDLES_MAX: usize = 100;
 const LINES_MAX: usize = 2000;
 
 #[derive(Debug, Default, Clone, PartialEq)]
