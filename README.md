@@ -965,7 +965,7 @@ as they like; the store is apart, and has only what's been marked up.
   what may be it offered with pictures (the user's own uploads first).
 - **A file lives while a bundle has it.** Its owner deleting it takes it
   from their files; the bytes stay for the others, at the site's cost.
-  Taken down by a complaint: gone, and what used it says so.
+  Taken down by a complaint: closed, not gone (below).
 - **A texture's other mips are checked on upload:** its key sees the
   first only, so the first to send it could leave everyone a file with
   broken ones under it.
@@ -1245,6 +1245,19 @@ put in a map and by the launcher.
   The game's files get no download button: a preview only.
 - **Complaints:** a button on every post and file; the right
   `reports` sees them all and decides.
+- **A complaint closes a file, never hides it** (decided 2026-12-21):
+  the post and its files' names, sizes, previews and authors stay seen,
+  each closed file marked "access closed" with why (who complained,
+  when), its bytes given to no one (`/files/...` 403, the viewer, the
+  extension, `asset_add` all told so) but kept. Opened again by the
+  right `reports` when the author allows it (a note of who and when on
+  the post): an author can give a pack that a store sells (Unity's
+  Asset Store isn't its owner), so nothing is deleted.
+- **Where it came from and its license, as tags first:**
+  `unity-asset-store`, `license-unknown` ... (any source's: Hive, XGM,
+  another game), found by the tag search; a post's fields with a badge
+  later. Posted with them, a store's pack is easy to find, the owner's
+  complaint closing all of it at once.
 - **The game's files' bytes are the store's, never given out:** a
   preview only (taken off if a complaint asks), no download. The
   launcher, a compatible build and wc3-rs fill a game file's hash from
