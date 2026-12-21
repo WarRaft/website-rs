@@ -5,7 +5,8 @@
 # (On the server: /admin, "Боты".)
 set -euo pipefail
 cd "$(dirname "$0")"
+. ./target-dir.sh
 [ $# -ge 1 ] || { echo "./new-bot.sh <name>" >&2; exit 1; }
 . ./local.env.sh
 cargo build --release
-exec target/release/warraft new-bot "$@"
+exec "$built/release/warraft" new-bot "$@"

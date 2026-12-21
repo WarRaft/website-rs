@@ -19,6 +19,7 @@
 # systemd service, default WarRaft).
 set -euo pipefail
 cd "$(dirname "$0")"
+. ./target-dir.sh
 
 HOST="${WARRAFT_HOST:-warraft}"
 DIR="${WARRAFT_DIR:-/var/www/html/warraft}"
@@ -34,7 +35,7 @@ SSH="ssh -o BatchMode=yes -o StrictHostKeyChecking=yes"
 $SSH "$HOST" "mkdir -p '$DIR/bin' '$DIR/public'"
 # The binary sent beside the old one, then put in its place at once (a
 # rename: the running one isn't touched till the restart).
-rsync -a --no-owner --no-group -e "$SSH" target/x86_64-unknown-linux-musl/release/warraft "$HOST:$DIR/bin/warraft-linux.new"
+rsync -a --no-owner --no-group -e "$SSH" "$built/x86_64-unknown-linux-musl/release/warraft" "$HOST:$DIR/bin/warraft-linux.new"
 # public/ as it goes out: index.html's version /0/ a new number (nginx
 # takes it off, as the venus sites' /flutter/<n>/): every file's address
 # new, so browsers and Cloudflare keep them for ever.
