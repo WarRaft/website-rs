@@ -9,8 +9,16 @@
 //! (`claimed`: who, when) so two makers don't make the same; a mark older
 //! than [`CLAIM_MINUTES`] is free again (a maker gone). One that couldn't
 //! be made is marked so (`preview_failed`: why), not handed out again.
-//! For now the game's models only (known by their keys, game_files.rs:
-//! the maker's game has its files).
+//! The game's models (known by their keys, game_files.rs: the maker's
+//! game has their files, `gamepath`) and users' (`model`: the model with
+//! its textures' paths written in, `textures`: each one's path and key,
+//! downloaded beside it, the game's from the maker's game). Closed ones
+//! (closed.rs) aren't handed out.
+//!
+//! A post's own (`?post=<id>`, as a model is published: wc3-mcp's
+//! `warraft_previews` after `create_post`): its models without one, for
+//! the right or the post's writers (their own models: who claims one
+//! keeps its preview, the right not needed).
 //!
 //! A preview to be made again (the viewer drawing it better) is marked
 //! `preview_stale` (POST /api/previews/redo): handed out as one without,
@@ -29,17 +37,30 @@ fn assets() -> Option<mongodb::Collection<Document>> {
 
 /// GET /api/previews/claim?n=1..8 (`previews`): models without a preview,
 /// each marked taken by the asker, and how many are left without one
-/// (those taken too): `{models: [{key, post, gamepath}], left}` (none
+/// (those taken too): `{models: [{key, post, name, gamepath} | {key,
+/// post, name, model, textures: [{path, key, game}]}], left}` (none
 /// left: no models).
 pub async fn claim(req: &Req) -> Reply {
-    let me = match crate::roles::need(req, Right::Previews).await {
-        Ok(u) => u,
-        Err(r) => return r,
-    };
+    let Some(me) = crate::roles::user(req).await else { return Reply::error(401, "sign in") };
     let n: usize = req.query("n").and_then(|s| s.parse().ok()).unwrap_or(1).clamp(1, 8);
     let (Some(db), Some(a)) = (crate::db(), assets()) else { return Reply::json(200, r#"{"models":[],"left":0}"#.into()) };
-    // The game's models: their keys (a file of the game's kept as an asset: its blob's).
-    let game: Vec<Bson> = db.collection::<Document>("file").distinct("sha256", doc! { "game": true, "as": "asset", "gone": { "$ne": true } }).await.unwrap_or_default();
+    // A post's own models: its writers' too.
+    let only: Option<Vec<String>> = match req.query("post") {
+        Some(id) => {
+            let Ok(oid) = mongodb::bson::oid::ObjectId::parse_str(&id) else { return Reply::error(404, "no such post") };
+            let Ok(Some(p)) = db.collection::<Document>("post").find_one(doc! { "_id": oid, "deleted": { "$exists": false } }).await else { return Reply::error(404, "no such post") };
+            if !me.can(Right::Previews) && !crate::authors::writers(&p).await.contains(&me.id) {
+                return Reply::error(403, "the post's writers' or the right previews");
+            }
+            Some(models_of(&p).await)
+        }
+        None => None,
+    };
+    if only.is_none() && !me.can(Right::Previews) {
+        return Reply::error(403, "the right previews");
+    }
+    // Closed (closed.rs): none of them.
+    let shut: Vec<Bson> = db.collection::<Document>("closed").distinct("_id", doc! {}).await.unwrap_or_default();
     let stale = DateTime::from_millis(DateTime::now().timestamp_millis() - CLAIM_MINUTES * 60_000);
     let free = doc! {
         "kind": "model", "preview_failed": { "$exists": false },
@@ -54,26 +75,57 @@ pub async fn claim(req: &Req) -> Reply {
             break;
         }
         let mut f = free.clone();
-        f.insert("_id", doc! { "$in": &game });
+        match &only {
+            Some(keys) => f.insert("_id", doc! { "$in": keys, "$nin": &shut }),
+            None => f.insert("_id", doc! { "$nin": &shut }),
+        };
         let got = a.find_one_and_update(f, doc! { "$set": { "claimed": { "by": &me.id, "at": DateTime::now() } } }).await;
         let Ok(Some(asset)) = got else { break };
         let Ok(key) = asset.get_str("_id") else { continue };
         match post_of(key).await {
-            Some((post, gamepath)) => out.push(serde_json::json!({ "key": key, "post": post, "gamepath": gamepath })),
+            Some(m) => out.push(m),
             None => {
                 let _ = a.update_one(doc! { "_id": key }, doc! { "$set": { "preview_failed": "no post" }, "$unset": { "claimed": "" } }).await;
             }
         }
     }
-    let left = a.count_documents(doc! { "_id": { "$in": &game }, "kind": "model", "preview_failed": { "$exists": false }, "$or": [{ "preview": { "$exists": false } }, { "preview_stale": true }] }).await.unwrap_or(0);
+    let ids = match &only {
+        Some(keys) => doc! { "$in": keys, "$nin": &shut },
+        None => doc! { "$nin": &shut },
+    };
+    let left = a.count_documents(doc! { "_id": ids, "kind": "model", "preview_failed": { "$exists": false }, "$or": [{ "preview": { "$exists": false } }, { "preview_stale": true }] }).await.unwrap_or(0);
     Reply::json(200, serde_json::json!({ "models": out, "left": left }).to_string())
 }
 
-/// The post of the game's model `key` (its file's), and its path in the game.
-async fn post_of(key: &str) -> Option<(String, String)> {
-    let path = crate::game_files::path(key)?.to_string();
+/// A post's models: its bundles' (their portraits too) and its model files'.
+async fn models_of(p: &Document) -> Vec<String> {
+    let mut keys: Vec<String> = crate::bundles::of_post(p).iter().flat_map(|b| [b.model.clone(), b.portrait.clone()]).flatten().collect();
+    let ids: Vec<String> = p.get_array("files").into_iter().flatten().filter_map(Bson::as_str).map(String::from).collect();
+    keys.extend(crate::files::by_ids(&ids).await.iter().filter(|f| f.get_str("as") == Ok("asset")).filter(|f| f.get_str("name").is_ok_and(|n| { let n = n.to_ascii_lowercase(); n.ends_with(".mdx") || n.ends_with(".mdl") })).filter_map(|f| f.get_str("sha256").ok().map(String::from)));
+    keys.sort();
+    keys.dedup();
+    keys
+}
+
+/// The model `key` as a maker draws it: its post (none: not drawn), its
+/// name; the game's its path in the game, a user's where its bytes are
+/// (with its textures' paths written in, assets.rs `given`) and its
+/// textures' (the game's: in the maker's game).
+async fn post_of(key: &str) -> Option<serde_json::Value> {
     let (post, ..) = crate::assets::posts_of(&[key.to_string()]).await.remove(key)?;
-    Some((post, path))
+    let name = crate::files::of_shas(&[key.to_string()]).await.first().and_then(|f| f.get_str("name").ok().map(String::from)).unwrap_or_else(|| format!("{key}.mdx"));
+    if let Some(path) = crate::game_files::path(key) {
+        return Some(serde_json::json!({ "key": key, "post": post, "name": name, "gamepath": path }));
+    }
+    let textures: Vec<serde_json::Value> = crate::bundles::usual(key)
+        .await
+        .iter()
+        .filter_map(|s| {
+            let k = s.key.as_deref()?;
+            Some(serde_json::json!({ "path": s.path(), "key": k, "game": crate::game_files::path(k).is_some() }))
+        })
+        .collect();
+    Some(serde_json::json!({ "key": key, "post": post, "name": name, "model": format!("/api/assets/{key}/given"), "textures": textures }))
 }
 
 /// PUT /api/previews/<key> (`previews`; JSON `{still, animation}`: ids
@@ -87,12 +139,13 @@ pub async fn put(req: &Req, key: &str) -> Reply {
         animation: Option<String>,
         failed: Option<String>,
     }
-    let me = match crate::roles::need(req, Right::Previews).await {
-        Ok(u) => u,
-        Err(r) => return r,
-    };
+    let Some(me) = crate::roles::user(req).await else { return Reply::error(401, "sign in") };
     let Ok(ask) = serde_json::from_slice::<Ask>(&req.body) else { return Reply::error(400, "{still, animation} or {failed}") };
     let (Some(db), Some(a)) = (crate::db(), assets()) else { return Reply::error(503, "no database") };
+    // The right, else the one who claimed it (a post's writer: claim).
+    if !me.can(Right::Previews) && !matches!(a.find_one(doc! { "_id": key, "claimed.by": &me.id }).await, Ok(Some(_))) {
+        return Reply::error(403, "the right previews, or claimed by you");
+    }
     if let Some(why) = ask.failed {
         let why: String = why.chars().take(300).collect();
         return match a.update_one(doc! { "_id": key, "kind": "model" }, doc! { "$set": { "preview_failed": why }, "$unset": { "claimed": "" } }).await {

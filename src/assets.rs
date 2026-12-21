@@ -174,6 +174,27 @@ pub async fn serve(key: &str) -> crate::http::Reply {
         .header("Content-Security-Policy", "default-src 'none'; sandbox".into())
 }
 
+/// GET /api/assets/<key>/given: a model as a preview's maker draws it
+/// (previews.rs): its textures' paths written in, as it's usually worn
+/// (bundles.rs `usual`). Never the game's or a closed one.
+pub async fn serve_given(key: &str) -> crate::http::Reply {
+    use crate::http::Reply;
+    let none = || Reply::error(404, "no such model");
+    if !crate::files::is_sha(key) || !record(key).await.is_some_and(|r| r.get_str("kind") == Ok("model")) {
+        return none();
+    }
+    if crate::game_files::path(key).is_some() || crate::files::is_game(key).await {
+        return Reply::error(403, "the game's file: in your own Warcraft III");
+    }
+    if crate::closed::is(key).await {
+        return crate::closed::reply();
+    }
+    let slots = crate::bundles::usual(key).await;
+    let at = crate::files::path_of(key);
+    let Ok(Some(bytes)) = tokio::task::spawn_blocking(move || std::fs::read(at).ok().and_then(|b| given(&b, &slots))).await else { return none() };
+    Reply::new(200, "application/octet-stream", bytes).header("Content-Disposition", "attachment".into()).header("Cache-Control", "no-cache".into())
+}
+
 /// Whether `ext` is an asset's (a texture's, a model's).
 pub fn is_asset_ext(ext: &str) -> bool {
     matches!(ext, "blp" | "tga" | "dds" | "mdx" | "mdl")

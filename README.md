@@ -1028,8 +1028,7 @@ their posts. The old posts' addresses lead to the new ones.
 **Previews and reports**
 
 - **A preview is a variant's** (the looks are the textures'). The right
-  is `previews`. The queue is the variants without one, users' too (the
-  game's models only now), and one may be marked to be made again (all
+  is `previews`. The queue is the variants without one, users' too, and one may be marked to be made again (all
   at once only now).
 - **The sanity test's report is a model's**, a table of its own by the
   model's key: the test's version (a newer test: to be made again),
@@ -1370,8 +1369,12 @@ put in a map and by the launcher.
    (`claimed`, free again after 10 minutes), and keeps what's sent (`PUT
    /api/previews/<key> {still, animation}` or `{failed}`; the files
    `technical`, no one's room) on the asset: every post of the
-   model shows them (a card's thumbnail goes round while hovered). The
-   game's models only for now. `POST /api/previews/redo` (`previews`)
+   model shows them (a card's thumbnail goes round while hovered). Users'
+   too: `model` (`/api/assets/<key>/given`, its textures' paths written
+   in) and `textures` handed out instead of `gamepath`; a post's own
+   (`?post=`: its writers claim them without the right and keep what they
+   claimed; wc3-mcp `warraft_previews` after a model is published);
+   closed ones never. `POST /api/previews/redo` (`previews`)
    marks every preview to be made again (`preview_stale`; those that
    failed tried again): handed out like those without, the old one shown
    till its new one comes, then its files gone.
