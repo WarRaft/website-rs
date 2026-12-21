@@ -370,14 +370,28 @@ pub async fn dressed(b: &Bundle, portrait: bool) -> Option<(String, Vec<Slot>)> 
 }
 
 /// A post's bundles for its page: each as it's said, and what its models
-/// wear (`textures`, `portrait_textures`: assets.rs `textures_of`).
+/// wear (`textures`, `portrait_textures`: assets.rs `textures_of`); its
+/// model's `preview` (previews.rs: drawn as it's usually worn, so not of
+/// a bundle that wears it otherwise).
 pub async fn json(p: &Document) -> Value {
     let mut out = Vec::new();
-    for b in of_post(p) {
+    let bundles = of_post(p);
+    let models: Vec<String> = bundles.iter().filter_map(|b| b.model.clone()).collect();
+    let made = crate::previews::of(&models).await;
+    let stills: Vec<Bson> = made.values().map(|(still, _)| Bson::String(still.clone())).collect();
+    let stills = crate::files::json_of(&stills).await;
+    let worn = |slots: &[Slot]| slots.iter().map(|s| (s.slot.clone(), s.key.clone())).collect::<std::collections::BTreeMap<_, _>>();
+    for b in bundles {
         let mut v = json!({ "name": b.name, "model": b.model, "portrait": b.portrait, "icon": b.icon });
         for (portrait, to) in [(false, "textures"), (true, "portrait_textures")] {
             if let Some((_, slots)) = dressed(&b, portrait).await {
                 v[to] = json!(crate::assets::textures_of(&slots).await);
+                if !portrait
+                    && let Some((key, (still, _))) = b.model.as_ref().and_then(|k| made.get_key_value(k))
+                    && worn(&slots) == worn(&usual(key).await)
+                {
+                    v["preview"] = stills.iter().find(|f| f["id"].as_str() == Some(still)).map_or(Value::Null, |f| f["url"].clone());
+                }
             }
         }
         if let Some(k) = &b.icon {

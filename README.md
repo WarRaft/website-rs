@@ -1369,7 +1369,9 @@ put in a map and by the launcher.
    (`claimed`, free again after 10 minutes), and keeps what's sent (`PUT
    /api/previews/<key> {still, animation}` or `{failed}`; the files
    `technical`, no one's room) on the asset: every post of the
-   model shows them (a card's thumbnail goes round while hovered). Users'
+   model shows them (a card's thumbnail goes round while hovered), each
+   of its looks its own model's (`bundles[].preview`; its icon first; none
+   for a look dressed otherwise than its preview). Users'
    too: `model` (`/api/assets/<key>/given`, its textures' paths written
    in) and `textures` handed out instead of `gamepath`; a post's own
    (`?post=`: its writers claim them without the right and keep what they

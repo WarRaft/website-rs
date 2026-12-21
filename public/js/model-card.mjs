@@ -20,7 +20,7 @@ const same = (map, swaps) => map.size === swaps.length && swaps.every(([a, b]) =
  */
 function looksOf(p) {
     const own = (p.bundles ?? []).map((b, n) => ({...b, n})).filter(b => b.model).map(b => ({
-        id: String(b.n), name: b.name ?? p.title ?? '…', picture: b.icon_picture, icon: b.icon_picture, model: b.model, portrait: b.portrait, worn: `post=${p.id}&bundle=${b.n}`, swaps: [], textures: [...b.textures ?? [], ...b.portrait_textures ?? []],
+        id: String(b.n), name: b.name ?? p.title ?? '…', picture: b.icon_picture ?? b.preview, icon: b.icon_picture, model: b.model, portrait: b.portrait, worn: `post=${p.id}&bundle=${b.n}`, swaps: [], textures: [...b.textures ?? [], ...b.portrait_textures ?? []],
     }))
     if (!own.length) {
         const f = p.files?.find(f => f.asset && /\.(mdx|mdl)$/i.test(f.name))
