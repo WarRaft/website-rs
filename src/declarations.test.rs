@@ -25,6 +25,7 @@ fn code_names() {
     let t = "Text `CreateUnit` and `x`.\n```jass\ncall KillUnit(u) // RemoveUnit\nset s = \"GetOwningPlayer\"\nset r = 'hfoo'\n```\n```text\nNotCode\n```";
     assert_eq!(idents(t), ["CreateUnit", "call", "KillUnit", "set"]);
     assert_eq!(idents("> [!NOTE]\n> ```jass\n> call KillUnit(u)\n> ```"), ["call", "KillUnit"]);
+    assert_eq!(idents("```angelscript\ni--; Jass::KillUnit(u1); // RemoveUnit\n```\n```lua\nlocal a1 = b1 -- RemoveUnit\n```"), ["Jass", "KillUnit", "u1", "local", "a1", "b1"]);
 }
 
 #[test]

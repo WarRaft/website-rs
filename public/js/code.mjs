@@ -1,4 +1,4 @@
-// Code in posts: ```jass (vjass, zinc) and ```lua blocks coloured (its
+// Code in posts: ```jass (vjass, zinc), ```lua and ```angelscript (as) blocks coloured (its
 // words, strings, numbers, comments), and the names a post describes
 // (`<declaration>`: src/declarations.rs) made links to it, its declaration their
 // tip: in those blocks, and an `inline` code that is one name. The
@@ -14,11 +14,40 @@ const JASS_TYPES = new Set('nothing integer real boolean string code handle this
 const JASS_VALUES = new Set('true false null this'.split(' '))
 const LUA = new Set(`and break do else elseif end for function goto if in local not or repeat return then until while`.split(/\s+/))
 const LUA_VALUES = new Set('true false nil self'.split(' '))
+const AS = new Set(`and break case cast catch class const continue default do else enum for foreach funcdef if import
+interface is mixin namespace not or private protected return switch try typedef using while xor`.split(/\s+/))
+const AS_TYPES = new Set(`void bool int int8 int16 int32 int64 uint uint8 uint16 uint32 uint64 float double auto
+string array dictionary`.split(/\s+/))
+const AS_VALUES = new Set('true false null nil this super'.split(' '))
+// Words of AngelScript's that are keywords only in their place (names elsewhere): what's before, what's after.
+const AS_PLACED = [
+    [/^(?:in|out|inout)$/, /&[ \t]*$/, /^/],
+    [/^delete$/, /\)[^;{]*$/, /^\s*;/],
+    [/^(?:override|final|explicit|property)$/, /\)[^;{]*$/, /^/],
+    [/^(?:shared|external|abstract|final)$/, /(?:^|[\s;}])$/, /^[ \t]+(?:shared|external|abstract|final|mixin|class|interface|enum|funcdef|void|[A-Za-z_]\w*@?[ \t]+\w+[ \t]*\()/],
+    [/^function$/, /^/, /^\s*\(/],
+]
+// A name that's a type by its place: a variable or a function named after it (`unit u`, `A@ a`, `grid<int> g`,
+// `K[] list`, `A& a`, `const A &in a`), the only word of a list `<…>`, a class's name and its parents.
+const AS_BEFORE_NAME = /^(?:<[\w \t,<>@:[\]]*>)?(?:\[\])*(?:[ \t]*@[ \t]*(?:const[ \t]+)?|[ \t]*&[ \t]*(?:inout|in|out)\b[ \t]*|&[ \t]+|[ \t]+)([A-Za-z_]\w*)/
+const asType = (before, after) => {
+    const m = AS_BEFORE_NAME.exec(after)
+    if (m && !AS.has(m[1])) return true
+    if (/\w<$/.test(before) && /^(?:@|\[\])*>/.test(after)) return true
+    return /\b(?:class|interface|enum)[ \t]+(?:\w+[ \t]*:[^{;]*)?$/.test(before)
+}
 
-/** A language's words: keywords, types, values; its line comment. */
+/** A language's words: keywords, types, values; its comments; its numbers, whether '…' is one (a rawcode); of
+ * AngelScript, how else words are told: `placed`, `type` (by what's before and after), `member` (after it a name
+ * only), `line` (a directive), `long` (a string of many lines). */
 function language(lang) {
     switch (lang?.toLowerCase()) {
-        case 'jass': case 'vjass': case 'zinc': case 'j': return {kw: JASS, types: JASS_TYPES, values: JASS_VALUES, comment: '//', block: ['/*', '*/']}
+        case 'jass': case 'vjass': case 'zinc': case 'j': return {kw: JASS, types: JASS_TYPES, values: JASS_VALUES, comment: '//', block: ['/*', '*/'], raw: true}
+        case 'angelscript': case 'as': return {
+            kw: AS, types: AS_TYPES, values: AS_VALUES, comment: '//', block: ['/*', '*/'], raw: true,
+            number: /^(?:0x[0-9a-f]+|0b[01]+|0o[0-7]+|0d\d+|(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?f?)/i,
+            placed: AS_PLACED, type: asType, member: '.', line: /^#[a-z]+/, long: '"""',
+        }
         case 'lua': return {kw: LUA, types: new Set(), values: LUA_VALUES, comment: '--', block: ['--[[', ']]']}
         default: return null
     }
@@ -33,6 +62,8 @@ const span = (cls, text) => {
     s.textContent = text
     return s
 }
+
+const NUMBER = /^(?:0x[0-9a-f]+|\$[0-9a-f]+|\d+\.?\d*|\.\d+)/i
 
 /** `text` in `lang` as coloured pieces (null: a language not known). */
 export function colour(text, lang) {
@@ -62,27 +93,36 @@ export function colour(text, lang) {
             const to = end < 0 ? text.length : end
             put('tok-comment', text.slice(i, to))
             i = to
+        } else if (l.long && rest.startsWith(l.long)) {
+            const end = text.indexOf(l.long, i + l.long.length)
+            const to = end < 0 ? text.length : end + l.long.length
+            put('tok-string', text.slice(i, to))
+            i = to
+        } else if (l.line && (m = l.line.exec(rest)) && /(?:^|\n)[ \t]*$/.test(text.slice(0, i))) {
+            put('tok-keyword', m[0])
+            i += m[0].length
         } else if (text[i] === '"' || text[i] === "'") {
             const q = text[i]
             let j = i + 1
             while (j < text.length && text[j] !== q && text[j] !== '\n') j += text[j] === '\\' ? 2 : 1
             const to = Math.min(j + 1, text.length)
             // 'hfoo': a rawcode, a number.
-            put(q === "'" && l.kw === JASS ? 'tok-number' : 'tok-string', text.slice(i, to))
+            put(q === "'" && l.raw ? 'tok-number' : 'tok-string', text.slice(i, to))
             i = to
-        } else if ((m = /^(?:0x[0-9a-f]+|\$[0-9a-f]+|\d+\.?\d*|\.\d+)/i.exec(rest)) && !/\w/.test(text[i - 1] ?? '')) {
+        } else if ((m = (l.number ?? NUMBER).exec(rest)) && !/\w/.test(text[i - 1] ?? '')) {
             put('tok-number', m[0])
             i += m[0].length
         } else if ((m = /^[A-Za-z_]\w*/.exec(rest))) {
             const w = m[0]
-            if (l.kw.has(w)) put('tok-keyword', w)
+            const before = l.type ? text.slice(Math.max(0, i - 200), i) : ''
+            const after = l.type ? rest.slice(w.length) : ''
+            if (l.member && text[i - 1] === l.member) plain += w
+            else if (l.placed?.some(([word, b, a]) => word.test(w) && b.test(before) && a.test(after))) put('tok-keyword', w)
+            else if (l.kw.has(w)) put('tok-keyword', w)
             else if (l.types.has(w)) put('tok-type', w)
             else if (l.values.has(w)) put('tok-value', w)
-            else {
-                flush()
-                const s = span('tok-name', w)
-                out.append(s)
-            }
+            // A type a post describes is linked too.
+            else put(l.type?.(before, after) ? 'tok-type tok-name' : 'tok-name', w)
             i += w.length
         } else {
             plain += text[i]

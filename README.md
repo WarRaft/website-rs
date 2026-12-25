@@ -424,11 +424,14 @@ gone, proposals) and moved.
   without `text`), the changed asked again.
 - `/declarations` finds them by any part of the name. jassdoc's (common.j, common.ai, Blizzard.j with its code, the types)
   were posted so, in English (`<author>jassdoc</author>`).
-- Linked: in any post, a name of a ```jass (vjass, zinc) or ```lua
-  block, or an `inline` code that's one name, is a link to the post
+- Linked: in any post, a name of a ```jass (vjass, zinc), ```lua or
+  ```angelscript (as) block, or an `inline` code that's one name, is a link to the post
   describing it, its declaration the tip (`public/js/code.mjs`: those
   blocks coloured too; the page's names asked at once, `POST
-  /api/declarations/lookup` `{names}`).
+  /api/declarations/lookup` `{names}`). AngelScript's types are told by
+  their place (`unit u`, `A@ a`, `array<K@>`, `class A : B`), words like
+  `in`, `delete`, `final` are keywords only in theirs; what's after a `.`
+  is neither coloured nor linked.
 - Every code block has its tools over its top right corner (shown when
   pointed at; always on a touch screen): its language, Copy (a tick a
   moment after), Full screen (a modal dialog, coloured and linked as the

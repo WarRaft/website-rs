@@ -211,7 +211,7 @@ fn row_json(d: &Document) -> serde_json::Value {
 }
 
 /// The names a text's code has (md-rs's ```jass, ```vjass, ```zinc,
-/// ```lua blocks' words, and an `inline` code that's one word): what a
+/// ```lua, ```angelscript blocks' words, and an `inline` code that's one word): what a
 /// native's post is found used by (`idents`), each once, 2000 at most.
 pub fn idents(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
@@ -223,7 +223,9 @@ pub fn idents(text: &str) -> Vec<String> {
     let doc = md::Doc::new(text);
     let texts = |n: &md::Node| -> String { n.parts.iter().filter_map(|p| if let md::Part::Text(a, b) = p { Some(doc.text(*a, *b)) } else { None }).collect() };
     doc.root.each(&mut |n, _| match &n.kind {
-        md::Kind::Codeblock { lang } if matches!(lang.trim().to_lowercase().as_str(), "jass" | "vjass" | "zinc" | "j" | "lua") => {
+        md::Kind::Codeblock { lang } if matches!(lang.trim().to_lowercase().as_str(), "jass" | "vjass" | "zinc" | "j" | "lua" | "angelscript" | "as") => {
+            // `i--` is no comment but Lua's, `a // b` its division.
+            let comment = if lang.trim().eq_ignore_ascii_case("lua") { '-' } else { '/' };
             for line in texts(n).lines() {
                 // Not in its comments, strings and rawcodes.
                 let mut s = String::new();
@@ -237,7 +239,7 @@ pub fn idents(text: &str) -> Vec<String> {
                         Some(q) if c == q => quote = None,
                         Some(_) => {}
                         None if c == '"' || c == '\'' => quote = Some(c),
-                        None if (c == '/' || c == '-') && cs.peek() == Some(&c) => break,
+                        None if c == comment && cs.peek() == Some(&c) => break,
                         None => s.push(c),
                     }
                 }
@@ -369,11 +371,13 @@ pub async fn start(db: &mongodb::Database) -> mongodb::error::Result<()> {
 pub async fn indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
     let c = db.collection::<Document>("post");
     c.create_index(mongodb::IndexModel::builder().keys(doc! { "idents": 1, "_id": -1 }).build()).await?;
-    // Posts written before `idents`: theirs read.
-    let old: Vec<Document> = c.find(doc! { "idents": { "$exists": false } }).projection(doc! { "text": 1 }).await?.try_collect().await?;
+    // Posts written before `idents`, or before AngelScript's blocks were read: theirs read.
+    let old: Vec<Document> = c.find(doc! { "$or": [{ "idents": { "$exists": false } }, { "text": { "$regex": "```(angelscript|as)\\s", "$options": "i" } }] }).projection(doc! { "text": 1, "idents": 1 }).await?.try_collect().await?;
     for p in old {
-        if let Ok(id) = p.get_object_id("_id") {
-            c.update_one(doc! { "_id": id }, doc! { "$set": { "idents": idents(p.get_str("text").unwrap_or("")) } }).await?;
+        let names = idents(p.get_str("text").unwrap_or(""));
+        let same = p.get_array("idents").is_ok_and(|a| a.iter().filter_map(|b| b.as_str()).eq(names.iter().map(String::as_str)));
+        if let (Ok(id), false) = (p.get_object_id("_id"), same) {
+            c.update_one(doc! { "_id": id }, doc! { "$set": { "idents": names } }).await?;
         }
     }
     Ok(())
