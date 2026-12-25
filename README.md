@@ -1578,6 +1578,11 @@ WarRaft extension for VS Code. Only with `DISCORD_BOT_TOKEN` set (the
 server's service): run here without it, or the bot would answer twice.
 Its session is kept in Mongo (`discord_state`), so a restart resumes it.
 
+It also asks Discord for the users' avatars, at start and every 6 hours
+(`avatars`): an avatar's address names the picture, and once its user has
+another, the old one is 404. Between those times (and with no token) the
+page shows Discord's default for one that doesn't load (`main.mjs`).
+
 ## Reference: the server
 
 Its layout is its other sites': `/var/www/html/warraft/bin/warraft-linux`

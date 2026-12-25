@@ -5,6 +5,7 @@
 
 use async_trait::async_trait;
 use discord::{Bot, Interaction, Log, Message, MessageSend, Session};
+use futures_util::TryStreamExt;
 use mongodb::bson::{Document, doc};
 use mongodb::{Collection, Database};
 use std::sync::Arc;
@@ -72,6 +73,7 @@ pub async fn run(db: Database) {
         println!("[bot] off (no DISCORD_BOT_TOKEN)");
         return;
     };
+    tokio::spawn(avatars(db.clone()));
     let state = db.collection::<Document>(STATE);
     let saved = state.find_one(doc! { "_id": STATE_ID }).await.ok().flatten().unwrap_or_default();
     let session = Session {
@@ -79,4 +81,60 @@ pub async fn run(db: Database) {
         sequence: saved.get_i64("sequence").ok().map(|n| n as u64),
     };
     discord::run(token, 40.0, session, Arc::new(Raft { state })).await
+}
+
+/// What the site shows of a Discord user that they change there.
+#[derive(serde::Deserialize)]
+struct Face {
+    avatar: Option<String>,
+}
+
+/// The users' avatars asked of Discord every 6 hours, by the bot: an
+/// avatar's address is of that very picture, and once its user has another
+/// Discord gives the old one no more (404). Signing in renews it too
+/// (auth.rs), but they may not sign in for months.
+async fn avatars(db: Database) {
+    // `discord::run` has the token by then.
+    tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+    let mut tick = tokio::time::interval(std::time::Duration::from_secs(6 * 3600));
+    loop {
+        tick.tick().await;
+        if let Err(e) = renew_avatars(&db).await {
+            eprintln!("[bot] avatars: {e}");
+        }
+    }
+}
+
+async fn renew_avatars(db: &Database) -> Result<(), String> {
+    let users = db.collection::<Document>("user");
+    let found = users.find(doc! { "bot": { "$ne": true } }).projection(doc! { "avatar": 1 }).await.map_err(|e| e.to_string())?;
+    let found: Vec<Document> = found.try_collect().await.map_err(|e| e.to_string())?;
+    let mut renewed = 0;
+    for u in &found {
+        let Ok(id) = u.get_str("_id") else { continue };
+        if !id.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        // One a second: the bot's rate is for its answers first.
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        let r = discord::rest::get(&format!("/users/{id}")).await.map_err(|e| e.key.to_string())?;
+        // No such user any more: as they were.
+        if r.status() == 404 {
+            continue;
+        }
+        // Anything else (too many, Discord down): the rest next time.
+        if !r.status().is_success() {
+            return Err(format!("Discord answered {}, {renewed} renewed", r.status()));
+        }
+        let face: Face = r.json().await.map_err(|e| e.to_string())?;
+        let was = u.get_str("avatar").ok();
+        if face.avatar.as_deref() == was {
+            continue;
+        }
+        // Not over what signing in put meanwhile.
+        users.update_one(doc! { "_id": id, "avatar": was }, doc! { "$set": { "avatar": &face.avatar } }).await.map_err(|e| e.to_string())?;
+        renewed += 1;
+    }
+    println!("[bot] avatars: {} users, {renewed} renewed", found.len());
+    Ok(())
 }

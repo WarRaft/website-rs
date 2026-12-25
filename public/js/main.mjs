@@ -165,6 +165,15 @@ addEventListener('click', e => {
 })
 addEventListener('keydown', e => { if (e.key === 'Escape') drawer(null) })
 
+// An avatar Discord gives no more (its user has another now; the server
+// renews the addresses every few hours): Discord's default. An image's
+// `error` doesn't bubble: caught on its way down.
+const NO_AVATAR = 'https://cdn.discordapp.com/embed/avatars/0.png'
+addEventListener('error', e => {
+    const img = e.target
+    if (img instanceof HTMLImageElement && img.matches('.avatar, .profile-avatar') && img.src !== NO_AVATAR) img.src = NO_AVATAR
+}, true)
+
 // The menu's icons (named in its HTML).
 for (const el of document.querySelectorAll('[data-icon]')) el.prepend(icon(el.dataset.icon))
 translateStatic()
