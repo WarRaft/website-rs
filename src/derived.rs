@@ -51,13 +51,31 @@ pub const LINK: Recipe = Recipe { name: "link", version: 1, ext: "jpg", kind: "i
 /// 1.26a draws: blp-rs `key`), at most 256 px a side, a PNG (its alpha kept).
 pub const TEXTURE: Recipe = Recipe { name: "texture", version: 1, ext: "png", kind: "image/png", image: false, make: texture_png };
 
-const RECIPES: [&Recipe; 2] = [&LINK, &TEXTURE];
+/// A texture as a model wears it in the viewer: its first mip whole, at
+/// most [`SKIN_MAX`] px a side (what the viewer draws; a tile stretched
+/// over a model is a blur). An upload's only, its access not closed
+/// ([`serve`]): the game's have their tiles.
+pub const SKIN: Recipe = Recipe { name: "skin", version: 1, ext: "png", kind: "image/png", image: false, make: skin_png };
+
+/// The viewer's largest texture side (public/js/viewer.mjs `CAP`).
+const SKIN_MAX: u32 = 1024;
+
+const RECIPES: [&Recipe; 3] = [&LINK, &TEXTURE, &SKIN];
 
 fn texture_png(from: &Path) -> Result<Vec<u8>, String> {
+    png_of(from, 256)
+}
+
+fn skin_png(from: &Path) -> Result<Vec<u8>, String> {
+    png_of(from, SKIN_MAX)
+}
+
+/// The first mip of the texture at `from`, at most `max` px a side, a PNG.
+fn png_of(from: &Path, max: u32) -> Result<Vec<u8>, String> {
     let bytes = std::fs::read(from).map_err(|e| e.to_string())?;
     let img = blp::key::first_mip(&bytes).map_err(|e| format!("not a texture: {e:?}"))?;
     let img = image::DynamicImage::ImageRgba8(img);
-    let img = if img.width() > 256 || img.height() > 256 { img.resize(256, 256, image::imageops::FilterType::Lanczos3) } else { img };
+    let img = if img.width() > max || img.height() > max { img.resize(max, max, image::imageops::FilterType::Lanczos3) } else { img };
     let mut out = std::io::Cursor::new(Vec::new());
     img.write_to(&mut out, image::ImageFormat::Png).map_err(|e| e.to_string())?;
     Ok(out.into_inner())
@@ -92,6 +110,10 @@ pub async fn serve(path: &str) -> Reply {
     let Some(short) = file.strip_suffix(r.ext).and_then(|s| s.strip_suffix('.')).filter(|s| crate::files::is_id(s)) else { return none() };
     let Some(sha) = crate::files::sha_of_short(short).await else { return none() };
     let sha = sha.as_str();
+    // Whole: as its file, given to no one when that isn't.
+    if r.name == SKIN.name && (crate::files::is_game(sha).await || crate::game_files::path(sha).is_some() || crate::closed::is(sha).await) {
+        return none();
+    }
     let made = r.path(sha);
     if !made.is_file() {
         let mut want = doc! { "sha256": sha, "uploading": { "$ne": true }, "gone": { "$ne": true } };

@@ -113,7 +113,12 @@ async fn set(req: &Req, id: &str, close: bool) -> Reply {
     }
     // Cloudflare's copies gone (an image's and an asset's kept a year).
     if close && let Some(host) = req.header("host") {
-        let urls = blobs.iter().flat_map(|(sha, url)| [format!("https://{host}{url}"), format!("https://{host}/api/assets/{sha}")]).collect();
+        let mut urls: Vec<String> = blobs.iter().flat_map(|(sha, url)| [format!("https://{host}{url}"), format!("https://{host}/api/assets/{sha}")]).collect();
+        for (sha, _) in &blobs {
+            if let Some(short) = crate::files::short_of(sha).await {
+                urls.push(format!("https://{host}{}", crate::derived::SKIN.url(&short)));
+            }
+        }
         tokio::spawn(crate::files::purge(urls));
     }
     Reply::json(200, serde_json::json!({ if close { "closed" } else { "opened" }: n }).to_string())

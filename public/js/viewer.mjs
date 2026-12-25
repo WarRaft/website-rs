@@ -11,7 +11,7 @@
 // The mouse (or a finger): a drag turns about the model, the wheel
 // brings it nearer, a double click looks at all of it again.
 
-import {h, loading, pageSignal} from './dom.mjs'
+import {h, loading, pageSignal, patient} from './dom.mjs'
 import {icon} from './icons.mjs'
 import {t as tr} from './i18n.mjs'
 
@@ -75,6 +75,9 @@ const COMMON = 10
 
 /** Where texture `i` goes: its path, else (an asset has no name) which it is. */
 const placed = (t, i) => /^[0-9a-f]{64}\./i.test(t.path) ? tr('Текстура {n}', {n: i + 1}) : t.path
+
+/** What's drawn of a texture: it whole, else its tile (the game's). */
+const whole = t => t.drawn ?? t.picture
 
 /** What a texture is called: its own post's title (in its model's post: its file's name, none here). */
 const named = t => t.post?.kind === 'texture' ? t.post.title : null
@@ -181,7 +184,7 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
                     keepSkins(picked)
                     onSkin?.(picked)
                     slotsShown()
-                    await put(i, x.picture)
+                    await put(i, whole(x))
                 },
             }, h('span.tile-pic', {}, h('img', {src: x.picture, alt: '', loading: 'lazy'})), h('span.tile-title', {}, original ? (named(t) ?? placed(t, i).split(/[\\/]/).pop()) : x.title || '…'))
             // The post of the one drawn.
@@ -203,7 +206,7 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
     const brought = async (seq, mine) => {
         // (Its variants named too: one picked that nobody posted is drawn all the same.)
         const skin = [...picked].map(([a, b]) => `${a}~${b}`).join(',')
-        const r = await fetch(`/api/assets/${key}/view?seq=${seq}${worn && `&${worn}`}${skin && `&skin=${skin}`}`, {signal: pageSignal()})
+        const r = await patient(`/api/assets/${key}/view?seq=${seq}${worn && `&${worn}`}${skin && `&skin=${skin}`}`, {signal: pageSignal()})
         if (!r.ok) throw new Error(`${r.status}`)
         const b = new Uint8Array(await r.arrayBuffer())
         const n = new DataView(b.buffer).getUint32(0, true)
@@ -213,7 +216,7 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
         // Each slot's picture (the variant picked, else its own).
         await Promise.all(info.textures.map(async (t, i) => {
             const v = t.variants?.find(v => v.key === picked.get(t.key))
-            const url = v?.picture ?? t.picture
+            const url = whole(v ?? t)
             if (url) Object.assign(msg.textures[i], await pixels(url).catch(() => ({})))
             // One the site hasn't: not drawn (a team colour's is its
             // colour: white under it, as the game's TeamColor00 is).

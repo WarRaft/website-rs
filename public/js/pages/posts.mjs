@@ -108,17 +108,12 @@ function accessOf(p) {
  * filled in when they come; nothing if none.
  */
 function alikeOf(p) {
-    const keys = [...new Set((p.files ?? []).map(f => f.asset).filter(Boolean))]
-    if (!keys.length) return null
+    if (!p.files?.some(f => f.asset)) return null
     const box = h('section.alike')
-    Promise.all(keys.map(k => api(`assets/${k}/alike`).catch(() => []))).then(lists => {
-        const seen = new Map()
-        for (const a of lists.flat())
-            for (const q of a.posts)
-                if (q.id !== p.id && !(seen.get(q.id)?.score >= a.score)) seen.set(q.id, {...q, score: a.score})
-        if (!seen.size) return
+    api(`posts/${p.id}/alike`).catch(() => []).then(list => {
+        if (!list.length) return
         box.append(h('h3.text-muted', {}, tr('Похожие')), h('ul', {},
-            ...[...seen.values()].sort((a, b) => b.score - a.score).map(q =>
+            ...list.map(q =>
                 h('li', {}, h('a', {href: `/post/${q.id}`}, q.title ?? q.id), h('span.text-muted', {}, ` · ${Math.round(q.score * 100)}%`)))))
     })
     return box

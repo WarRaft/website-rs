@@ -160,7 +160,7 @@ pub async fn bundle_asked(req: &Req) -> Option<crate::bundles::Bundle> {
     crate::bundles::of_post(&p).into_iter().nth(n)
 }
 
-/// Each texture drawn: `{path, key, picture, post, variants}`: the
+/// Each texture drawn: `{path, key, picture, drawn, post, variants}`: the
 /// store's by its key (a `<key>.blp` the model is dressed in; its path
 /// in `named`), the game's by its path (a team's glow: no place's);
 /// what can stand for it, and what's asked to (`skin`) though nobody said
@@ -189,6 +189,13 @@ async fn textures(paths: &[String], named: &HashMap<String, String>, skin: &Hash
         {
             let of = crate::assets::posts_of(std::slice::from_ref(by)).await.remove(by);
             list.push(json!({ "key": by, "picture": picture, "id": of.as_ref().map(|p| &p.0), "title": of.as_ref().map(|p| &p.1) }));
+        }
+        // As the model wears them: whole (`picture`: the tile's).
+        v["drawn"] = json!(crate::assets::skin_url(&k).await);
+        for x in &mut list {
+            if let Some(k) = x["key"].as_str().map(String::from) {
+                x["drawn"] = json!(crate::assets::skin_url(&k).await);
+            }
         }
         if !list.is_empty() {
             v["variants"] = json!(list);

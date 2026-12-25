@@ -169,7 +169,6 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::PUT, p) if json && p.starts_with("previews/") => previews::put(req, &p["previews/".len()..]).await,
         (&Method::GET, p) if p.starts_with("assets/") && p.ends_with("/view") => view::view(req, &p["assets/".len()..p.len() - "/view".len()]).await,
         (&Method::GET, p) if p.starts_with("assets/") && p.ends_with("/given") => assets::serve_given(&p["assets/".len()..p.len() - "/given".len()]).await,
-        (&Method::GET, p) if p.starts_with("assets/") && p.ends_with("/alike") => assets::alike(&p["assets/".len()..p.len() - "/alike".len()]).await,
         (&Method::GET, p) if p.starts_with("assets/") && p.ends_with("/bundle") => packs::look(req, &p["assets/".len()..p.len() - "/bundle".len()]).await,
         (&Method::GET, p) if p.strip_prefix("assets/").is_some_and(files::is_sha) => assets::serve(&p["assets/".len()..]).await,
         (&Method::POST, "bundles/pack") if json => packs::pack(req).await,
@@ -235,6 +234,7 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (m, p) if p.starts_with("posts/") => match (m, p["posts/".len()..].split_once('/')) {
             (&Method::GET, Some((id, "history"))) => history::list(req, id).await,
             (&Method::GET, Some((id, "assets"))) => for_map::of_post(req, id).await,
+            (&Method::GET, Some((id, "alike"))) => assets::alike(id).await,
             (&Method::GET, Some((id, "source"))) => translations::source(req, id).await,
             (&Method::GET, Some((id, rev))) if rev.starts_with("rev/") => history::one(req, id, &rev["rev/".len()..]).await,
             (&Method::POST, Some((id, "restore"))) if json => history::restore(req, id).await,

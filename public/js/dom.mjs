@@ -67,6 +67,18 @@ export function loading(work) {
 }
 
 /**
+ * `fetch`, asked again when the server says too many at once (429: its
+ * limit a second, nginx's): after a second, two, four; then as it is.
+ */
+export async function patient(url, options) {
+    for (let wait = 1000; ; wait *= 2) {
+        const r = await fetch(url, options)
+        if (r.status !== 429 || wait > 4000) return r
+        await new Promise(ok => setTimeout(ok, wait))
+    }
+}
+
+/**
  * JSON from the API; throws its error's text. What a page reads (no
  * `method`) is dropped once another page is shown: its request aborted,
  * its answer never given, so nothing after the `await` runs (no list, no
@@ -80,7 +92,8 @@ export async function api(path, {page = true, ...options} = {}) {
     const headers = {'X-Lang': document.documentElement.lang, ...options.headers}
     let r, v
     const ask = async () => {
-        r = await fetch(`/api/${path}`, {...options, headers, signal})
+        // (What's written is sent once: said at once when it can't be.)
+        r = await (options.method ? fetch : patient)(`/api/${path}`, {...options, headers, signal})
         v = await r.json().catch(() => null)
     }
     try {

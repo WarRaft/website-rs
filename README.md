@@ -899,6 +899,9 @@ cache (`FILES_DIR/derived/`, made again the same). Its address is what
 it's made of and how: other bytes or a changed recipe (its version up),
 another address, so each is kept for ever (`immutable`) and never stale.
 The hourly repair drops old recipes' folders and what's of bytes gone.
+A texture has two: `texture` its tile (256 px a side at most), `skin` it
+whole (1024), what the viewer draws (`drawn` in `/view`): an upload's
+whose access isn't closed; the game's are drawn by their tiles.
 
 VS Code signs in by a token: it opens `/link?state=…&scheme=vscode`, the
 user agrees, the site makes a token (`session` of the kind `token`,
@@ -1315,9 +1318,12 @@ put in a map and by the launcher.
    `X-Asset-Files` gives (`{"path": "file id"}`, files uploaded as
    assets) in its file's `slots`; its record in
    `asset` (parts, `places`, a texture's perceptual hashes), gone
-   with its blob. `GET /api/assets/<key>/alike`: models by shared parts,
+   with its blob. `GET /api/posts/<id>/alike`: models by shared parts,
    textures by perceptual bits (models: 10% of their parts shared at
-   least); a post's page lists the posts with assets alike ("Alike").
+   least); a post's page lists the posts with assets alike ("Alike"):
+   one request for all its assets (one of each, 51 in a post, went over
+   nginx's limit, 10 a second and 40 at once, and the viewer got a 429;
+   what a page reads is asked again on one, dom.mjs `patient`).
    The extension publishes them (wc3-rs `wc3.publishAsset`: models with
    their portraits and every file they name).
 4. Done: a file marked the game's (`game`: `X-Game: 1` on upload or

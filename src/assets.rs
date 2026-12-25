@@ -294,6 +294,15 @@ pub async fn texture_url(key: &str) -> Option<String> {
     crate::files::short_of(key).await.map(|s| crate::derived::TEXTURE.url(&s))
 }
 
+/// A texture as the viewer draws it (`derived::SKIN`) by its key: an
+/// upload's, given to anyone; else none (its tile is drawn).
+pub async fn skin_url(key: &str) -> Option<String> {
+    if crate::game_files::path(key).is_some() || crate::files::is_game(key).await || crate::closed::is(key).await {
+        return None;
+    }
+    crate::files::short_of(key).await.map(|s| crate::derived::SKIN.url(&s))
+}
+
 /// What a model is dressed in, for its post: each place (`slot`) its
 /// path, its asset (`key`, none: missing), its picture, its post, its
 /// file to download (none: the game's), what can stand for it
@@ -521,17 +530,53 @@ const ALIKE: usize = 50;
 /// sequence's length, a texture: nothing of the model).
 const MODEL_ALIKE: f64 = 0.1;
 
-/// GET /api/assets/<key>/alike: the assets like it, the likest first:
+/// GET /api/posts/<id>/alike: the other posts with assets like the
+/// post's own ([`alike_of`]), each with its likest's score, the likest
+/// first: `[{id, title, score}]`. One request for all its assets: one of
+/// each (51 models in a post) went over nginx's limit, and the viewer's
+/// own got a 429.
+pub async fn alike(id: &str) -> crate::http::Reply {
+    use crate::http::Reply;
+    use futures_util::StreamExt;
+    let Ok(oid) = mongodb::bson::oid::ObjectId::parse_str(id) else { return Reply::error(404, "no such post") };
+    let Ok(Some(p)) = crate::moved::post(oid).await else { return Reply::error(404, "no such post") };
+    let files: Vec<String> = p.get_array("files").into_iter().flatten().filter_map(Bson::as_str).map(String::from).collect();
+    let mut keys: Vec<String> = crate::files::by_ids(&files).await.iter().filter(|f| f.get_str("as") == Ok("asset")).filter_map(|f| f.get_str("sha256").ok().map(String::from)).collect();
+    keys.sort();
+    keys.dedup();
+    let lists: Vec<Vec<serde_json::Value>> = futures_util::stream::iter(keys).map(|k| async move { alike_of(&k).await }).buffered(4).collect().await;
+    let own = p.get_object_id("_id").map(|o| o.to_hex()).unwrap_or_default();
+    Reply::json(200, serde_json::Value::Array(by_post(lists.concat(), &own)).to_string())
+}
+
+/// The posts of the assets `found` ([`alike_of`]'s), but `own`: each once,
+/// by its likest asset, the likest first.
+fn by_post(found: Vec<serde_json::Value>, own: &str) -> Vec<serde_json::Value> {
+    let mut out: Vec<serde_json::Value> = Vec::new();
+    for a in &found {
+        let score = a["score"].as_f64().unwrap_or(0.0);
+        for q in a["posts"].as_array().into_iter().flatten().filter(|q| q["id"] != own) {
+            match out.iter_mut().find(|o| o["id"] == q["id"]) {
+                Some(o) if o["score"].as_f64().unwrap_or(0.0) >= score => {}
+                Some(o) => o["score"] = score.into(),
+                None => out.push(serde_json::json!({ "id": q["id"], "title": q["title"], "score": score })),
+            }
+        }
+    }
+    out.sort_by(|a, b| b["score"].as_f64().unwrap_or(0.0).total_cmp(&a["score"].as_f64().unwrap_or(0.0)));
+    out
+}
+
+/// The assets like the asset `key`, the likest first:
 /// models by the parts they share (the share of either's parts, at least
 /// [`MODEL_ALIKE`]), textures
 /// by their perceptual hashes (bits differing, light and alpha: at most
 /// 16). Each `{key, kind, score, posts}`: `posts` those with an upload
 /// of it (`{id, title}`, newest first; an asset in none left out).
-pub async fn alike(key: &str) -> crate::http::Reply {
-    use crate::http::Reply;
+async fn alike_of(key: &str) -> Vec<serde_json::Value> {
     use futures_util::TryStreamExt;
-    let Some(c) = assets() else { return Reply::error(503, "no database") };
-    let Ok(Some(me)) = c.find_one(doc! { "_id": key }).await else { return Reply::error(404, "no such asset") };
+    let Some(c) = assets() else { return Vec::new() };
+    let Ok(Some(me)) = c.find_one(doc! { "_id": key }).await else { return Vec::new() };
     let mut found: Vec<(String, &'static str, f64)> = Vec::new();
     match me.get_str("kind").unwrap_or("") {
         "model" => {
@@ -584,7 +629,7 @@ pub async fn alike(key: &str) -> crate::http::Reply {
         },
         None => Vec::new(),
     };
-    let out: Vec<serde_json::Value> = found
+    found
         .iter()
         .filter_map(|(k, kind, score)| {
             let of: Vec<&str> = files.iter().filter(|f| f.get_str("sha256").ok() == Some(k.as_str())).filter_map(|f| f.get_str("_id").ok()).collect();
@@ -595,8 +640,7 @@ pub async fn alike(key: &str) -> crate::http::Reply {
                 .collect();
             (!in_posts.is_empty()).then(|| serde_json::json!({ "key": k, "kind": kind, "score": score, "posts": in_posts }))
         })
-        .collect();
-    Reply::json(200, serde_json::Value::Array(out).to_string())
+        .collect()
 }
 
 /// A path's key: its kind, `:`, the path without its extension, `\\`,

@@ -45,3 +45,12 @@ fn a_model_is_one_whatever_it_wears() {
     // Given out: the names it had, the game's files their paths.
     assert_eq!(names(&given(&made.bytes, &slots).unwrap()), ["mine\\skin.tga", crate::game_files::path(footman).unwrap(), "left.blp", "textures\\FOOTMAN.blp"]);
 }
+
+/// Each post once, by its likest asset, the likest first; not the post itself.
+#[test]
+fn posts_alike_by_their_likest() {
+    let a = |score: f64, posts: &[&str]| serde_json::json!({ "score": score, "posts": posts.iter().map(|p| serde_json::json!({ "id": p, "title": p })).collect::<Vec<_>>() });
+    let out = by_post(vec![a(0.2, &["x", "own"]), a(0.9, &["own", "y"]), a(0.5, &["x"]), a(0.3, &["x"])], "own");
+    let said: Vec<(&str, f64)> = out.iter().map(|o| (o["id"].as_str().unwrap(), o["score"].as_f64().unwrap())).collect();
+    assert_eq!(said, [("y", 0.9), ("x", 0.5)]);
+}
