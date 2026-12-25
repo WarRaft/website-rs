@@ -426,26 +426,9 @@ pub async fn start() {
         let _ = users.update_one(doc! { "_id": id }, doc! { "$unset": { "rights": "" } }).await;
         println!("[rights] {id}: {rights:?} made a token");
     }
-    // `tags` was both the site's tags and posts' (before `post_tags`):
-    // each of its tokens given the other too (the same whom, by, when),
-    // an assistant's token given it as it was given `tags`.
-    let old: Vec<Document> = match g.find(doc! { "right": "tags", "split": { "$exists": false } }).await {
-        Ok(cur) => cur.try_collect().await.unwrap_or_default(),
-        Err(_) => return,
-    };
-    for t in &old {
-        let mut made = t.clone();
-        made.remove("_id");
-        made.insert("right", "post_tags");
-        made.insert("split", true);
-        if g.insert_one(made).await.is_ok() {
-            let _ = g.update_one(doc! { "_id": t.get("_id").cloned().unwrap_or(Bson::Null) }, doc! { "$set": { "split": true } }).await;
-        }
-    }
-    let r = db.collection::<Document>("session").update_many(doc! { "rights": "tags" }, doc! { "$addToSet": { "rights": "post_tags" } }).await;
-    if !old.is_empty() || r.is_ok_and(|r| r.modified_count > 0) {
-        println!("[rights] {} tokens of `tags` given `post_tags` too", old.len());
-    }
+    // The mark of a step done once (2026-12-09, `tags` parted into itself
+    // and `post_tags`), which nothing reads any more.
+    let _ = g.update_many(doc! { "split": { "$exists": true } }, doc! { "$unset": { "split": "" } }).await;
 }
 
 /// GET /api/users/<id or Discord name> (anyone): a user's public page:

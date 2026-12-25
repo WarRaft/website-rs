@@ -61,6 +61,18 @@ pub fn all() -> Vec<(&'static str, &'static str, Document)> {
             ("_id", f(&["objectId"], "the post's id (when it was made)")),
             ("author", f(&["string"], "who posted it: a Discord id, or a bot's (b + 11 of a-zA-Z0-9)")),
             ("text", f(&["string"], "its text, its elements in it (<tags>, <author>, <map> ...)")),
+            (
+                "access",
+                obj(
+                    &["closed", "by", "at", "why"],
+                    vec![
+                        ("closed", f(&["bool"], "its files closed, or opened again (closed.rs): what was done last")),
+                        ("by", f(&["string"], "")),
+                        ("at", f(&["date"], "")),
+                        ("why", f(&["string"], "")),
+                    ],
+                ),
+            ),
             ("title", f(&["string"], "its title (a comment has none)")),
             ("tags", list(&["string"], "its tags' canonical ids (tag)")),
             ("answers", list(&["objectId"], "the posts it answers (a graph)")),
@@ -450,6 +462,25 @@ pub fn all() -> Vec<(&'static str, &'static str, Document)> {
                     ("revoked", obj(&["by", "at"], vec![("by", f(&["string"], "")), ("at", f(&["date"], ""))])),
                 ],
             ),
+        ),
+        (
+            "closed",
+            "A file's bytes closed (closed.rs): given to no one, in whatever post; opened again: gone from here.",
+            obj(
+                &["_id", "post", "by", "at", "why"],
+                vec![
+                    ("_id", f(&["string"], "the bytes' SHA-256")),
+                    ("post", f(&["objectId"], "the post it was closed at")),
+                    ("by", f(&["string"], "")),
+                    ("at", f(&["date"], "")),
+                    ("why", f(&["string"], "")),
+                ],
+            ),
+        ),
+        (
+            "meta",
+            "Counters. `declarations`: raised as any declaration changes (declarations.rs): what the extension keeps by.",
+            obj(&["_id"], vec![("_id", f(&["string"], "")), ("version", f(&NUM, ""))]),
         ),
         (
             "rights_log",
