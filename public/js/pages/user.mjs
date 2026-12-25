@@ -6,6 +6,7 @@
 // narrowed by tags one after another as /t/ narrows (the chain kept in
 // the address: ?tags=a,b).
 import {h, api, me} from '../dom.mjs'
+import {moving} from '../avatars.mjs'
 import {icon} from '../icons.mjs'
 import {postList, tagFilter} from './posts.mjs'
 import {t, locale} from '../i18n.mjs'
@@ -66,7 +67,7 @@ export async function profileHeader(u, active = null, rights = null) {
         own ? button('logout', 'Выйти', {onclick: logout}, false) : null,
     ].filter(Boolean)
     return h('section.profile.block', {},
-        h('a', {href: page}, h('img.profile-avatar', {src: u.avatar.replace('size=64', 'size=128'), alt: '', width: 96, height: 96})),
+        h('a', {href: page}, h('img.profile-avatar', {src: moving(u.avatar, 128), alt: '', width: 96, height: 96})),
         h('div', {},
             h(rights ? 'h1' : 'p.profile-name', {}, rights ? u.name : h('a', {href: page}, u.name), u.bot ? h('span.bot-badge', {}, t('бот')) : null),
             h('p.text-muted', {}, u.username ? `@${u.username}` : '', u.joined ? ` · ${t('на сайте с {date}', {date: new Date(u.joined).toLocaleDateString(locale(), {dateStyle: 'long'})})}` : ''),

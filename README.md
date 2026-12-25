@@ -1581,7 +1581,10 @@ Its session is kept in Mongo (`discord_state`), so a restart resumes it.
 It also asks Discord for the users' avatars, at start and every 6 hours
 (`avatars`): an avatar's address names the picture, and once its user has
 another, the old one is 404. Between those times (and with no token) the
-page shows Discord's default for one that doesn't load (`main.mjs`).
+page shows Discord's default for one that doesn't load. `avatars.mjs`:
+that, and the animated ones (hash `a_…`, an animated WebP of Discord's):
+moving on their user's page, elsewhere under the pointer, never with
+`prefers-reduced-motion`.
 
 ## Reference: the server
 
