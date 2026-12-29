@@ -97,9 +97,9 @@ pub async fn claim(req: &Req) -> Reply {
     Reply::json(200, serde_json::json!({ "models": out, "left": left }).to_string())
 }
 
-/// A post's models: its bundles' (their portraits too) and its model files'.
+/// A post's models: its elements' (their portraits too) and its model files'.
 async fn models_of(p: &Document) -> Vec<String> {
-    let mut keys: Vec<String> = crate::bundles::of_post(p).iter().flat_map(|b| [b.model.clone(), b.portrait.clone()]).flatten().collect();
+    let mut keys: Vec<String> = crate::elements::of_post(p).iter().flat_map(|b| [b.model.clone(), b.portrait.clone()]).flatten().collect();
     let ids: Vec<String> = p.get_array("files").into_iter().flatten().filter_map(Bson::as_str).map(String::from).collect();
     keys.extend(crate::files::by_ids(&ids).await.iter().filter(|f| f.get_str("as") == Ok("asset")).filter(|f| f.get_str("name").is_ok_and(|n| { let n = n.to_ascii_lowercase(); n.ends_with(".mdx") || n.ends_with(".mdl") })).filter_map(|f| f.get_str("sha256").ok().map(String::from)));
     keys.sort();
@@ -117,7 +117,7 @@ async fn post_of(key: &str) -> Option<serde_json::Value> {
     if let Some(path) = crate::game_files::path(key) {
         return Some(serde_json::json!({ "key": key, "post": post, "name": name, "gamepath": path }));
     }
-    let textures: Vec<serde_json::Value> = crate::bundles::usual(key)
+    let textures: Vec<serde_json::Value> = crate::elements::usual(key)
         .await
         .iter()
         .filter_map(|s| {

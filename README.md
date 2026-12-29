@@ -29,8 +29,8 @@ repository is **public**.
   production yet, but **deploy only with the user's OK**.
 - **Related:** md-rs (Markdown rules, the server's truth), wc3-host (the
   host bot, built in), discord-rs, wc3-launcher (the lobby's client).
-- **Next:** the asset store ("Bundles" step 4: the
-  previews' queue by variants, reports on posts).
+- **Next:** the asset store's interfaces (`war3skins.txt`:
+  "Elements", "To do").
 
 ## Rules
 
@@ -919,25 +919,22 @@ What's decided, what's built ("Steps") and what's still open. The store
 is the site's; the model picker is wc3-rs's (object editor, World
 Editor), the assets layer the launcher's and wc3-run's. 1.26a only.
 
-### Bundles (decided 2026-12-16, steps 1, 2 and 3's site built)
+### Elements (decided 2026-12-29, in place of `<bundle>`)
 
-The store's next shape, the user's idea: files, what they're for, and
-posts are three things apart. Where "Decided" or "Steps" below say
-otherwise, what's here is meant; what's built is under "Built".
-
-**What it's for.** In VS Code a map's author picks a model with, say,
-three sets of textures: it's downloaded once, the choice written in the
-map's assets file, and in the game our client reads that file and loads
-the model with each set. On the site anyone puts up whatever they like,
-as they like; the store is apart, and has only what's been marked up.
+A post is a pack of files. What they're for is worked out of them; the
+post's text says none of it, and nobody marks anything up. Every file of
+the game is known by what's in it, so what replaces what is known too.
+Where "Decided" or "Steps" below say otherwise, what's here is meant.
 
 | | Known by | What it is |
 |---|---|---|
 | Texture | its first mip's pixels | a file |
-| Model | all of it but the paths it names | a file |
+| Model | all of it but the paths it names | a file; its upload knows what it's dressed in |
 | Post | its id | text, author, any files |
-| `<bundle>`, `<replaces>` | (the post's text) | what its files are for |
-| The map's assets file | (the map's) | paths, each a model and its textures, by hashes |
+| Element | (worked out) | a model with its portrait, icon and textures, or a set |
+| `settings.bni` | a file of the post, by this name | only what names don't tell |
+| `war3skins.txt` | a file of the post, by this name | an interface: which picture is which (next) |
+| `assets.bni` | the map's | the assets it uses, by hashes |
 
 **Files**
 
@@ -946,206 +943,165 @@ as they like; the store is apart, and has only what's been marked up.
   its page lists every post of a model with it.
 - **A model's key leaves out the paths it names** (its textures' and its
   emitters' models'), and only them: how many slots there are, their
-  wrap flags and replaceable ids (team colour, glow, trees) change how
-  it looks and stay in the key. So a model is one whatever it's dressed
-  in.
-- **A name is an upload's label, nothing is found or tied by it.** Ten
-  people send one texture under ten names and none is the right one: a
-  texture has no name, a card shows its post's title ("Runic Witch", not
-  `RunicWitch.blp`). Kept apart from it: the **path in the game**
-  (`units\Human\Jaina\Jaina.blp`: a place, not a name; the game's files'
-  and a set's) and the **format** (the game needs it). A name is used
-  only:
-  - as a pack is taken apart on upload: the model asks for `skin.blp`,
-    the file called so is it; after that the model has no names;
-  - for what's missing: the name the model asks for is kept till the
-    texture is found (lost, nobody would know what to look for);
-  - to guess a place in the game (`BTNFootman.blp`), confirmed by the
-    person;
-  - for a download by hand: the files by their uploads' names (two the
-    same: a piece of the hash added), the model's paths written to
-    match. The launcher, VS Code and a map use hashes only.
-  Plain files of posts (maps, archives) keep their names as now.
-- **The same pixels are joined by themselves, the same name never is:**
-  a texture a model names and nobody sent is said to be missing, and
-  what may be it offered with pictures (the user's own uploads first).
-- **A file lives while a bundle has it.** Its owner deleting it takes it
-  from their files; the bytes stay for the others, at the site's cost.
-  Taken down by a complaint: closed, not gone (below).
-- **A texture's other mips are checked on upload:** its key sees the
-  first only, so the first to send it could leave everyone a file with
-  broken ones under it.
+  wrap flags and replaceable ids (team colour, glow, trees) stay in it.
+  So a model is one whatever it's dressed in. What an upload is dressed
+  in is that file's `slots`: each place (`0` the model's first texture,
+  `e0` its first emitter's model), the name there, the asset's key (none:
+  missing). Two dresses of one model are two uploaded files. Given out,
+  the paths are written in (`given`): the textures' names there, the
+  game's files by the game's paths, so it works in the game at once.
+- **A name is an upload's label.** Ten people send one texture under ten
+  names and none is the right one: a texture's card shows its post's
+  title. Kept apart from it: the **path in the game** and the **format**.
+  A name is used only as a post's files are taken apart, for what's
+  missing (nobody would know what to look for else), and for a download
+  by hand (two the same: a piece of the hash added).
+- **The same pixels are joined by themselves, the same name never is:** a
+  texture a model names and nobody sent is said to be missing, and what
+  may be it offered with pictures (the user's own uploads).
+- **A file lives while something is made of it** (`assets::used`: a
+  post's element, a deleted post's that may be restored, a model's
+  upload, a map): its last upload deleted, it's the site's (`kept`), gone
+  by the sweep once nothing is. A complaint closes it, never takes it
+  away.
+- **The game's model in one's own textures** is one's own upload, marked
+  the game's: never given out, takes no room.
 
-**Posts and the store**
+**A post's elements** (packs.rs `apart`, the one place; elements.rs)
 
-- **A post has any files**, found by its tags as now: the heap. **A post
-  with `<bundle>` is an element of the store:** one card. Several
-  `<bundle>`s in it are its variants; models that have nothing to do
-  with each other are posts of their own in the store.
-- **`<bundle>` is the post's text**, no record of its own: so the
-  history and proposed edits work on it, and anyone may propose the
-  markup to a post of the heap. The server checks on saving that its
-  files are there. Nobody writes it by hand: the site makes it ready, the
-  person confirms. What it says:
-  - **a model**: the model, its portrait, its icon, and which texture is
-    in which place;
-  - **a set**: paths in the game, each with its texture (an interface, an
-    icon with its disabled one): textures of worth by themselves.
-- **`<replaces>` is a small bundle already:** "all the same, this texture
-  instead of that one". A skin made by another author stays their post,
-  and is a variant on the card of every model with that texture; the
-  model's post isn't touched.
-- **A replacement is texture → texture, not slot → texture**: so one
-  picked for a model is on its portrait too (Jaina and her portrait name
-  one `Jaina.blp`), and fits any model with that texture. `?skin=` says
-  it so already; bundles and the map's file say it the same way.
-- **A skin of several textures that go together** (the body and the
-  weapon) is a `<bundle>` in its post: that model, these instead of
-  those. One variant on the card.
-- **The card:** the variants whole first (the model's own, each skin:
-  the model's preview in it, its author), model / portrait switched with
-  the skin kept, then the textures by slots, for picking by hand; those
-  shared by many models (`Clouds8x8`, `TeamGlow00`) folded, with how many
-  said.
-- **Dressing a model makes nothing:** any combination is tried as much as
-  one likes (the address has it whole). "To the map" writes it in the
-  map's assets file; to share it, a post with `<bundle>`.
+- Worked out on every write of the post, in the order its text lists the
+  files, and kept in its fields `elements` and `element_keys`, to be found.
+- **By names:** a model is an element; `X_Portrait.mdx` is `X.mdx`'s
+  portrait; `BTN…` its icon (the only one of an only element, else the one
+  named after it); a model another's emitter throws is that one's. A
+  model asks for `skin.blp`: the file it was uploaded with, else the one
+  called so.
+- **Several models in a post are variants of one thing**, unrelated ones
+  are posts of their own.
+- **`settings.bni`**, optional, says the rest: a section a thing, its name
+  the thing's:
+
+  ```
+  [Runic Witch]
+  model=RunicWitch.mdx
+  portrait=Witch_Face.mdx
+  icon=BTNWitch.blp
+  witch.blp=blue.blp
+
+  [Console]
+  UI\Console\Human\HumanUITile01.blp=tile.blp
+  ```
+
+  Any other key is a texture, its value the one instead of it, in the
+  model and its portrait (texture → texture, never slot → texture, so it
+  fits both). No `model`: a set, its keys paths in the game. `portrait=`
+  with nothing: none. What's named is a file of the post by its name, else
+  a path in the game, else an asset's key. The same model in two sections
+  is two things. A post's only element is called as its title. What's
+  wrong in it is said with its line, and the post isn't written.
+- **`<replaces>`** stays: "all the same, this texture instead of that
+  one". A skin of several textures is a post whose `settings.bni` names
+  the model and them.
+- **`POST /api/elements {files, paths, fill, icons, settings}`**: files
+  uploaded as assets taken apart before they're a post's. `paths`: where
+  each lay, so of two `skin.blp` the one nearest the model's folder; what
+  a model of the asker's is found to wear is written in its file's
+  `slots`, so the post needs none of it. Gives `elements`, `missing` (by
+  the name asked for, `maybe` the asker's own of that name), `unused`,
+  `settings` (the text to attach as `settings.bni`; null: nothing to say).
+  The person's choices go back in: `fill` (a missing name → a texture),
+  `icons` (a model → a texture: said in `settings`).
+- **The form** (pack.mjs) shows it under the text; an icon picked there is
+  written in the post's `settings.bni`, which is edited there too.
+- **The card** (model-card.mjs): the looks whole first (the post's own,
+  other posts' of the model, `looks`, the textures that `<replaces>` one of
+  its); model or portrait with the look kept; then the textures by places,
+  those worn by more than 10 models folded with how many said. All in the
+  address: `?look=<n>` an own element, `<post>.<n>` another post's,
+  `?skin=` textures replaced, `?part=portrait`. Trying a look makes
+  nothing.
+- **"Post this look"**: `/new?look=<model>…` asks `GET
+  /api/assets/<model>/look?skin=…` for the `settings.bni` of it.
+- **The viewer** takes what the model wears: `view?file=<id>`,
+  `view?post=<id>&n=<n>[&portrait=1]`, else as usual (`usual`: the first
+  post's that dresses it, else its first upload).
+- **The store:** `GET /api/posts?store=1`, the posts with elements.
 - **The map has the hashes, never a link to a post:** a post edited
-  changes nobody's map. The post it came from may be kept beside, for
-  the authors and "there's a newer one".
-- **A model is given out with its paths written in** (the chosen textures
-  by their names there, the game's files by the game's paths), so it
-  works in the game at once.
-- **A pack dropped whole** is first shown taken apart: its models,
-  textures, those shared, the game's, those missing, those nothing uses.
+  changes nobody's map.
+- **Old posts** (`<bundle>` in the text) are written anew at start
+  (unbundle.rs), each compared with what it was; one that would come out
+  other is left and said. To be deleted once warraft.org has been through
+  it. A post's history keeps its old texts as they were.
+
+**An interface: `war3skins.txt`** (next)
+
+The game's interface pictures aren't at fixed paths: a frame asks for a
+key (`ConsoleTexture01`), and `UI\war3skins.txt` says which file it is for
+each race. How 1.26a looks a key up (checked in the game, wc3-run): the
+map's `[CustomSkin]` (`war3mapSkin.txt`), the player's race's section,
+`[Default]`. A `[CustomSkin]` line is every race's, and may name an
+`assets.bni` reference; a race's own section in `war3mapSkin.txt` and a
+map's own `UI\war3skins.txt` do nothing; a file of the map at the path the
+game's table has for a race is that race's.
+
+- **A post has its pictures and a `war3skins.txt`** of the game's form
+  (`[Default]`, `[Human]`, `[Orc]`, `[NightElf]`, `[Undead]`), its files
+  named by their names. That's all the set is: no list of paths.
+- **On download one picks who it's for:**
+  - *all races:* lines of `[CustomSkin]`;
+  - *one race* (orcs): each picture in place of the file the game's table
+    has for that race (`[texture]` with `ingame=` in `assets.bni`);
+  - *as its author made it:* each race its own section, `[Default]` for
+    all.
+  A key the race has none of its own (of 360 `[Orc]` has 60) can only be
+  changed for all: shown apart, never skipped in silence.
+- **The page** shows the set by its keys, with what each replaces beside.
 
 **The game's posts** are put together by the importer, not by hand: a
 model with its portrait, its own textures and its icon. On 1.26a
 (`import-game.sh <game> --plan`): 2315 models are 1974 elements, 2 of
-them with a variant (the same model in other textures: Blood Mage and
+them with a variant (the same model as another thing: Blood Mage and
 Kael, Warden and Maiev); 376 have an icon; of 1197 textures and icons 648
 are one element's (in its post), the rest have posts of their own,
-outside the store, named by bundles. Portraits by the name, the
-destructables' by their table (`portraitmodel`; one several have: in the
-first's post), one by hand. An element of more files than a post takes
-(the Arthas and Illidan cinematic: 134 textures) leaves its textures
-their posts. The old posts' addresses lead to the new ones.
+outside the store. Portraits by the name, the destructables' by their
+table (`portraitmodel`; one several have: in the first's post), one by
+hand; what names don't tell in the post's `settings.bni` (158 posts). An
+element of more files than a post takes (the Arthas and Illidan
+cinematic: 134 textures) leaves its textures their posts. The old posts'
+addresses lead to the new ones. The importer's state file lost: made
+again of the site's posts, only read (`import-game.sh <site>
+<state.json> --found <the bot's user id>`); of posts put together it's
+not whole, but a run with it changes nothing. A post somebody else edited
+is left as it is, and said.
 
 **Previews and reports**
 
-- **A preview is a variant's** (the looks are the textures'). The right
-  is `previews`. The queue is the variants without one, users' too, and one may be marked to be made again (all
-  at once only now).
+- **A preview is a look's** (the looks are the textures'). The right is
+  `previews`. Now a model has one for all it wears; to be: the queue is
+  the looks without one.
 - **The sanity test's report is a model's**, a table of its own by the
   model's key: the test's version (a newer test: to be made again),
   counts (errors, severe, warnings, unused), the list, who made it and
   when. A post shows its models' reports: "not checked yet" where
-  there's none, the count of errors where there are any. Made at first
-  with the preview (the extension's viewer has the test); then the test
-  ported to Rust and made by the server on upload, into the same table.
+  there's none. Made at first with the preview (the extension's viewer has
+  the test); then the test ported to Rust and made by the server on
+  upload, into the same table.
 
-To do, in order:
+**To do, in order**
 
-1. Done (2026-12-16, the local site): the model's new key, `<bundle>`,
-   files kept by bundles; the models' keys moved at start, the previews
-   kept; `game-files.tsv` made again.
-2. Done (2026-12-16, a copy of the site's): the game's posts put together
-   by the importer.
-3. Bundles made, the card, the map's assets file:
-   - on the site: done (2026-12-17);
-   - in the extension (several models picked: a post each or one), and
-     by MCP (`warraft_upload`): done (2026-12-17, extension 0.0.32), by the
-     site's `bundles/pack` too;
-   - the map's assets file (`assets.bni`): the site, the extension, MCP
-     and the build done (2026-12-17, extension 0.0.33); next the launcher's
-     layer (below, "`assets.bni`").
-4. The preview queue by variants; reports and their notes on posts.
+1. The interface: `war3skins.txt` read and checked on a post's write, the
+   page by keys, "To my map" with the choice of race (the site, then the
+   extension and MCP by the same answer).
+2. Things in tiles by what they are: `models=a,b,c` in `settings.bni`
+   (looks of one thing), tags of a section.
+3. `bundle:<hash>` in maps called `asset:<hash>` (the site, wc3-build,
+   wc3-run, wc3-rs and the launcher at once; maps made before read too).
+4. Previews by looks; reports and their notes on posts.
+5. A texture's other mips checked on upload: its key sees the first only,
+   so the first to send it could leave everyone a file with broken ones.
 
-Steps 1 and 2 are on the site since 2026-12-16 (extension 0.0.30): 2523
-posts of the game's, 1974 of them models. The importer's state file lost:
-made again of the site's posts, only read (`import-game.sh <site>
-<state.json> --found <the bot's user id>`); of posts put together it's
-not whole, but a run with it changes nothing.
-
-**Built** (steps 1, 2, the site's part of 3)
-
-- **A model is kept without its paths** (assets.rs `model`, mdx-rs
-  `undress`); what an upload of it is dressed in is the file's `slots`:
-  each place (`0` the model's first texture ..., `e0` its first emitter's
-  model), the name there, the asset's key (by `X-Asset-Files`, else the
-  game's file at that path; none: missing). Given out, the paths are
-  written in (`given`).
-- **`<bundle>`'s text** (bundles.rs): a line a thing, `what = which`,
-  `which` an asset's key:
-
-  ```
-  <bundle>
-  name = Runic Witch
-  model = <key>
-  0 = <key>
-  1 = ?gone.blp
-  portrait = <key>
-  portrait.0 = <key>
-  icon = <key>
-  <key> = <key>
-  </bundle>
-  ```
-
-  A model's places are said all or none (none: as it's usually dressed,
-  `usual`: the first bundle that dresses it, else its first upload);
-  `?name` is a missing one; `<key> = <key>` a texture instead of another,
-  in the model and its portrait; a set is `UI\...\x.blp = <key>` with no
-  model. Checked on every write of the post. An upload's answer has it
-  ready (`bundle`).
-- **The store:** `GET /api/posts?store=1`, the posts with a `<bundle>`;
-  a post's page has its variants as buttons over the viewer.
-- **Files are taken apart in one place** (packs.rs): `POST
-  /api/bundles/pack {files, paths, fill, icons}` (files uploaded as assets; `paths`: where
-  each lay, so of two `skin.blp` the one nearest the model's folder) gives
-  `elements` (each a model with its portrait `X_Portrait`, its icon
-  `BTN…`, its textures, its `<bundle>`'s `text`), `missing` (by the name
-  asked for, the asker's own uploads of that name in `maybe`), `unused`.
-  The person's choices go back in: `fill` (a missing name → a texture),
-  `icons` (a model → a texture). The form (pack.mjs) shows it under the
-  text as files are added, or a post with such is edited; a press puts
-  the `<bundle>` in, in place of the same model's.
-- **The card** (model-card.mjs): the looks whole first: the post's own
-  bundles, other posts' of the model (`looks` in the post's answer), the
-  textures that `<replaces>` one of its; model or portrait with the look
-  kept; then the textures by places, those worn by more than 10 models
-  folded with how many said. All in the address: `?look=<n>` an own
-  bundle, `<post>.<n>` another post's that dresses it whole, `?skin=`
-  textures replaced, `?part=portrait`.
-- **A look put together by hand** has "Post this look": `/new?look=<model>…`
-  asks `GET /api/assets/<model>/bundle?skin=…` for its text, the shortest
-  (only what's replaced, if it's dressed as usual).
-- **The viewer** takes what the model wears: `view?file=<id>`,
-  `view?post=<id>&bundle=<n>[&portrait=1]`, else as usual. A portrait is
-  looked at by its own camera. The answer is asked again each time
-  (`ETag`): a bundle edited shows at once.
-- **A post's files are in the order written** (they were sorted by id):
-  the first is the one its preview and its opening are of.
-- **`<replaces>` takes a texture's key too** (a texture in its model's
-  post has none of its own); a post's id means its one texture, one put
-  into another since the texture it had.
-- **The importer** (examples/import_game, elements.rs) puts posts made one
-  a file before together: the model's stays, the rest go `?into=` it. One
-  that somebody else edited is left, with its element, and said.
-- **A file lives while something is made of it** (`assets::used`: a
-  bundle, a deleted post's that may be restored, a model's upload): its
-  last upload deleted, it's the site's (`kept`), gone by the sweep once
-  nothing is. A complaint closes it (closed.rs), never takes it away.
-- **The game's model in one's own textures** is one's own upload (its
-  dressing is), marked the game's: never given out, takes no room.
-- **Models kept the old way are moved at start** (`assets::start`,
-  `files::rekey`), one by one: broken off, it goes on at the next start.
-
-Not yet: a texture's other mips checked; a preview by variant (a model's
-is one for all it wears: step 4).
-
-Open: whether the game's models show their
-reports (they can't be mended: kept, not shown, proposed); how a set is
-put in a map and by the launcher.
+Open: whether the game's models show their reports (they can't be
+mended: kept, not shown, proposed).
 
 ### Decided
 
@@ -1165,7 +1121,7 @@ put in a map and by the launcher.
   its extension:** `<hash>.blp`, `<hash>.mdx` (no folder, no prefix: the
   game has no such names); replaceable textures (team colour, glow,
   trees: no path) left as they are. In the store it names none: its hash
-  is of its bytes without the paths ("Bundles").
+  is of its bytes without the paths ("Elements").
 - **Everything a model names is uploaded, the game's textures too**
   (user, 2026-12-16): nobody knows what files a user's game has. The
   server works every hash out itself from what's sent (a texture's from
@@ -1233,8 +1189,8 @@ put in a map and by the launcher.
   Blademaster with texture A for one unit, B for another) and the user
   does nothing by hand. The launcher, finding it, adds the assets folder
   as a layer of the game's files, reading those models made as it says.
-- **A portrait is a model said to be another's portrait** (by its `<bundle>`:
-  "Bundles").
+- **A portrait is a model said to be another's portrait** (by
+  its name, or `settings.bni`: "Elements").
 - **`<gamepath>`: which of the game's paths a texture or model
   replaces**, in its post as a declaration is
   (`<gamepath>Units\Orc\HeroBladeMaster\HeroBladeMaster.blp</gamepath>`;
@@ -1283,7 +1239,7 @@ put in a map and by the launcher.
 - **Deleting as posts are deleted now** (kept 30 days, restorable,
   then swept with every tail: "History"); a hash's bytes stay while a
   map names them.
-- **A hash is for ever:** its bytes kept while a bundle or a published
+- **A hash is for ever:** its bytes kept while an element or a published
   map's `assets.bni` names them.
 - **No asset swapped:** every player's files downloaded by the lobby
   with the map before the game; they're outside the map, so its
@@ -1344,7 +1300,7 @@ put in a map and by the launcher.
    above it; previews and texture tiles stay; Cloudflare's copies purged.
 5. 1.26a's unit and doodad models and the textures they name put in
    (`import-game.sh`, examples/import_game: a bot with `game_files`
-   and `files`; each the game's, exempt, a post an element ("Bundles"),
+   and `files`; each the game's, exempt, a post an element ("Elements"),
    author Blizzard, `<gamepath>`; resumable by its state file). Done on
    the site: 2523 posts.
    Their texts from the game's tables (examples/import_game/game_data.rs):
@@ -1365,7 +1321,7 @@ put in a map and by the launcher.
    (`/api/tags?with=&not=` and the list's `kind`, `author`, `credit`). A model's
    post shows its textures (`textures`: its file's `slots`); a
    texture's the models using it (`used_by`: the uploads' `slots`, the
-   posts' `bundle_keys`). "Open in VS Code" (`vscode://WarRaft.wc3/open?site=&post=`):
+   posts' `element_keys`). "Open in VS Code" (`vscode://WarRaft.wc3/open?site=&post=`):
    the extension opens the game's from a picked project's game, an
    uploaded one downloaded with its textures.
    Models' previews (previews.rs): made by those with the right
@@ -1379,7 +1335,7 @@ put in a map and by the launcher.
    /api/previews/<key> {still, animation}` or `{failed}`; the files
    `technical`, no one's room) on the asset: every post of the
    model shows them (a card's thumbnail goes round while hovered), each
-   of its looks its own model's (`bundles[].preview`; its icon first; none
+   of its looks its own model's (`elements[].preview`; its icon first; none
    for a look dressed otherwise than its preview). Users'
    too: `model` (`/api/assets/<key>/given`, its textures' paths written
    in) and `textures` handed out instead of `gamepath`; a post's own
@@ -1469,8 +1425,8 @@ its new reference (wc3-rs `server/src/assets.rs` `moved`). A texture of
   `repair`). The asset's own file deleted, its bytes stay, the site's
   (`kept`, `FILE_BOT`) while a map naming it has its bytes (assets.rs
   `used`: a map deleted, or a version replaced and `gone`, no more); the
-  last of them gone, so are they (`repair`). Its own file, a `<bundle>`
-  and a model's slots count the same.
+  last of them gone, so are they (`repair`). Its own file, a post's
+  element and a model's slots count the same.
 
 ### Open
 

@@ -5,8 +5,7 @@
 //! JASS declaration it describes; declarations.rs), `<map></map>` (the post is a
 //! map's: what the map is, its file says; maps.rs), `<edit>` (a post's new text
 //! proposed: `<id> <rev>`; edits.rs), `<sidebar>` (a book's tree: a
-//! list of links and groups; series.rs), `<bundle>` (what its files are
-//! for; bundles.rs) (HTML-like, as GitHub's
+//! list of links and groups; series.rs) (HTML-like, as GitHub's
 //! markdown takes HTML: a post is one text, a file's too, a map's
 //! README.md); and in an answer, proposals to the post it answers:
 //! `<tags add>`, `<tags rm>`, `<author add>`, `<author rm>` (closed by
@@ -58,14 +57,12 @@ pub struct Meta {
     /// for, wherever a model uses them (assets.rs): the game's or
     /// another's.
     pub replaces: Vec<String>,
-    /// `<bundle>`s: what its files are for (bundles.rs), each as written.
-    pub bundles: Vec<String>,
     /// The text without them (whether there's any is what counts).
     pub body: String,
 }
 
 /// The elements: each as it opens (`<tags add>`) and the name it closes with (`</tags>`).
-const NAMES: [(&str, &str); 22] = [
+const NAMES: [(&str, &str); 21] = [
     ("title", "title"),
     ("tags", "tags"),
     ("tags add", "tags"),
@@ -87,7 +84,6 @@ const NAMES: [(&str, &str); 22] = [
     ("replaces", "replaces"),
     ("model", "model"),
     ("texture", "texture"),
-    ("bundle", "bundle"),
 ];
 
 /// An element in a text: its name, where it starts, its content's
@@ -191,7 +187,6 @@ pub fn parse(src: &str) -> Result<Meta, String> {
             "gamepath" if !value.is_empty() && !m.gamepaths.iter().any(|p| p == value) => m.gamepaths.push(value.to_string()),
             "gamepath" => {}
             "replaces" => list(&mut m.replaces),
-            "bundle" => m.bundles.push(value.to_string()),
             _ => list(&mut m.files),
         }
     }

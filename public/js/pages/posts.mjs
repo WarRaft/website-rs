@@ -13,7 +13,7 @@ import {parse, plain} from '../md.mjs'
 import {diffView} from './history.mjs'
 import {bookShown, bookHidden} from '../book.mjs'
 import {modelCard} from '../model-card.mjs'
-import {packPanel, isAsset} from '../pack.mjs'
+import {packPanel, isPacked, SETTINGS} from '../pack.mjs'
 import {uploader, dropped} from '../uploader.mjs'
 import {elementsPanel, withElement} from '../elements.mjs'
 
@@ -124,8 +124,8 @@ function alikeOf(p) {
  * the minimap side by side, above the text.
  */
 function pictures(p) {
-    // A model's (the store's by its `<bundle>`s, src/bundles.rs): its card.
-    if (p.bundles?.some(b => b.model) || p.tags.some(t => t.id === 'model')) {
+    // A model's (the store's by its elements, src/elements.rs): its card.
+    if (p.elements?.some(b => b.model) || p.tags.some(t => t.id === 'model')) {
         const card = modelCard(p)
         if (card) return card
     }
@@ -395,7 +395,7 @@ function keepInPlace(el, top) {
 /** A model's textures (assets.rs): each a small tile (its post's, else its path). */
 function texturesOf(p) {
     // A model the viewer draws: its textures are its (with their variants).
-    if (!p.textures?.length || p.bundles?.some(b => b.model) || p.files?.some(f => f.asset && /\.(mdx|mdl)$/i.test(f.name))) return null
+    if (!p.textures?.length || p.elements?.some(b => b.model) || p.files?.some(f => f.asset && /\.(mdx|mdl)$/i.test(f.name))) return null
     return h('section.asset-links', {}, h('h3.text-muted', {}, tr('Текстуры')),
         h('div.tiles.small', {}, ...p.textures.map(x => {
             const body = [h('span.tile-pic', {}, x.picture ? h('img', {src: x.picture, alt: '', loading: 'lazy'}) : icon('image')), h('span.tile-title', {}, x.post?.title ?? x.path ?? '…')]
@@ -848,13 +848,13 @@ export async function newPost(main) {
         return
     }
     const q = new URLSearchParams(location.search)
-    // A look of a model put together on its page (model-card.mjs): its text.
-    let start = null
+    // A look of a model put together on its page (model-card.mjs): a post with no files but what says it.
+    let start = null, settings = null
     if (q.get('look')) {
-        const ask = new URLSearchParams([...q].filter(([k]) => ['post', 'bundle', 'file', 'skin'].includes(k)))
+        const ask = new URLSearchParams([...q].filter(([k]) => ['post', 'n', 'file', 'skin'].includes(k)))
         try {
-            const {text} = await api(`assets/${q.get('look')}/bundle?${ask}`)
-            start = `<title></title>\n<tags>model</tags>\n${text}\n\n`
+            settings = (await api(`assets/${q.get('look')}/look?${ask}`)).settings
+            start = '<title></title>\n<model></model>\n<tags></tags>\n\n'
         } catch (e) {
             main.append(h('p.text-muted', {}, tr('Не загрузилось: {e}', {e: e.message})))
         }
@@ -862,6 +862,7 @@ export async function newPost(main) {
     main.append(composer({
         start,
         look: start && location.search,
+        settings,
         answers: q.get('answers')?.split(',').filter(Boolean),
         tags: (q.get('tags') ?? '').split(',').filter(Boolean),
         kind: ['map', 'model', 'texture'].includes(q.get('kind')) ? q.get('kind') : null,
@@ -930,7 +931,7 @@ function composer(o) {
             if (added?.length) addTo('files', added)
             if (removed) dropFile(removed)
             const all = uploads.files()
-            if (removed || all.some(f => isAsset(f.path))) pack.refresh(all)
+            if (removed || all.some(f => isPacked(f.path))) pack.refresh(all)
         },
         onBusy: busy => { submit.disabled = busy },
     })
@@ -980,8 +981,14 @@ function composer(o) {
             })),
         },
     })
-    // Its models and textures taken apart: what's in them, the `<bundle>`s.
-    const pack = packPanel(text)
+    // Its models and textures taken apart: what's in them.
+    /** The post's settings.bni is `said` (null: none). */
+    const settings = said => {
+        uploads.drop(SETTINGS).forEach(dropFile)
+        if (said) uploads.add([{file: new File([said], SETTINGS), path: SETTINGS}])
+        else pack.refresh(uploads.files())
+    }
+    const pack = packPanel(text, settings)
     const elements = elementsPanel(text)
     // The files it has already: an edit's, else a draft's (the user's own).
     const had = () => parse(text.value).parts.filter(p => p.type === 'meta' && p.name === 'files').flatMap(p => text.value.slice(p.parts[0].mark[1], p.parts.at(-1).mark[0]).split(/\s+/).filter(Boolean))
@@ -992,9 +999,9 @@ function composer(o) {
             for (const f of files) given.set(f.id, f)
             const list = had().map(id => given.get(id)).filter(Boolean)
             uploads.kept(list)
-            if (list.some(f => f.asset)) pack.refresh(uploads.files())
+            if (list.some(f => f.asset || isPacked(f.name))) pack.refresh(uploads.files())
         })
-    }
+    } else if (o.settings) queueMicrotask(() => settings(o.settings)) // (once the form's whole)
     // Known tags: a click adds one to <tags>.
     const suggest = o.compact ? null : h('div.tags.suggest')
     if (suggest) api('tags').then(list => suggest.append(...list.slice(0, 30).map(t => h('button.tag', {type: 'button', onclick: () => addTo('tags', /^[\p{L}\p{N}_-]+$/u.test(t.name) ? t.name : t.id)}, '#' + t.name)))).catch(() => {})

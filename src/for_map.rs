@@ -15,7 +15,7 @@ use serde_json::json;
 use wc3_build::assets::Asset;
 
 use crate::assets::Slot;
-use crate::bundles::Bundle;
+use crate::elements::Element;
 use crate::http::{Reply, Req};
 
 pub async fn of_post(req: &Req, id: &str) -> Reply {
@@ -32,10 +32,10 @@ pub async fn of_post(req: &Req, id: &str) -> Reply {
     }) else {
         return Reply::error(404, "no such post");
     };
-    let bundles = crate::bundles::of_post(&p);
+    let list = crate::elements::of_post(&p);
     let b = match n {
-        Some(n) => bundles.get::<usize>(n).cloned(),
-        None => bundles.iter().find(|b| b.model.is_some()).or(bundles.first()).cloned(),
+        Some(n) => list.get::<usize>(n).cloned(),
+        None => list.iter().find(|b| b.model.is_some()).or(list.first()).cloned(),
     };
     let Some(b) = (match b {
         Some(b) => Some(b),
@@ -46,9 +46,9 @@ pub async fn of_post(req: &Req, id: &str) -> Reply {
     let skin = crate::packs::skin_of(&q("skin").unwrap_or_default());
     let name = named(b.name.as_deref(), p.get_str("title").unwrap_or("")).unwrap_or_else(|| b.keys().first().map_or("Asset".into(), |k| k[..8].into()));
     let mut out: Vec<Asset> = Vec::new();
-    if let Some((key, slots)) = crate::bundles::dressed(&b, false).await {
+    if let Some((key, slots)) = crate::elements::dressed(&b, false).await {
         let mut a = model(&key, &slots, &skin, &name, &mut out).await;
-        if let Some((key, slots)) = crate::bundles::dressed(&b, true).await {
+        if let Some((key, slots)) = crate::elements::dressed(&b, true).await {
             let of = model(&key, &slots, &skin, &name, &mut out).await;
             // The game's own portrait of the game's model: not said.
             let own = a.ingame.as_deref().map(wc3_build::assets::portrait_of);
@@ -65,7 +65,7 @@ pub async fn of_post(req: &Req, id: &str) -> Reply {
             out.push(match p.to_ascii_lowercase().ends_with(".mdx") {
                 // (A whole model in place of the game's isn't one of the
                 // game's read with other textures: beside it.)
-                true => Asset { name: Some(p.rsplit('\\').next().unwrap_or(p).into()), ..model(k, &crate::bundles::usual(k).await, &skin, &name, &mut Vec::new()).await },
+                true => Asset { name: Some(p.rsplit('\\').next().unwrap_or(p).into()), ..model(k, &crate::elements::usual(k).await, &skin, &name, &mut Vec::new()).await },
                 false => Asset { ingame: Some(p.clone()), hash: Some(k.clone()), ..Default::default() },
             });
         }
@@ -76,16 +76,16 @@ pub async fn of_post(req: &Req, id: &str) -> Reply {
     Reply::json(200, json!({ "text": text, "name": name }).to_string())
 }
 
-/// A post with no `<bundle>`: its model as it was uploaded, else its
-/// texture (as a bundle's `icon`: a texture alone).
-async fn of_files(p: &Document) -> Option<Bundle> {
+/// A post with no element: its model as it was uploaded, else its
+/// texture (as an element's `icon`: a texture alone).
+async fn of_files(p: &Document) -> Option<Element> {
     let ids: Vec<String> = p.get_array("files").into_iter().flatten().filter_map(|f| f.as_str().map(String::from)).collect();
     let files = crate::files::by_ids(&ids).await;
     let assets: Vec<&Document> = ids.iter().filter_map(|id| files.iter().find(|f| f.get_str("_id") == Ok(id))).filter(|f| f.get_str("as") == Ok("asset")).collect();
     let key = |f: &&Document| f.get_str("sha256").ok().map(String::from);
     match assets.iter().find(|f| f.contains_key("slots")) {
-        Some(f) => Some(Bundle { model: key(f), slots: crate::assets::slots_of(f), ..Default::default() }),
-        None => Some(Bundle { icon: Some(assets.first().and_then(key)?), ..Default::default() }),
+        Some(f) => Some(Element { model: key(f), slots: crate::assets::slots_of(f), ..Default::default() }),
+        None => Some(Element { icon: Some(assets.first().and_then(key)?), ..Default::default() }),
     }
 }
 
@@ -99,7 +99,7 @@ fn texture(key: &str, name: &str) -> Asset {
 async fn model(key: &str, slots: &[Slot], skin: &[(String, String)], name: &str, more: &mut Vec<Asset>) -> Asset {
     let game = crate::game_files::path(key);
     // What the game's model has itself isn't said.
-    let has = if game.is_some() { crate::bundles::uploaded(key).await } else { Vec::new() };
+    let has = if game.is_some() { crate::elements::uploaded(key).await } else { Vec::new() };
     let worn = |slots: &[Slot], has: &[Slot], emitters: bool| {
         let mut out: Vec<String> = Vec::new();
         for s in slots {
@@ -121,7 +121,7 @@ async fn model(key: &str, slots: &[Slot], skin: &[(String, String)], name: &str,
         let inner = format!("e{i}.");
         let mut own: Vec<Slot> = slots.iter().filter_map(|s| Some(Slot { slot: s.slot.strip_prefix(&inner)?.into(), ..s.clone() })).collect();
         if own.is_empty() {
-            own = crate::bundles::usual(k).await;
+            own = crate::elements::usual(k).await;
         }
         let of = Asset { model: true, name: Some(format!("{name}: e{i}")), hash: Some(k.clone()), textures: worn(&own, &[], false), ..Default::default() };
         *k = of.reference();
@@ -130,7 +130,7 @@ async fn model(key: &str, slots: &[Slot], skin: &[(String, String)], name: &str,
     a
 }
 
-/// What it's called in the map's list: the bundle's name after the
+/// What it's called in the map's list: the element's name after the
 /// post's title, on one line.
 fn named(look: Option<&str>, title: &str) -> Option<String> {
     let one = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");

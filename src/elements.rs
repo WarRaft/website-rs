@@ -1,0 +1,328 @@
+//! A post's elements (README "Asset store", "Elements"): what its files
+//! are for, worked out of the files themselves on every write (packs.rs
+//! `apart`) and kept beside the text only to be found (`elements`,
+//! `element_keys`). Nothing of it is written in the post: a model is
+//! dressed as its upload says (a file's `slots`), its portrait and icon
+//! are found by their names; what names don't tell a file of the post
+//! says, `settings.bni` ([`Section`]):
+//!
+//! ```text
+//! [Runic Witch]
+//! model=RunicWitch.mdx
+//! portrait=Witch_Face.mdx
+//! icon=BTNWitch.blp
+//! Textures\Fire.blp=blue.blp
+//! ```
+//!
+//! - the section's name is the thing's;
+//! - `model`, `portrait`, `icon`;
+//! - any other key is a texture, its value the one instead of it, wherever
+//!   the model or its portrait has it (a skin of a model that's elsewhere);
+//! - with no `model`: a set, each key a path in the game.
+//!
+//! A value (and a texture's key) is a file of the post by its name, else a
+//! path in the game, else an asset's key (64 hex digits).
+
+use mongodb::bson::{Bson, Document, doc};
+use serde_json::{Value, json};
+
+use crate::assets::Slot;
+
+/// The file that says what names don't.
+pub const SETTINGS: &str = "settings.bni";
+/// The most of it read, bytes; the most sections.
+const SETTINGS_MAX: u64 = 256 * 1024;
+const SECTIONS_MAX: usize = 300;
+
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Element {
+    /// None: the post's title is it (the post's only one).
+    pub name: Option<String>,
+    pub model: Option<String>,
+    pub portrait: Option<String>,
+    pub icon: Option<String>,
+    /// The places filled (assets.rs [`Slot`]): the model's `0`, `e0`, its
+    /// emitter's model's `e0.0`, the portrait's `portrait.0`.
+    pub slots: Vec<Slot>,
+    /// A texture instead of a texture: (which, by which).
+    pub swaps: Vec<(String, String)>,
+    /// A set's: (the path in the game, the texture).
+    pub paths: Vec<(String, String)>,
+}
+
+/// A section of `settings.bni`, as written.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Section {
+    pub name: String,
+    pub model: Option<String>,
+    /// Empty: none, whatever the names say.
+    pub portrait: Option<String>,
+    pub icon: Option<String>,
+    /// The others: a texture (a set's: a path), what's instead of it.
+    pub instead: Vec<(String, String)>,
+}
+
+/// `settings.bni` read; what's wrong in it, with its line.
+pub fn settings(text: &str) -> Result<Vec<Section>, String> {
+    let d = bni_rs::parse_text(text);
+    let bad = |line: usize, why: &str| Err(format!("{SETTINGS}:{line}: {why}"));
+    if let Some(e) = d.errors.first() {
+        return bad(e.line, &e.message);
+    }
+    if let Some(i) = d.preamble.first() {
+        return bad(i.line, "before the first [section]");
+    }
+    if d.sections.len() > SECTIONS_MAX {
+        return Err(format!("{SETTINGS}: up to {SECTIONS_MAX} sections"));
+    }
+    let mut out: Vec<Section> = Vec::new();
+    for s in &d.sections {
+        let mut it = Section { name: s.name.text.trim().into(), ..Default::default() };
+        if it.name.is_empty() || it.name.chars().count() > 200 {
+            return bad(s.line, "a section's name is the thing's, up to 200 characters");
+        }
+        if out.iter().any(|o| o.name == it.name) {
+            return bad(s.line, &format!("[{}] twice", it.name));
+        }
+        for i in &s.items {
+            let (key, value) = (i.key.as_ref().map_or("", |k| k.text.trim()), i.value_text().trim().to_string());
+            let slot = match key.to_ascii_lowercase().as_str() {
+                "model" => &mut it.model,
+                "portrait" => &mut it.portrait,
+                "icon" => &mut it.icon,
+                k => {
+                    if value.is_empty() || it.instead.iter().any(|(a, _)| a.eq_ignore_ascii_case(k)) {
+                        return bad(i.line, &format!("{key}: a texture once, and the one instead of it"));
+                    }
+                    it.instead.push((key.into(), value));
+                    continue;
+                }
+            };
+            if slot.replace(value).is_some() {
+                return bad(i.line, &format!("{key} twice"));
+            }
+        }
+        if it.model.as_deref() == Some("") || (it.model.is_none() && (it.instead.is_empty() || it.portrait.is_some() || it.icon.is_some())) {
+            return bad(s.line, &format!("[{}]: `model=`, or a set's paths in the game", it.name));
+        }
+        out.push(it);
+    }
+    Ok(out)
+}
+
+impl Section {
+    /// As it's written.
+    pub fn text(&self) -> String {
+        let mut out = format!("[{}]\n", named(&self.name));
+        for (k, v) in [("model", &self.model), ("portrait", &self.portrait), ("icon", &self.icon)] {
+            if let Some(v) = v {
+                out.push_str(&format!("{k}={v}\n"));
+            }
+        }
+        self.instead.iter().for_each(|(a, b)| out.push_str(&format!("{a}={b}\n")));
+        out
+    }
+}
+
+/// A name a section can have.
+pub fn named(name: &str) -> String {
+    let n = name.replace('[', "(").replace(']', ")").split_whitespace().collect::<Vec<_>>().join(" ");
+    if n.is_empty() { "?".into() } else { n }
+}
+
+/// The post's `settings.bni`: its text, if it has one.
+pub async fn settings_of(files: &[Document]) -> Result<Option<String>, String> {
+    let is = |f: &&Document| f.get_str("original").or(f.get_str("name")).is_ok_and(|n| n.eq_ignore_ascii_case(SETTINGS)) && !f.contains_key("gone");
+    let mut there = files.iter().filter(is);
+    let Some(f) = there.next() else { return Ok(None) };
+    if there.next().is_some() {
+        return Err(format!("one {SETTINGS} in a post"));
+    }
+    let at = crate::files::path_of(f.get_str("sha256").unwrap_or(""));
+    if tokio::fs::metadata(&at).await.is_ok_and(|m| m.len() > SETTINGS_MAX) {
+        return Err(format!("{SETTINGS}: too long"));
+    }
+    let b = tokio::fs::read(at).await.map_err(|_| format!("{SETTINGS}: not read"))?;
+    Ok(Some(String::from_utf8_lossy(&b).trim_start_matches('\u{feff}').to_string()))
+}
+
+impl Element {
+    /// Every asset it names, each once.
+    pub fn keys(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let all = self.model.iter().chain(&self.portrait).chain(&self.icon).chain(self.slots.iter().filter_map(|s| s.key.as_ref())).chain(self.swaps.iter().flat_map(|(a, b)| [a, b])).chain(self.paths.iter().map(|(_, k)| k));
+        for k in all {
+            if !out.contains(k) {
+                out.push(k.clone());
+            }
+        }
+        out
+    }
+
+    /// The places under `part` (`""` the model's, `"portrait."`), without
+    /// it, the replaced textures replaced.
+    pub fn wear(&self, part: &str) -> Vec<Slot> {
+        self.slots
+            .iter()
+            .filter(|s| !part.is_empty() || !s.slot.starts_with("portrait."))
+            .filter_map(|s| Some(Slot { slot: s.slot.strip_prefix(part)?.into(), ..s.clone() }))
+            .collect()
+    }
+
+    /// `slots` with its replaced textures replaced.
+    pub fn swapped(&self, slots: Vec<Slot>) -> Vec<Slot> {
+        slots.into_iter().map(|s| match s.key.as_ref().and_then(|k| self.swaps.iter().find(|(a, _)| a == k)) {
+            // By the name of the place: what it stands for's in the game.
+            Some((_, by)) => Slot { name: if s.name.is_empty() { s.key.as_deref().and_then(crate::game_files::path).unwrap_or("").into() } else { s.name.clone() }, key: Some(by.clone()), ..s },
+            None => s,
+        }).collect()
+    }
+
+    pub fn doc(&self) -> Document {
+        let mut d = doc! {};
+        for (k, v) in [("name", &self.name), ("model", &self.model), ("portrait", &self.portrait), ("icon", &self.icon)] {
+            if let Some(v) = v {
+                d.insert(k, v);
+            }
+        }
+        let pairs = |l: &[(String, String)], a: &str, b: &str| -> Vec<Bson> { l.iter().map(|(x, y)| Bson::Document(doc! { a: x, b: y })).collect() };
+        if !self.slots.is_empty() {
+            d.insert("slots", self.slots.iter().map(|s| Bson::Document(s.doc())).collect::<Vec<_>>());
+        }
+        if !self.swaps.is_empty() {
+            d.insert("swaps", pairs(&self.swaps, "from", "to"));
+        }
+        if !self.paths.is_empty() {
+            d.insert("paths", pairs(&self.paths, "path", "key"));
+        }
+        d
+    }
+
+    fn of(d: &Document) -> Element {
+        let s = |k: &str| d.get_str(k).ok().map(String::from);
+        let pairs = |k: &str, a: &str, b: &str| -> Vec<(String, String)> { d.get_array(k).into_iter().flatten().filter_map(Bson::as_document).filter_map(|x| Some((x.get_str(a).ok()?.into(), x.get_str(b).ok()?.into()))).collect() };
+        Element { name: s("name"), model: s("model"), portrait: s("portrait"), icon: s("icon"), slots: crate::assets::slots_of(d), swaps: pairs("swaps", "from", "to"), paths: pairs("paths", "path", "key") }
+    }
+
+}
+
+/// The elements of a post of `files` (their ids, in their order): its
+/// fields `elements` and `element_keys`.
+pub async fn fields(files: &[String]) -> Result<(Vec<Bson>, Vec<String>), String> {
+    let found = crate::files::by_ids(files).await;
+    let items = crate::packs::items(files, &found, &Default::default());
+    let said = settings(&settings_of(&found).await?.unwrap_or_default())?;
+    let a = crate::packs::apart(&items, &Default::default(), &said)?;
+    let list: Vec<Element> = a.elements.into_iter().map(|b| b.element).collect();
+    check(&list).await?;
+    let mut keys: Vec<String> = Vec::new();
+    for k in list.iter().flat_map(Element::keys) {
+        if !keys.contains(&k) {
+            keys.push(k);
+        }
+    }
+    Ok((list.iter().map(|e| Bson::Document(e.doc())).collect(), keys))
+}
+
+/// Whether the store has what `settings.bni` named by a key, each what it
+/// should be.
+async fn check(list: &[Element]) -> Result<(), String> {
+    for e in list {
+        let model = |p: &String| p.to_ascii_lowercase().ends_with(".mdx") || p.to_ascii_lowercase().ends_with(".mdl");
+        let all = e.model.iter().chain(&e.portrait).map(|k| (k, "model")).chain(e.icon.iter().map(|k| (k, "texture"))).chain(e.swaps.iter().flat_map(|(a, b)| [(a, "texture"), (b, "texture")])).chain(e.paths.iter().map(|(p, k)| (k, if model(p) { "model" } else { "texture" })));
+        for (k, want) in all {
+            match crate::assets::kind(k).await {
+                None => return Err(format!("{SETTINGS}: {k}: no such asset")),
+                Some(is) if is != want => return Err(format!("{SETTINGS}: {k} is a {is}, a {want} is asked for")),
+                _ => {}
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A post's elements (its `elements`).
+pub fn of_post(p: &Document) -> Vec<Element> {
+    p.get_array("elements").into_iter().flatten().filter_map(Bson::as_document).map(Element::of).collect()
+}
+
+/// What the model `key` wears where nothing else is said: the first
+/// post's element that dresses it, else its first upload's (the game's
+/// own before others').
+pub async fn usual(key: &str) -> Vec<Slot> {
+    let Some(db) = crate::db() else { return Vec::new() };
+    let dressed = doc! { "element_keys": key, "elements": { "$elemMatch": { "model": key, "slots.0": { "$exists": true } } }, "deleted": { "$exists": false } };
+    if let Ok(Some(p)) = db.collection::<Document>("post").find_one(dressed).sort(doc! { "_id": 1 }).await
+        && let Some(b) = of_post(&p).iter().find(|b| b.model.as_deref() == Some(key) && !b.slots.is_empty())
+    {
+        return b.swapped(b.wear(""));
+    }
+    uploaded(key).await
+}
+
+/// What the model `key` was uploaded in: the game's own first.
+pub async fn uploaded(key: &str) -> Vec<Slot> {
+    let Some(db) = crate::db() else { return Vec::new() };
+    let uploads = doc! { "sha256": key, "as": "asset", "gone": { "$ne": true }, "uploading": { "$ne": true } };
+    match db.collection::<Document>("file").find_one(uploads).sort(doc! { "game": -1, "created": 1 }).await {
+        Ok(Some(f)) => crate::assets::slots_of(&f),
+        _ => Vec::new(),
+    }
+}
+
+/// The model the element `b` shows (its portrait, if asked) and all it
+/// wears.
+pub async fn dressed(b: &Element, portrait: bool) -> Option<(String, Vec<Slot>)> {
+    let (key, part) = if portrait { (b.portrait.clone()?, "portrait.") } else { (b.model.clone()?, "") };
+    let mut slots = b.wear(part);
+    if slots.is_empty() {
+        slots = usual(&key).await;
+    }
+    Some((key, b.swapped(slots)))
+}
+
+/// A post's elements for its page: each as it is, and what its models
+/// wear (`textures`, `portrait_textures`: assets.rs `textures_of`); its
+/// model's `preview` (previews.rs: drawn as it's usually worn, so not of
+/// one that wears it otherwise).
+pub async fn json(p: &Document) -> Value {
+    let mut out = Vec::new();
+    let list = of_post(p);
+    let models: Vec<String> = list.iter().filter_map(|b| b.model.clone()).collect();
+    let made = crate::previews::of(&models).await;
+    let stills: Vec<Bson> = made.values().map(|(still, _)| Bson::String(still.clone())).collect();
+    let stills = crate::files::json_of(&stills).await;
+    let worn = |slots: &[Slot]| slots.iter().map(|s| (s.slot.clone(), s.key.clone())).collect::<std::collections::BTreeMap<_, _>>();
+    for b in list {
+        let mut v = json!({ "name": b.name, "model": b.model, "portrait": b.portrait, "icon": b.icon });
+        for (portrait, to) in [(false, "textures"), (true, "portrait_textures")] {
+            if let Some((_, slots)) = dressed(&b, portrait).await {
+                v[to] = json!(crate::assets::textures_of(&slots).await);
+                if !portrait
+                    && let Some((key, (still, _))) = b.model.as_ref().and_then(|k| made.get_key_value(k))
+                    && worn(&slots) == worn(&usual(key).await)
+                {
+                    v["preview"] = stills.iter().find(|f| f["id"].as_str() == Some(still)).map_or(Value::Null, |f| f["url"].clone());
+                }
+            }
+        }
+        if let Some(k) = &b.icon {
+            v["icon_picture"] = json!(crate::assets::texture_url(k).await);
+        }
+        let mut swaps = Vec::new();
+        for (from, to) in &b.swaps {
+            swaps.push(json!({ "from": from, "to": to, "picture": crate::assets::texture_url(to).await }));
+        }
+        let mut paths = Vec::new();
+        for (path, key) in &b.paths {
+            paths.push(json!({ "path": path, "key": key, "picture": crate::assets::texture_url(key).await }));
+        }
+        (v["swaps"], v["paths"]) = (json!(swaps), json!(paths));
+        out.push(v);
+    }
+    json!(out)
+}
+
+#[cfg(test)]
+#[path = "elements.test.rs"]
+mod tests;

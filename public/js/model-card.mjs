@@ -1,6 +1,6 @@
-// A model's card in its post (README "Asset store", "Bundles"): the
-// looks whole first (its own `<bundle>`s, the skins of others' posts: a
-// `<bundle>` of this model, a texture that `<replaces>` one of its), the
+// A model's card in its post (README "Asset store", "Elements"): the
+// looks whole first (its own elements, the skins of others' posts: a
+// post's element of this model, a texture that `<replaces>` one of its), the
 // model or its portrait with the look kept, the viewer, whose textures
 // are picked one by one. What's shown is in the address (`?look=`, the
 // viewer's `?skin=`); a look put together by hand may be made a post.
@@ -19,8 +19,8 @@ const same = (map, swaps) => map.size === swaps.length && swaps.every(([a, b]) =
  * asked for; `swaps` textures replaced over the first own one's.
  */
 function looksOf(p) {
-    const own = (p.bundles ?? []).map((b, n) => ({...b, n})).filter(b => b.model).map(b => ({
-        id: String(b.n), name: b.name ?? p.title ?? '…', picture: b.icon_picture ?? b.preview, icon: b.icon_picture, model: b.model, portrait: b.portrait, worn: `post=${p.id}&bundle=${b.n}`, swaps: [], textures: [...b.textures ?? [], ...b.portrait_textures ?? []],
+    const own = (p.elements ?? []).map((b, n) => ({...b, n})).filter(b => b.model).map(b => ({
+        id: String(b.n), name: b.name ?? p.title ?? '…', picture: b.icon_picture ?? b.preview, icon: b.icon_picture, model: b.model, portrait: b.portrait, worn: `post=${p.id}&n=${b.n}`, swaps: [], textures: [...b.textures ?? [], ...b.portrait_textures ?? []],
     }))
     if (!own.length) {
         const f = p.files?.find(f => f.asset && /\.(mdx|mdl)$/i.test(f.name))
@@ -34,7 +34,7 @@ function looksOf(p) {
         const says = {id: `${l.post}.${l.n}`, post: l.post, name: l.name ?? '…', author: l.author, picture: l.picture}
         return l.swaps
             ? {...base, ...says, swaps: l.swaps}
-            : {...says, model: l.model, portrait: l.portrait, worn: `post=${l.post}&bundle=${l.n}`, swaps: []}
+            : {...says, model: l.model, portrait: l.portrait, worn: `post=${l.post}&n=${l.n}`, swaps: []}
     })
     const textures = new Map()
     for (const o of own)
@@ -105,7 +105,7 @@ export function modelCard(p) {
             show()
         }}, other = modelViewer(key(!portrait), null, asked(!portrait), {small: true, seq: seq(!portrait)}))
         // Its button in the game beside it.
-        const icon = worn.icon && h('img.bundle-icon', {src: worn.icon, alt: tr('Иконка'), 'data-tip': tr('Иконка'), width: 32, height: 32})
+        const icon = worn.icon && h('img.element-icon', {src: worn.icon, alt: tr('Иконка'), 'data-tip': tr('Иконка'), width: 32, height: 32})
         const corner = h('div.viewer-corners', {}, worn.portrait ? swap() : null, icon)
         const onInfo = info => {
             if (worn.portrait) return

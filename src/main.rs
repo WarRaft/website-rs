@@ -3,13 +3,13 @@ mod auth;
 mod authors;
 mod bot;
 mod bots;
-mod bundles;
 mod chat;
 mod closed;
 mod hidden;
 mod maps;
 mod code;
 mod derived;
+mod elements;
 mod edits;
 mod embed;
 mod files;
@@ -41,6 +41,7 @@ mod seo;
 mod series;
 mod tags;
 mod translations;
+mod unbundle;
 mod units;
 mod view;
 
@@ -169,9 +170,9 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::PUT, p) if json && p.starts_with("previews/") => previews::put(req, &p["previews/".len()..]).await,
         (&Method::GET, p) if p.starts_with("assets/") && p.ends_with("/view") => view::view(req, &p["assets/".len()..p.len() - "/view".len()]).await,
         (&Method::GET, p) if p.starts_with("assets/") && p.ends_with("/given") => assets::serve_given(&p["assets/".len()..p.len() - "/given".len()]).await,
-        (&Method::GET, p) if p.starts_with("assets/") && p.ends_with("/bundle") => packs::look(req, &p["assets/".len()..p.len() - "/bundle".len()]).await,
+        (&Method::GET, p) if p.starts_with("assets/") && p.ends_with("/look") => packs::look(req, &p["assets/".len()..p.len() - "/look".len()]).await,
         (&Method::GET, p) if p.strip_prefix("assets/").is_some_and(files::is_sha) => assets::serve(&p["assets/".len()..]).await,
-        (&Method::POST, "bundles/pack") if json => packs::pack(req).await,
+        (&Method::POST, "elements") if json => packs::pack(req).await,
         (&Method::GET, "declarations") => declarations::list(req).await,
         (&Method::GET, "declarations/all") => declarations::all().await,
         (&Method::GET, "declarations/version") => declarations::version().await,
@@ -297,6 +298,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let _ = DB.set(db.clone());
         // First: what reads posts of models finds them by their keys.
         said("assets (models kept without the paths they name)", assets::start(&db).await);
+        said("elements (posts without <bundle>)", unbundle::start(&db).await);
         // After DB: it reads posts and files, writes the history.
         said("maps (kinds of posts, the maps' table)", maps::start(&db).await);
         roles::start().await;

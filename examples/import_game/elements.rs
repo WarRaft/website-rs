@@ -1,8 +1,8 @@
 //! The game's models put together as elements of the store (README
-//! "Bundles", "The game's posts"; examples/import_game): a model with its
+//! "Asset store", "The game's posts"; examples/import_game): a model with its
 //! portrait, its icon and the textures only it has, one post. Files known
 //! by what they are (their keys): the same model at several paths is one
-//! element, each way it's dressed a variant (a `<bundle>`).
+//! element, each way it's dressed a variant (a section of `settings.bni`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 

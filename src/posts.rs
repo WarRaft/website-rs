@@ -31,7 +31,7 @@ fn posts() -> Option<mongodb::Collection<Document>> {
 /// The indexes the queries use (made once at start).
 pub async fn indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
     let c = db.collection::<Document>("post");
-    for keys in [doc! { "tags": 1, "_id": -1 }, doc! { "answers": 1, "_id": 1 }, doc! { "gamepaths": 1, "_id": -1 }, doc! { "replaces": 1, "_id": -1 }, doc! { "bundle_keys": 1, "_id": -1 }] {
+    for keys in [doc! { "tags": 1, "_id": -1 }, doc! { "answers": 1, "_id": 1 }, doc! { "gamepaths": 1, "_id": -1 }, doc! { "replaces": 1, "_id": -1 }, doc! { "element_keys": 1, "_id": -1 }] {
         c.create_index(mongodb::IndexModel::builder().keys(keys).build()).await?;
     }
     Ok(())
@@ -312,9 +312,10 @@ pub async fn list(req: &Req) -> Reply {
     if let Some(k) = req.query("kind").filter(|k| matches!(k.as_str(), "map" | "model" | "texture" | "declaration")) {
         filter.insert("kind", k);
     }
-    // The store's (`store=1`): the posts with a `<bundle>`.
+    // The store's (`store=1`): those with elements (an answer's files aside).
     if req.query("store").as_deref() == Some("1") {
-        filter.insert("bundle_keys.0", doc! { "$exists": true });
+        filter.insert("element_keys.0", doc! { "$exists": true });
+        filter.insert("answers.0", doc! { "$exists": false });
     }
     // A game path's variants (`<gamepath>`: a path, or its key), newest first.
     if let Some(p) = req.query("gamepath").filter(|p| !p.trim().is_empty()) {
@@ -400,12 +401,12 @@ pub async fn one(req: &Req, id: &str) -> Reply {
     let contents: Vec<String> = crate::series::items(&post).await.into_iter().flatten().map(|i| i.to_hex()).collect();
     let shown = shown(&post, req).await;
     let replaces_keys: Vec<String> = post.get_array("replaces").into_iter().flatten().filter_map(Bson::as_str).map(String::from).collect();
-    let bundles = crate::bundles::json(&post).await;
+    let elements = crate::elements::json(&post).await;
     let own = post.get("_id").cloned().unwrap_or(Bson::Null);
     let mut post = to_json(vec![post], &lang).await[0].clone();
-    post["bundles"] = bundles;
-    // Its models (the bundles', else its files'): the looks others' posts give them.
-    let mut models: Vec<String> = post["bundles"].as_array().into_iter().flatten().filter_map(|b| b["model"].as_str().map(String::from)).collect();
+    post["elements"] = elements;
+    // Its models (its elements', else its files'): the looks others' posts give them.
+    let mut models: Vec<String> = post["elements"].as_array().into_iter().flatten().filter_map(|b| b["model"].as_str().map(String::from)).collect();
     if models.is_empty() {
         models = post["files"].as_array().into_iter().flatten().filter(|f| f["slots"].is_array()).filter_map(|f| f["asset"].as_str().map(String::from)).collect();
     }
@@ -820,9 +821,9 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
     let title = m.title.filter(|t| !t.is_empty());
     // No text: a post of files (a map published) with a title.
     // An answer of proposals alone: those are its content.
-    let empty = m.body.trim().is_empty() && (files.is_empty() && pictures.is_empty() && m.bundles.is_empty() || title.is_none()) && wanted.is_empty();
+    let empty = m.body.trim().is_empty() && (files.is_empty() && pictures.is_empty() || title.is_none()) && wanted.is_empty();
     if empty || title.as_ref().is_some_and(|t| t.chars().count() > TITLE_MAX) {
-        return Err(Reply::error(400, "a text (none only for files or a <bundle> with a <title>), the title up to 200 characters"));
+        return Err(Reply::error(400, "a text (none only for files with a <title>), the title up to 200 characters"));
     }
     // Who made it, as written (who that is: authors.rs's table).
     if m.authors.len() > AUTHORS_MAX || m.authors.iter().any(|a| a.chars().count() > 100) {
@@ -967,10 +968,10 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
             replaces_posts.push(o);
         }
     }
-    // What its files are for: an element of the store (bundles.rs).
-    let (bundles, bundle_keys) = crate::bundles::fields(&m.bundles).await.map_err(|e| Reply::error(400, &e))?;
-    post.insert("bundles", bundles);
-    post.insert("bundle_keys", bundle_keys);
+    // What its files are for (elements.rs), in the order the text has them.
+    let (elements, element_keys) = crate::elements::fields(&m.files).await.map_err(|e| Reply::error(400, &e))?;
+    post.insert("elements", elements);
+    post.insert("element_keys", element_keys);
     post.insert("replaces", replaces);
     post.insert("replaces_posts", replaces_posts);
     post.extend(pictures);

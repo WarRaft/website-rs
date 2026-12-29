@@ -10,7 +10,7 @@
 //! its MDX (an MDL read into one) without the paths it names (mdx-rs
 //! `undress`), and so it's kept: one model whatever it's dressed in.
 //! What an upload of it is dressed in is the upload's (a file's `slots`,
-//! [`Slot`]), or a post's `<bundle>`'s (bundles.rs): each place a file
+//! [`Slot`]), or a post's element's (elements.rs): each place a file
 //! goes, the name there, the asset it is (`X-Asset-Files`: the model's
 //! paths to their files' ids; else the game's file at that path). Given
 //! out, a model has its paths written in again ([`given`]).
@@ -61,7 +61,7 @@ pub fn texture(bytes: Vec<u8>, ext: &str) -> Result<Made, String> {
 }
 
 /// A place in a model a file goes (a texture's, `0`, `1` ...; a particle
-/// emitter's model's, `e0` ...), as an upload or a bundle fills it.
+/// emitter's model's, `e0` ...), as an upload or an element fills it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Slot {
     pub slot: String,
@@ -94,7 +94,7 @@ impl Slot {
     }
 }
 
-/// A file's `slots` (a model's upload's), or a bundle's.
+/// A file's `slots` (a model's upload's), or an element's.
 pub fn slots_of(d: &Document) -> Vec<Slot> {
     let of = |s: &Document| Some(Slot { slot: s.get_str("slot").ok()?.into(), name: s.get_str("name").unwrap_or("").into(), key: s.get_str("key").ok().map(String::from) });
     d.get_array("slots").into_iter().flatten().filter_map(Bson::as_document).filter_map(of).collect()
@@ -176,7 +176,7 @@ pub async fn serve(key: &str) -> crate::http::Reply {
 
 /// GET /api/assets/<key>/given: a model as a preview's maker draws it
 /// (previews.rs): its textures' paths written in, as it's usually worn
-/// (bundles.rs `usual`). Never the game's or a closed one.
+/// (elements.rs `usual`). Never the game's or a closed one.
 pub async fn serve_given(key: &str) -> crate::http::Reply {
     use crate::http::Reply;
     let none = || Reply::error(404, "no such model");
@@ -189,7 +189,7 @@ pub async fn serve_given(key: &str) -> crate::http::Reply {
     if crate::closed::is(key).await {
         return crate::closed::reply();
     }
-    let slots = crate::bundles::usual(key).await;
+    let slots = crate::elements::usual(key).await;
     let at = crate::files::path_of(key);
     let Ok(Some(bytes)) = tokio::task::spawn_blocking(move || std::fs::read(at).ok().and_then(|b| given(&b, &slots))).await else { return none() };
     Reply::new(200, "application/octet-stream", bytes).header("Content-Disposition", "attachment".into()).header("Cache-Control", "no-cache".into())
@@ -390,7 +390,7 @@ pub async fn replacements(keys: &[String]) -> HashMap<String, Vec<serde_json::Va
 }
 
 /// The models dressed in the textures `keys` (an upload's `slots`, a
-/// post's `<bundle>`), for a texture's post: each model's post (`id`,
+/// post's elements), for a texture's post: each model's post (`id`,
 /// `title`, its preview), at most 200.
 pub async fn models_using(keys: &[String]) -> Vec<serde_json::Value> {
     use futures_util::TryStreamExt;
@@ -399,15 +399,15 @@ pub async fn models_using(keys: &[String]) -> Vec<serde_json::Value> {
         return Vec::new();
     }
     let files = db.collection::<Document>("file").distinct("_id", doc! { "slots.key": { "$in": keys }, "gone": { "$ne": true } }).await.unwrap_or_default();
-    let wanted = doc! { "deleted": { "$exists": false }, "$or": [{ "files": { "$in": files }, "kind": "model" }, { "bundle_keys": { "$in": keys }, "bundles.model": { "$exists": true } }] };
-    let Ok(cur) = db.collection::<Document>("post").find(wanted).projection(doc! { "title": 1, "files": 1, "bundles.model": 1 }).limit(200).await else { return Vec::new() };
+    let wanted = doc! { "deleted": { "$exists": false }, "$or": [{ "files": { "$in": files }, "kind": "model" }, { "element_keys": { "$in": keys }, "elements.model": { "$exists": true } }] };
+    let Ok(cur) = db.collection::<Document>("post").find(wanted).projection(doc! { "title": 1, "files": 1, "elements.model": 1 }).limit(200).await else { return Vec::new() };
     let posts: Vec<Document> = cur.try_collect().await.unwrap_or_default();
-    // Each one's model: its bundle's, else its file's.
+    // Each one's model: its element's, else its file's.
     let ids: Vec<String> = posts.iter().flat_map(|p| p.get_array("files").into_iter().flatten().filter_map(Bson::as_str).map(String::from)).collect();
     let of_file: HashMap<String, String> = crate::files::by_ids(&ids).await.iter().filter(|f| f.contains_key("slots")).filter_map(|f| Some((f.get_str("_id").ok()?.to_string(), f.get_str("sha256").ok()?.to_string()))).collect();
     let model_of = |p: &Document| -> Option<String> {
-        let bundled = p.get_array("bundles").into_iter().flatten().filter_map(Bson::as_document).find_map(|b| b.get_str("model").ok()).map(String::from);
-        bundled.or_else(|| p.get_array("files").into_iter().flatten().filter_map(Bson::as_str).find_map(|f| of_file.get(f)).cloned())
+        let own = p.get_array("elements").into_iter().flatten().filter_map(Bson::as_document).find_map(|b| b.get_str("model").ok()).map(String::from);
+        own.or_else(|| p.get_array("files").into_iter().flatten().filter_map(Bson::as_str).find_map(|f| of_file.get(f)).cloned())
     };
     let models: Vec<String> = posts.iter().filter_map(model_of).collect();
     let previews = crate::previews::of(&models).await;
@@ -430,7 +430,7 @@ pub async fn worn_by(key: &str) -> usize {
     db.collection::<Document>("file").distinct("sha256", doc! { "slots.key": key, "gone": { "$ne": true } }).await.map_or(0, |l| l.len())
 }
 
-/// Whether something is made of the asset `key` (a post's `<bundle>`, a
+/// Whether something is made of the asset `key` (a post's element, a
 /// deleted one's that may be restored, a model's upload, a map whose
 /// `assets.bni` names it while its bytes are here: files.rs
 /// `map_assets`): its bytes stay though nobody's file has them (files.rs
@@ -438,8 +438,8 @@ pub async fn worn_by(key: &str) -> usize {
 pub async fn used(key: &str) -> bool {
     let Some(db) = crate::db() else { return true };
     for (c, filter) in [
-        ("post", doc! { "bundle_keys": key }),
-        ("post_gone", doc! { "post.bundle_keys": key }),
+        ("post", doc! { "element_keys": key }),
+        ("post_gone", doc! { "post.element_keys": key }),
         ("file", doc! { "slots.key": key, "gone": { "$ne": true } }),
         ("file", doc! { "asset_keys": key, "gone": { "$ne": true } }),
     ] {

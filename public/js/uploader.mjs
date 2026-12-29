@@ -60,7 +60,7 @@ function send(file, name, said) {
 /**
  * The uploader: `{element, add, busy, kept, rows}`. `onChange` after files came
  * (`added`: their ids, the user's to post) or one was taken off
- * (`removed`: its id); `small`: one line high (an answer's form).
+ * (`removed`: its id); `drop`: those of a name; `small`: one line high (an answer's form).
  * @param {{small?: boolean, onChange: (c: {added?: string[], removed?: string}) => void, onBusy?: (busy: boolean) => void}} o
  */
 export function uploader(o) {
@@ -199,6 +199,16 @@ export function uploader(o) {
                 draw(r)
             }
             counted()
+        },
+        /** The files called `name` (whatever their folder) taken off the list: their ids. */
+        drop: name => {
+            const gone = rows.filter(r => r.path.split('/').pop().toLowerCase() === name)
+            for (const r of gone) {
+                rows.splice(rows.indexOf(r), 1)
+                r.el.remove()
+            }
+            counted()
+            return gone.map(r => r.v?.id).filter(Boolean)
         },
         /** Every file that's there: `{id, path, mine}`. */
         files: () => rows.filter(r => r.state === 'done').map(r => ({id: r.v.id, path: r.path, mine: r.v.mine !== false})),

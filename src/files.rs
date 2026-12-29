@@ -69,7 +69,7 @@ pub const KEEP_DAYS: i64 = 7;
 /// images, sounds, archives, text.
 const EXTENSIONS: &[&str] = &[
     "w3x", "w3m", "w3n", "mpq", "mdx", "mdl", "blp", "tga", "dds", "png", "jpg", "jpeg", "gif", "webp", "wav", "mp3", "flac", "ogg", "zip", "7z", "rar", "j", "lua", "ai", "slk", "txt", "fdf", "toc",
-    "w3g", "md",
+    "w3g", "md", "bni",
 ];
 
 /// Where the files are: `FILES_DIR`, else `files` here.
@@ -609,10 +609,6 @@ where
     let mut v = json(&f);
     // Whose it is now: what's the game's own isn't for a post.
     v["mine"] = json!(owner == user);
-    // A model's: what it is as a `<bundle>`, ready for a post.
-    if f.contains_key("slots") {
-        v["bundle"] = json!(crate::bundles::offered(&sha, &slots));
-    }
     Reply::json(201, v.to_string())
 }
 
@@ -655,6 +651,27 @@ pub async fn keep_made(name: &str, technical: &str, k: crate::pixels::Kept) -> O
     let id = insert(&c, &mut f).await?;
     finish(&c, &id, &k.key, len, Bytes::Here(&k.bytes), None).await.ok()?;
     Some(id)
+}
+
+/// A text the site made for a post of `owner`'s (its `settings.bni`):
+/// theirs, taking none of their room. Its id.
+pub async fn keep_text(owner: &str, name: &str, bytes: &[u8]) -> Option<String> {
+    let (c, len, sha) = (files()?, bytes.len() as i64, sha_hex(bytes));
+    let mut f = doc! {
+        "owner": owner, "name": name, "original": name, "size": len, "sha256": &sha, "as": "file",
+        "type": "application/octet-stream", "image": false, "exempt": false, "charged": 0_i64,
+        "created": mongodb::bson::DateTime::now(), "uploading": true,
+    };
+    let id = insert(&c, &mut f).await?;
+    finish(&c, &id, &sha, len, Bytes::Here(bytes), None).await.ok()?;
+    Some(id)
+}
+
+/// What the model's file `id` was found to wear (packs.rs), kept on it.
+pub async fn wear(id: &str, slots: &[crate::assets::Slot]) {
+    if let Some(c) = files() {
+        let _ = c.update_one(doc! { "_id": id }, doc! { "$set": { "slots": slots.iter().map(|s| Bson::Document(s.doc())).collect::<Vec<_>>() } }).await;
+    }
 }
 
 /// A file's record written (not finished: `uploading`), with a new id

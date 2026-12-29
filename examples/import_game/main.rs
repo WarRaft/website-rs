@@ -1,11 +1,11 @@
 //! The game's models and textures put into the asset store (README
-//! "Asset store", "Bundles": "The game's posts"): Warcraft III 1.26a's
+//! "Asset store", "The game's posts"): Warcraft III 1.26a's
 //! unit and doodad models (`Units\`, `Doodads\`), each an element of the
 //! store, one post (elements.rs): the model with its portrait, its icon
-//! and the textures only it has, what goes where in a `<bundle>`; the
-//! same model dressed otherwise (or with another portrait) a `<bundle>`
-//! more. A texture or an icon several have is a post of its own, outside
-//! the store, named by the bundles. Every file uploaded as an asset
+//! and the textures only it has; what their names don't tell in its
+//! `settings.bni` (the same model as another thing: a section more). A
+//! texture or an icon several have is a post of its own, outside the
+//! store. Every file uploaded as an asset
 //! marked the game's (`X-As: asset`, `X-Game: 1`: shown, never given) and
 //! not counted in the uploader's room (`exempt`); author Blizzard,
 //! `<gamepath>` every path the post's files are at; a model named,
@@ -57,6 +57,9 @@ struct State {
     /// the first path: the post.
     #[serde(default)]
     posts: BTreeMap<String, String>,
+    /// A post's `settings.bni`, by its first path: `[text, file id]`.
+    #[serde(default)]
+    settings: BTreeMap<String, (String, String)>,
 }
 
 /// A post to be: the first path it's known by, its files (a path each,
@@ -67,6 +70,8 @@ struct Want {
     paths: Vec<String>,
     /// Its text but for its files' ids.
     text: String,
+    /// Its `settings.bni`; empty: none.
+    settings: String,
 }
 
 #[tokio::main]
@@ -175,7 +180,11 @@ async fn main() {
     if let Ok(only) = std::env::var("IMPORT_ONLY") {
         let only: Vec<String> = only.split(',').map(str::to_lowercase).collect();
         let (mine, rest): (Vec<Want>, Vec<Want>) = wants.into_iter().partition(|w| only.iter().any(|o| w.path.starts_with(o.as_str())));
-        wants = rest.into_iter().filter(|w| w.path.ends_with(".blp") || w.path.ends_with(".tga")).filter(|w| keys.get(&w.path).is_some_and(|k| mine.iter().any(|m| m.text.contains(k.as_str())))).collect();
+        wants = rest.into_iter().filter(|w| w.path.ends_with(".blp") || w.path.ends_with(".tga")).filter(|w| {
+            // Named by one of them: worn by its model, or its icon.
+            let named = |m: &Want| m.settings.to_lowercase().contains(w.path.as_str()) || models.iter().any(|x| m.files.contains(&x.path.to_lowercase()) && x.slots.iter().any(|(_, p)| p.eq_ignore_ascii_case(&w.path)));
+            mine.iter().any(named)
+        }).collect();
         wants.extend(mine);
     }
     let mut state: State = std::fs::read(state_path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
@@ -303,6 +312,19 @@ async fn main() {
                 uploaded += 1;
                 ids.push(id);
             }
+            if !w.settings.is_empty() {
+                let id = match state.settings.get(&w.path).filter(|(t, _)| *t == w.settings) {
+                    Some((_, id)) => id.clone(),
+                    None => {
+                        let v = json_of(send(|| http.post(format!("{site}/api/files")).bearer_auth(token).header("X-Name", "settings.bni").header("Content-Length", w.settings.len()).body(w.settings.clone())).await).await.map_err(|e| format!("settings.bni: {e}"))?;
+                        let id = v["id"].as_str().unwrap_or("").to_string();
+                        state.settings.insert(w.path.clone(), (w.settings.clone(), id.clone()));
+                        save(&state);
+                        id
+                    }
+                };
+                ids.push(id);
+            }
             let text = w.text.replace(FILES, &ids.join(" "));
             let post = match (post, was) {
                 (Some(p), Some((now, _))) if now == text => {
@@ -357,7 +379,7 @@ fn pause() -> u64 {
 const FILES: &str = "\u{1}files\u{1}";
 
 /// Every post to be: the textures several elements have first (the
-/// bundles name them), then the elements.
+/// settings name them), then the elements.
 fn wants(elements: &[elements::Element], infos: &HashMap<String, game_data::Info>, models: &[elements::Model], keys: &HashMap<String, String>, cased: &HashMap<String, String>) -> Vec<Want> {
     let by_path: HashMap<String, &elements::Model> = models.iter().map(|m| (m.path.to_lowercase(), m)).collect();
     let name = |p: &str| cased.get(p).cloned().unwrap_or_else(|| p.to_string());
@@ -399,9 +421,9 @@ fn wants(elements: &[elements::Element], infos: &HashMap<String, game_data::Info
         let Some(tags) = tags_of.get(*k).filter(|_| !own.contains(*k)) else { continue };
         let first = name(&paths[0]);
         let title = first.rsplit('\\').next().unwrap_or(&first).to_string();
-        out.push(Want { path: paths[0].clone(), files: vec![paths[0].clone()], paths: paths.clone(), text: head(&title, "texture", paths, tags) });
+        out.push(Want { path: paths[0].clone(), files: vec![paths[0].clone()], paths: paths.clone(), settings: String::new(), text: head(&title, "texture", paths, tags) });
     }
-    // A model in one post only (a portrait several have: the first's; the rest name it in their bundles).
+    // A model in one post only (a portrait several have: the first's; the rest name it in their settings).
     let mut known: std::collections::HashSet<&String> = std::collections::HashSet::new();
     let themselves: std::collections::HashSet<&String> = elements.iter().flat_map(|e| &e.variants).map(|v| &v.model).collect();
     let mut placed: std::collections::HashSet<&String> = std::collections::HashSet::new();
@@ -443,24 +465,27 @@ fn wants(elements: &[elements::Element], infos: &HashMap<String, game_data::Info
         let names: Vec<&String> = e.variants.iter().map(|v| &v.name).collect();
         also.retain(|n| !names.contains(&n));
         let mut text = head(&title, "model", &paths, &tags);
+        // What the files' names don't tell (website-rs README "Elements"):
+        // a section for each such thing, all of them when there are several.
         // (Two of one name: told apart by their files.)
+        let mut settings: Vec<String> = Vec::new();
+        let called = |p: &String| if files.contains(p) { at_name(cased, p).rsplit('\\').next().unwrap_or(p).to_string() } else { at_name(cased, p) };
+        let buttons = files.iter().filter(|p| p.rsplit('\\').next().is_some_and(|n| n.starts_with("btn"))).count();
         for v in &e.variants {
             let name = if names.iter().filter(|n| **n == &v.name).count() > 1 { format!("{} ({})", v.name, elements::stem(&at_name(cased, &v.model))) } else { v.name.clone() };
-            text.push_str("\n<bundle>\n");
-            if e.variants.len() > 1 {
-                text.push_str(&format!("name = {name}\n"));
+            let mut said = format!("[{name}]\nmodel={}\n", called(&v.model));
+            let bare = said.len();
+            let by_name = format!("{}_portrait.mdx", elements::stem(&v.model));
+            let by_name = files.iter().find(|f| f.rsplit('\\').next() == Some(by_name.as_str()));
+            if v.portrait.as_ref() != by_name {
+                said.push_str(&format!("portrait={}\n", v.portrait.as_ref().map(called).unwrap_or_default()));
             }
-            for (what, part, m) in std::iter::once(("model", "", &v.model)).chain(v.portrait.as_ref().map(|p| ("portrait", "portrait.", p))) {
-                text.push_str(&format!("{what} = {}\n", by_path[m].key));
-                for (slot, p) in &by_path[m].slots {
-                    let which = keys.get(&p.to_lowercase()).cloned().unwrap_or_else(|| format!("?{p}"));
-                    text.push_str(&format!("{part}{slot} = {which}\n"));
-                }
+            if let Some(i) = v.icon.as_ref().filter(|i| keys.contains_key(*i) && (e.variants.len() > 1 || buttons != 1 || !files.contains(i))) {
+                said.push_str(&format!("icon={}\n", called(i)));
             }
-            if let Some(k) = v.icon.as_ref().and_then(|i| keys.get(i)) {
-                text.push_str(&format!("icon = {k}\n"));
+            if e.variants.len() > 1 || said.len() > bare {
+                settings.push(said);
             }
-            text.push_str("</bundle>");
         }
         let about = infos.get(&e.path).map(|i| i.about.clone()).unwrap_or_default();
         if !about.is_empty() {
@@ -469,7 +494,7 @@ fn wants(elements: &[elements::Element], infos: &HashMap<String, game_data::Info
         if !also.is_empty() {
             text.push_str(&format!("\n\nAlso: {}.", also.join(", ")));
         }
-        out.push(Want { path: e.path.clone(), files, paths, text });
+        out.push(Want { path: e.path.clone(), settings: settings.join("\n"), files, paths, text });
     }
     out
 }
@@ -549,7 +574,7 @@ async fn find_state(site: &str, path: &str, whose: &str) {
                         twice.push(format!("{path}: {was} and {id}"));
                     }
                 }
-                if text.contains("<bundle>") {
+                if text.contains("<model></model>") {
                     state.posts.insert(paths[0].clone(), id.to_string());
                 }
             }

@@ -85,7 +85,7 @@ const named = t => t.post?.kind === 'texture' ? t.post.title : null
 /**
  * The viewer of the model `key` (a store key), `poster` shown till it's
  * drawn (and if it can't be): an element. `worn`: what it's dressed in
- * (`file=<id>` an upload of it, `post=<id>&bundle=<n>` a post's bundle;
+ * (`file=<id>` an upload of it, `post=<id>&n=<n>` a post's element;
  * src/view.rs). `onSkin` told the variants picked, as they're picked.
  * `corner` (an element) over its animations: a card's other part; the
  * `small` one drawn there is the model alone, no list, not turned.

@@ -1,6 +1,6 @@
 //! The model viewer's (README "Asset store": the model viewer on the
 //! site): `GET /api/assets/<key>/view?seq=<n>` (`&file=<id>`,
-//! `&post=<id>&bundle=<n>`: dressed as that upload, that `<bundle>`; else
+//! `&post=<id>&n=<n>`: dressed as that upload, that element of it; else
 //! as usual) a model of the store as
 //! the page draws it, mdx-rs `view`'s (the extension's viewer's form:
 //! its animation baked, its particles), and what the page needs beside:
@@ -46,11 +46,11 @@ pub async fn view(req: &Req, key: &str) -> Reply {
     }
     // (`portrait`: its first Portrait animation.)
     let seq: i64 = req.query("seq").and_then(|s| if s == "portrait" { Some(PORTRAIT) } else { s.parse().ok() }).unwrap_or(-1);
-    // What it's dressed in: an upload's, a post's bundle's, else as usual.
+    // What it's dressed in: an upload's, a post's element's, else as usual.
     let worn = worn(req, key).await;
     let worn = match worn {
         Some(w) => w,
-        None => crate::bundles::usual(key).await,
+        None => crate::elements::usual(key).await,
     };
     let kept_as = (worn.iter().map(|s| format!("{key} {}={}:{}", s.slot, s.name, s.key.as_deref().unwrap_or(""))).collect::<Vec<_>>().join("\n"), seq);
     let kept_as = if kept_as.0.is_empty() { (key.to_string(), seq) } else { kept_as };
@@ -88,7 +88,7 @@ pub async fn view(req: &Req, key: &str) -> Reply {
     out.extend_from_slice(&(info.len() as u32).to_le_bytes());
     out.extend_from_slice(info.as_bytes());
     out.extend_from_slice(objects);
-    // Asked again each time, sent only if it's another (a bundle edited).
+    // Asked again each time, sent only if it's another (a post edited).
     let tag = format!("\"{}\"", &crate::files::sha_hex(&out)[..32]);
     if req.header("if-none-match").is_some_and(|t| t.trim_start_matches("W/") == tag) {
         return Reply::new(304, "application/octet-stream", "").header("ETag", tag).header("Cache-Control", "no-cache".into());
@@ -140,24 +140,24 @@ fn made(bytes: &[u8], seq: i64) -> Result<Made, String> {
 }
 
 /// What the model is asked dressed in: `file=<id>` an upload of it,
-/// `post=<id>&bundle=<n>` (`&portrait=1`) a post's `<bundle>`; none asked,
+/// `post=<id>&n=<n>` (`&portrait=1`) a post's element; none asked,
 /// or not this model's: none.
 pub async fn worn(req: &Req, key: &str) -> Option<Vec<crate::assets::Slot>> {
     if let Some(id) = req.query("file") {
         let f = crate::files::by_ids(&[id]).await.into_iter().next()?;
         return (f.get_str("sha256") == Ok(key)).then(|| crate::assets::slots_of(&f));
     }
-    let b = bundle_asked(req).await?;
-    let (model, slots) = crate::bundles::dressed(&b, req.query("portrait").as_deref() == Some("1")).await?;
+    let b = element_asked(req).await?;
+    let (model, slots) = crate::elements::dressed(&b, req.query("portrait").as_deref() == Some("1")).await?;
     (model == key).then_some(slots)
 }
 
-/// The `<bundle>` asked for (`post=<id>&bundle=<n>`).
-pub async fn bundle_asked(req: &Req) -> Option<crate::bundles::Bundle> {
+/// The element asked for (`post=<id>&n=<n>`).
+pub async fn element_asked(req: &Req) -> Option<crate::elements::Element> {
     let post = mongodb::bson::oid::ObjectId::parse_str(req.query("post")?).ok()?;
-    let n: usize = req.query("bundle").and_then(|n| n.parse().ok()).unwrap_or(0);
+    let n: usize = req.query("n").and_then(|n| n.parse().ok()).unwrap_or(0);
     let p = crate::moved::post(post).await.ok()??;
-    crate::bundles::of_post(&p).into_iter().nth(n)
+    crate::elements::of_post(&p).into_iter().nth(n)
 }
 
 /// Each texture drawn: `{path, key, picture, drawn, post, variants}`: the

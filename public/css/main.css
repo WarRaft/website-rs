@@ -2191,7 +2191,7 @@ dialog.code-full > pre {
     color: var(--link);
 }
 
-.md-editor :is(.md-meta-reply, .md-meta-files, .md-meta-bundle, .md-meta-preview, .md-meta-minimap) {
+.md-editor :is(.md-meta-reply, .md-meta-files, .md-meta-preview, .md-meta-minimap) {
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 0.9em;
     color: var(--muted);
@@ -3626,7 +3626,7 @@ button.chip {
 }
 
 /* A variant's button in the game, on its button here. */
-.bundle-icon {
+.element-icon {
     border-radius: 3px;
     margin-right: 6px;
     vertical-align: middle;

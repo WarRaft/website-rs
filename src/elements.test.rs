@@ -1,0 +1,55 @@
+use super::*;
+
+const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+const C: &str = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+
+#[test]
+fn kept_and_worn() {
+    let slot = |slot: &str, key: Option<&str>| Slot { slot: slot.into(), name: "a b.blp".into(), key: key.map(String::from) };
+    let e = Element {
+        name: Some("Witch".into()),
+        model: Some(A.into()),
+        portrait: Some(C.into()),
+        icon: Some(B.into()),
+        slots: vec![slot("0", Some(B)), slot("1", None), slot("e0", Some(A)), slot("e0.0", Some(B)), slot("portrait.0", Some(B))],
+        swaps: vec![(B.into(), C.into())],
+        ..Default::default()
+    };
+    assert_eq!(Element::of(&e.doc()), e);
+    assert_eq!(e.keys(), [A, C, B]);
+    // The portrait wears its own, the replaced textures replaced in both.
+    let worn = |part| e.swapped(e.wear(part)).iter().map(|s| (s.slot.clone(), s.key.clone())).collect::<Vec<_>>();
+    assert_eq!(worn("portrait."), [("0".to_string(), Some(C.to_string()))]);
+    assert_eq!(worn("")[0], ("0".to_string(), Some(C.to_string())));
+    assert_eq!(worn("").len(), 4);
+}
+
+#[test]
+fn settings_read() {
+    let text = "[Runic Witch]\nmodel=Runic Witch.mdx\nportrait=\nicon=BTNWitch.blp\nTextures\\Fire.blp=blue.blp\n";
+    let s = settings(&format!("// What names don't tell\n{text}\n[Console] // a set\nUI\\Console\\Human\\A b.blp = tile.blp\n")).unwrap();
+    assert_eq!(s[0].text(), text);
+    assert_eq!((s[0].model.as_deref(), s[0].portrait.as_deref()), (Some("Runic Witch.mdx"), Some("")));
+    assert_eq!((s[1].name.as_str(), &s[1].instead[..]), ("Console", &[("UI\\Console\\Human\\A b.blp".to_string(), "tile.blp".to_string())][..]));
+    assert_eq!(settings("").unwrap(), []);
+    assert_eq!(named(" [A]\n b"), "(A) b");
+}
+
+#[test]
+fn settings_refused() {
+    for (text, why) in [
+        ("model=a.mdx", "before the first"),
+        ("[A]\nmodel=a.mdx\nmodel=b.mdx", "3: model twice"),
+        ("[A]\nmodel=a.mdx\n[A]\nmodel=b.mdx", "3: [A] twice"),
+        ("[A]\nicon=b.blp", "`model=`, or a set"),
+        ("[A]", "`model=`, or a set"),
+        ("[A]\nmodel=", "`model=`, or a set"),
+        ("[A]\nmodel=a.mdx\nx.blp=", "the one instead"),
+        ("[A]\nmodel=a.mdx\nx.blp=y.blp\nX.blp=z.blp", "4: X.blp"),
+        ("[]\nmodel=a.mdx", "name is the thing's"),
+    ] {
+        let e = settings(text).unwrap_err();
+        assert!(e.contains(why) && e.starts_with("settings.bni"), "{text}: {e}");
+    }
+}

@@ -14,6 +14,8 @@ blp = { path = "../blp-rs", default-features = false }
 mdx-rs = { path = "../mdx-rs" }
 # A map's assets.bni (for_map.rs), the game's files by their keys.
 wc3-build = { path = "../wc3-build" }
+# A post's settings.bni (elements.rs).
+bni-rs = { path = "../bni-rs" }
 # The host bot (games.rs).
 wc3-host = { path = "../wc3-host" }
 # A map's assets.bni read as it's uploaded (files.rs `map_assets`).
