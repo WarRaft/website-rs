@@ -10,6 +10,8 @@ import {account} from './account.mjs'
 import './avatars.mjs'
 import {games, gamesLeft} from './pages/games.mjs'
 import {settings} from './pages/settings.mjs'
+import {contact} from './pages/contact.mjs'
+import {complaintsPage} from './pages/complaints.mjs'
 import {notFound} from './pages/stub.mjs'
 import {kindTiles, byTags, post, newPost, allTags, newList} from './pages/posts.mjs'
 import {h, pageLeft} from './dom.mjs'
@@ -42,6 +44,8 @@ const routes = {
     '/declarations': declarationsPage,
     '/new': newPost,
     '/settings': settings,
+    '/contact': contact,
+    '/complaints': complaintsPage,
     '/admin': admin,
     '/files': files,
     '/notifications': notificationsPage,

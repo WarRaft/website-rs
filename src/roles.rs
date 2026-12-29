@@ -55,8 +55,9 @@ pub struct User {
 }
 
 impl User {
+    /// (Complaints: any superadmin's too, with no token of it.)
     pub fn can(&self, right: Right) -> bool {
-        RIGHTS.iter().any(|(r, n)| *r == right && self.rights.iter().any(|h| h == n))
+        (self.superadmin && right == Right::Reports) || RIGHTS.iter().any(|(r, n)| *r == right && self.rights.iter().any(|h| h == n))
     }
 
     /// Their rights' names, for the pages.
@@ -121,14 +122,33 @@ pub async fn of(id: &str, u: &Document) -> User {
 }
 
 /// The rights a user may give an assistant's token (oauth.rs): those of
-/// posts' content. Not those over people and the site (files, limits,
+/// posts' content, and complaints (read; a post's files closed, opened
+/// again). Not those over people and the site (files, limits,
 /// rights), nor a superadmin's: what a post's text might talk an
 /// assistant into, those would let it do.
-pub const GRANTABLE: &[&str] = &["tags", "post_tags", "authors", "edits", "translations", "delete_posts"];
+pub const GRANTABLE: &[&str] = &["tags", "post_tags", "authors", "edits", "translations", "delete_posts", "reports"];
 
 /// `asked` of the rights a token may be given, each once, in their order.
 pub fn grantable(asked: &[String]) -> Vec<String> {
     GRANTABLE.iter().filter(|g| asked.iter().any(|a| a == *g)).map(|g| g.to_string()).collect()
+}
+
+/// Who has `right`: by a token in force, or a superadmin (the way
+/// [`User::can`] says it).
+pub async fn holders(right: Right) -> Vec<String> {
+    let (Some(g), Some((_, name))) = (grants(), RIGHTS.iter().find(|(r, _)| *r == right)) else { return Vec::new() };
+    let mut f = in_force();
+    f.insert("right", *name);
+    let mut ids = g.distinct("to", f).await.unwrap_or_default();
+    if right == Right::Reports
+        && let Some(db) = crate::db()
+    {
+        ids.extend(db.collection::<Document>("user").distinct("_id", doc! { "superadmin": true }).await.unwrap_or_default());
+    }
+    let mut ids: Vec<String> = ids.iter().filter_map(|b| b.as_str().map(String::from)).collect();
+    ids.sort();
+    ids.dedup();
+    ids
 }
 
 /// The user signed in, with their rights. By an assistant's token

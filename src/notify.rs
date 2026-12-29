@@ -135,6 +135,14 @@ pub async fn post_made(post: ObjectId, author: &str, body: &str, answers: &[Obje
     }
 }
 
+/// How many complaints and letters are open (reports.rs), to the open
+/// pages of all who see them: the menu's count.
+pub async fn complaints(open: u64) {
+    for user in crate::roles::holders(crate::roles::Right::Reports).await {
+        push(&user, &json!({ "type": "complaints", "open": open }));
+    }
+}
+
 /// A post deleted: its notifications too.
 pub async fn post_gone(post: ObjectId) {
     if let Some(c) = notifications() {
@@ -191,6 +199,7 @@ pub async fn socket(mut request: hyper::Request<hyper::body::Incoming>, req: &Re
     // A page of another site would come with the user's cookie: from
     // elsewhere only a token (the launcher's) signs in, else none (the chat read).
     let user = if same_site || req.header("authorization").is_some() { crate::auth::user_id(req).await } else { None };
+    let sees_complaints = user.is_some() && crate::roles::user(req).await.is_some_and(|u| u.can(crate::roles::Right::Reports));
     let seat: String = req.query("seat").unwrap_or_default().chars().filter(|c| c.is_ascii_alphanumeric()).take(32).collect();
     static CONNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let conn = CONNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -208,6 +217,12 @@ pub async fn socket(mut request: hyper::Request<hyper::body::Incoming>, req: &Re
             let first = json!({ "type": "unread", "unread": unread(user).await }).to_string();
             if ws.send(Message::text(first)).await.is_err() {
                 return;
+            }
+            if sees_complaints {
+                let open = json!({ "type": "complaints", "open": crate::reports::open().await }).to_string();
+                if ws.send(Message::text(open)).await.is_err() {
+                    return;
+                }
             }
         }
         let mut ping = tokio::time::interval(std::time::Duration::from_secs(30));

@@ -209,14 +209,15 @@ pub fn all() -> Vec<(&'static str, &'static str, Document)> {
         ),
         (
             "report",
-            "A complaint of a post (reports.rs).",
+            "A complaint of a post, or a letter from /contact (reports.rs).",
             obj(
-                &["_id", "post", "by", "why", "state"],
+                &["_id", "why", "state"],
                 vec![
                     ("_id", f(&["objectId"], "")),
-                    ("post", f(&["objectId"], "the post complained of (gone for good: the complaint too)")),
-                    ("by", f(&["string"], "who complained")),
+                    ("post", f(&["objectId"], "the post complained of (gone for good: the complaint too); a letter's may be none")),
+                    ("by", f(&["string"], "who complained (none: not signed in)")),
                     ("why", f(&["string"], "")),
+                    ("contact", f(&["string"], "a letter's: how to answer them, as they wrote it")),
                     ("at", f(&["date"], "when, the last said")),
                     ("state", one_of(&["open", "closed"], "")),
                     ("decided_by", f(&["string"], "who closed it")),

@@ -1288,8 +1288,14 @@ mended: kept, not shown, proposed).
 4. Done: a file marked the game's (`game`: `X-Game: 1` on upload or
    `PUT /api/files/<id> {game}`, the right `game_files`): shown, never
    given (`/files/...` 403). Complaints of any post (reports.rs: `POST
-   /api/posts/<id>/report {why}`, one open a user's a post); the right
-   `reports` sees and closes them ("Administration"), gone with the post.
+   /api/posts/<id>/report {why}`, one open a user's a post), and letters
+   from who isn't signed in (`/contact`, in the menu; the post's flag
+   leads there: `POST /api/contact {text, contact?, post?}`, at most 5 an
+   hour from an address, 100 from all, no address kept; a complaint only, never a post); the
+   right
+   `reports` (a superadmin's without a token) sees and closes them
+   (`/complaints`, in the menu with how many are open, live) or reads them by
+   MCP (`complaints`), gone with the post.
    Access closed (closed.rs, the right `reports`: `POST
    /api/posts/<id>/close {why}`, `/open {why}`; a complaint's button
    "Close access to the files", the post's key button, MCP `file_access`):
@@ -1483,7 +1489,7 @@ till it's revoked there). It does what the user does, and of their
 rights only those they ticked on `/oauth/authorize` (none at first;
 changed later at `/files`, `PUT /api/tokens/<id>` `{rights}`, the
 site's sign-in only): those over posts' content, `tags`, `post_tags`, `authors`,
-`edits`, `translations`, `delete_posts` (`roles::GRANTABLE`); never
+`edits`, `translations`, `delete_posts`, `reports` (`roles::GRANTABLE`); never
 `files`, `limits`, `rights` nor a superadmin's (a bot's own rights
 aside): a post's text can't talk it into them. What it posts is the
 user's, said nowhere.

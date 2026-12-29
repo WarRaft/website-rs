@@ -370,7 +370,7 @@ function actions(p, user, {onReply, onEdit, onPropose, onDeleted, onAccess}) {
         p.writers?.includes(user?.id) ? button('edit', tr('Изменить'), onEdit) : user ? button('edit', tr('Предложить правку'), onPropose) : null,
         user?.id === p.author.id || user?.rights?.includes('delete_posts') ? del : null,
         user?.rights?.includes('reports') && files ? access : null,
-        user ? report : null)
+        user ? report : h('a.icon-button', {href: `/contact?post=${p.id}`, 'data-tip': tr('Пожаловаться'), 'aria-label': tr('Пожаловаться')}, icon('flag')))
 }
 
 /** A long post's reply button again at its end (no scrolling up to answer). */

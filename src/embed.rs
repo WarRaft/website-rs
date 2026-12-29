@@ -53,6 +53,9 @@ fn tr(lang: &str, ru: &'static str) -> &'static str {
         "Нативы, функции, типы и глобальные переменные JASS для Warcraft III." => ["JASS natives, functions, types and globals for Warcraft III.", "Warcraft III 的 JASS 原生函数、函数、类型和全局变量。"],
         "Новый пост" => ["New post", "新帖子"],
         "Настройки" => ["Settings", "设置"],
+        "Жалобы" => ["Complaints", "投诉"],
+        "Написать нам" => ["Contact us", "联系我们"],
+        "Претензия, вопрос или сообщение об ошибке: без регистрации." => ["A claim, a question or a bug: no account needed.", "投诉、问题或错误报告：无需注册。"],
         "Карты Warcraft III: скачать, обсудить, выложить свою." => ["Warcraft III maps: download, discuss, publish your own.", "魔兽争霸 III 地图：下载、讨论、发布你自己的。"],
         "Модели Warcraft III." => ["Warcraft III models.", "魔兽争霸 III 模型。"],
         "Текстуры Warcraft III." => ["Warcraft III textures.", "魔兽争霸 III 贴图。"],
@@ -89,7 +92,7 @@ fn site(lang: &str) -> Embed {
 /// What `path` shows (the database asked for posts, tags, users).
 /// The site's pages (public/js/main.mjs's `routes`; those with a part,
 /// its `prefixed`, are [`of`]'s: a test keeps both the same).
-pub const PAGES: [&str; 17] = ["/", "/games", "/maps", "/models", "/textures", "/tags", "/authors", "/users", "/declarations", "/new", "/settings", "/admin", "/files", "/notifications", "/proposals", "/link", "/oauth/authorize"];
+pub const PAGES: [&str; 19] = ["/", "/games", "/maps", "/models", "/textures", "/tags", "/authors", "/users", "/declarations", "/new", "/settings", "/contact", "/complaints", "/admin", "/files", "/notifications", "/proposals", "/link", "/oauth/authorize"];
 
 /// What `path` shows, and whether it's a page at all (else the SPA says
 /// "not found", and the answer is 404: no address of nothing kept by
@@ -110,6 +113,8 @@ pub async fn of(path: &str, req: &Req) -> (Embed, bool) {
         "/declarations" => Some(page(tr(lang, "Объявления"), tr(lang, "Нативы, функции, типы и глобальные переменные JASS для Warcraft III."))),
         "/new" => Some(page(tr(lang, "Новый пост"), "")),
         "/settings" => Some(page(tr(lang, "Настройки"), "")),
+        "/complaints" => Some(page(tr(lang, "Жалобы"), "")),
+        "/contact" => Some(page(tr(lang, "Написать нам"), tr(lang, "Претензия, вопрос или сообщение об ошибке: без регистрации."))),
         "/notifications" => Some(page(tr(lang, "Уведомления"), "")),
         "/proposals" => Some(page(tr(lang, "Правки"), "")),
         _ => {

@@ -563,6 +563,7 @@ body.has-book {
 
 /* A count of new lines (the chat's buttons, a room's tab). */
 .chat .badge,
+.nav .complaints .badge,
 .open-chat .badge {
     min-width: 18px;
     height: 18px;
@@ -580,7 +581,17 @@ body.has-book {
     display: none;
 }
 
-.nav .open-chat .badge {
+/* None open: a plain nought. */
+.nav .complaints .badge.none {
+    background: none;
+    color: var(--muted);
+}
+
+.nav .complaints[hidden] {
+    display: none;
+}
+
+.nav :is(.open-chat, .complaints) .badge {
     margin-left: auto;
 }
 
@@ -2510,6 +2521,22 @@ section button[aria-pressed="true"] {
     color: var(--color);
     background-color: var(--blockBackground);
     border-color: var(--color);
+}
+
+/* /contact: its fields one under another. */
+.contact {
+    display: grid;
+    gap: 12px;
+    max-width: 640px;
+}
+
+.contact label {
+    display: grid;
+    gap: 4px;
+}
+
+.contact p {
+    margin: 0;
 }
 
 .report p {

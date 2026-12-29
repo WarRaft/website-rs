@@ -231,6 +231,8 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::POST, "posts") if json => posts::create(req).await,
         (&Method::GET, "deleted-posts") => history::deleted(req).await,
         (&Method::GET, "reports") => reports::list(req).await,
+        (&Method::GET, "reports/open") => reports::count(req).await,
+        (&Method::POST, "contact") if json => reports::contact(req).await,
         (&Method::PUT, p) if p.starts_with("reports/") && json => reports::close(req, &p["reports/".len()..]).await,
         (m, p) if p.starts_with("posts/") => match (m, p["posts/".len()..].split_once('/')) {
             (&Method::GET, Some((id, "history"))) => history::list(req, id).await,

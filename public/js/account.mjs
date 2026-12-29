@@ -35,10 +35,25 @@ export async function account(box) {
         badge.textContent = n > 99 ? '99+' : String(n)
         link.setAttribute('aria-label', n ? `${user.name} · ${t('Уведомления: {n} новых', {n})}` : user.name)
     }
+    // Complaints (src/reports.rs), for who sees them: how many are open.
+    const complaints = document.querySelector('.nav .complaints')
+    const waiting = n => {
+        complaints.hidden = false
+        const badge = complaints.querySelector('.badge')
+        badge.classList.toggle('none', !n)
+        badge.textContent = String(n)
+        const said = t('Жалобы и письма: открытых {n}', {n})
+        complaints.dataset.tip = said
+        complaints.setAttribute('aria-label', said)
+    }
     stop = listen(msg => {
+        if (msg.type === 'complaints') return waiting(msg.open)
         if (msg.type === 'unread' || msg.type === 'notification') count(msg.unread ?? 0)
         // Drawn again on a connection already open: its count asked.
-        else if (msg.type === 'open') api('notifications', {page: false}).then(v => count(v.unread)).catch(() => {})
+        else if (msg.type === 'open') {
+            api('notifications', {page: false}).then(v => count(v.unread)).catch(() => {})
+            if (user.rights?.includes('reports')) api('reports/open', {page: false}).then(waiting).catch(() => {})
+        }
     })
     box.replaceChildren(link)
 }
