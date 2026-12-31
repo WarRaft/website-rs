@@ -102,19 +102,29 @@ function accessOf(p) {
     return h('div.md', {}, h(`div.callout.${a.closed ? 'callout-warning' : 'callout-tip'}`, {}, tr(said, {when: when(a.at), name: a.by?.name ?? '?', why: a.why})))
 }
 
+/** How many alike are shown before "More". */
+const ALIKE_FIRST = 6
+
 /**
  * The posts with assets like its own (src/assets.rs `alike`: models by
- * the parts they share, textures by what they show), each with how much:
- * filled in when they come; nothing if none.
+ * the parts they share, textures by what they show) as tiles, the
+ * likest first, a model's with how much: filled in when they come;
+ * nothing if none.
  */
 function alikeOf(p) {
     if (!p.files?.some(f => f.asset)) return null
     const box = h('section.alike')
     api(`posts/${p.id}/alike`).catch(() => []).then(list => {
         if (!list.length) return
-        box.append(h('h3.text-muted', {}, tr('Похожие')), h('ul', {},
-            ...list.map(q =>
-                h('li', {}, h('a', {href: `/post/${q.id}`}, q.title ?? q.id), h('span.text-muted', {}, ` · ${Math.round(q.score * 100)}%`)))))
+        const tiles = h('div.tiles')
+        const add = some => tiles.append(...some.map(q => tile(q, q.kind === 'model' ? h('span.tile-note', {'data-tip': tr('Насколько совпадают части модели, больше всего — геометрия')}, `${Math.round(q.score * 100)}%`) : null)))
+        add(list.slice(0, ALIKE_FIRST))
+        const rest = list.slice(ALIKE_FIRST)
+        const more = rest.length ? h('button.more', {type: 'button', onclick: () => {
+            add(rest)
+            more.remove()
+        }}, icon('more'), h('span.label', {}, `${tr('Ещё')} ${rest.length}`)) : null
+        box.append(h('h3.text-muted', {}, tr('Похожие')), tiles, ...more ? [more] : [])
     })
     return box
 }
@@ -166,9 +176,10 @@ export function card(p) {
 
 /**
  * A model or a texture in a list: a square tile, its picture (a model's
- * preview, going round while hovered; a texture's own) over its title.
+ * preview, going round while hovered; a texture's own) over its title;
+ * `note` over the picture's corner.
  */
-export function tile(p) {
+export function tile(p, note = null) {
     const pic = p.preview ?? p.minimap
     const img = pic ? h('img', {src: pic.url, alt: '', loading: 'lazy'}) : null
     const moving = p.animation && img ? {
@@ -176,7 +187,7 @@ export function tile(p) {
         onpointerleave: () => { img.src = pic.url },
     } : {}
     return h('a.tile', {href: `/post/${p.id}`, ...moving},
-        h('span.tile-pic', {}, img ?? icon(p.tags.some(t => t.id === 'texture') ? 'image' : 'model')),
+        h('span.tile-pic', {}, img ?? icon(p.tags.some(t => t.id === 'texture') ? 'image' : 'model'), note),
         h('span.tile-title', {}, p.title ?? '…'))
 }
 
@@ -212,7 +223,7 @@ export async function postList(box, {q, tags = [], not = [], author, credit, kin
             return false
         }
         if (!items.length && !last) list.append(h('p.text-muted', {}, q?.trim() ? tr('Ничего не нашлось.') : tr('Постов пока нет.')))
-        list.append(...items.map(tiles ? tile : card))
+        list.append(...items.map(p => tiles ? tile(p) : card(p)))
         last = items.at(-1)?.id
         seen += items.length
         return items.length === 50

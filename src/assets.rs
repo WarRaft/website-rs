@@ -107,6 +107,20 @@ fn slot_name(at: mdx_rs::parts::Named) -> String {
     }
 }
 
+/// What the kept parts are ([`parts_of`], the kinds [`weight`] gives any):
+/// changed with them, and at start every model's are made anew.
+const PARTS_V: i32 = 1;
+
+/// A model's parts as its record keeps them, to be found by: `kind:hash`
+/// (the kind says what it weighs, [`weight`]), each once, those that
+/// weigh nothing left out.
+fn parts_of(m: &mdx_rs::Model) -> Vec<String> {
+    let mut out: Vec<String> = mdx_rs::parts::parts(m).iter().map(|p| format!("{}:{}", p.kind, p.hex())).filter(|p| weight(p) > 0.0).collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
 /// A model (.mdx .mdl) as an asset, and what this upload of it is dressed
 /// in: the files given (`named`: a path as the game finds it → the
 /// asset's key), else the game's at those paths, else missing.
@@ -124,9 +138,9 @@ pub fn model(bytes: &[u8], ext: &str, named: &HashMap<String, String>) -> Result
         .collect();
     let bytes = m.to_bytes().map_err(|e| format!("not written as MDX: {e}"))?;
     let key = crate::files::sha_hex(&bytes);
-    let parts: Vec<String> = mdx_rs::parts::parts(&m).iter().map(|p| p.hex()).collect();
+    let parts = parts_of(&m);
     let places: Vec<&String> = slots.iter().map(|s| &s.slot).collect();
-    let record = doc! { "_id": &key, "kind": "model", "ext": "mdx", "parts": parts, "places": places };
+    let record = doc! { "_id": &key, "kind": "model", "ext": "mdx", "parts": parts, "parts_v": PARTS_V, "places": places };
     Ok((Made { key, bytes, record }, slots))
 }
 
@@ -256,11 +270,42 @@ pub async fn start(db: &mongodb::Database) -> mongodb::error::Result<()> {
     if !old.is_empty() {
         println!("[assets] {done} of {} models kept without the paths they name", old.len());
     }
+    kinds(&c).await?;
     let _ = c.update_many(doc! { "$or": [{ "uses": { "$exists": true } }, { "paths": { "$exists": true } }, { "path_keys": { "$exists": true } }] }, doc! { "$unset": { "uses": "", "paths": "", "path_keys": "" } }).await?;
     // What isn't there any more.
     for i in ["uses_1", "path_keys_1"] {
         let _ = c.drop_index(i).await;
     }
+    Ok(())
+}
+
+/// At start: models whose parts were kept otherwise ([`PARTS_V`]; before
+/// 2026-12-31 without their kinds) given them, read from their bytes again.
+async fn kinds(c: &mongodb::Collection<Document>) -> mongodb::error::Result<()> {
+    use futures_util::{StreamExt, TryStreamExt};
+    let old: Vec<Document> = c.find(doc! { "kind": "model", "parts_v": { "$ne": PARTS_V } }).projection(doc! { "_id": 1 }).await?.try_collect().await?;
+    if old.is_empty() {
+        return Ok(());
+    }
+    let done = futures_util::stream::iter(&old)
+        .map(|d| async move {
+            let key = d.get_str("_id").unwrap_or("").to_string();
+            let at = crate::files::path_of(&key);
+            let read = tokio::task::spawn_blocking(move || std::fs::read(at).map_err(|e| e.to_string()).and_then(|b| mdx_rs::parse(&b).map_err(|e| e.to_string())).map(|m| parts_of(&m)));
+            let kept = match read.await.map_err(|e| e.to_string()).and_then(|r| r) {
+                Ok(parts) => c.update_one(doc! { "_id": &key }, doc! { "$set": { "parts": parts, "parts_v": PARTS_V } }).await.map(|_| ()).map_err(|e| e.to_string()),
+                Err(e) => Err(e),
+            };
+            if let Err(e) = &kept {
+                eprintln!("[assets] {key}: its parts not kept anew: {e}");
+            }
+            kept.is_ok()
+        })
+        .buffer_unordered(16)
+        .filter(|ok| std::future::ready(*ok))
+        .count()
+        .await;
+    println!("[assets] {done} of {} models' parts kept anew", old.len());
     Ok(())
 }
 
@@ -526,16 +571,47 @@ pub async fn named(given: &str) -> Result<HashMap<String, String>, String> {
 /// The most assets "alike" gives.
 const ALIKE: usize = 50;
 
-/// The least share of parts two models alike have (below: a common
-/// sequence's length, a texture: nothing of the model).
-const MODEL_ALIKE: f64 = 0.1;
+/// The most posts "alike" gives.
+const ALIKE_POSTS: usize = 24;
+
+/// The least share of their parts, by weight, two models alike have.
+const MODEL_ALIKE: f64 = 0.07;
+
+/// What a part (`kind:hash`) says of two models being alike: their
+/// geometry most; the bones and the effects some, how it moves (whatever
+/// the animation's called) less; a material, an attachment little; an
+/// animation's name and length (hundreds of models have the same
+/// "Stand"), a texture's place, a camera, a collision shape nothing.
+/// Measured on 1.26a's models (2026-12-31).
+fn weight(part: &str) -> f64 {
+    match part.split(':').next().unwrap_or("") {
+        "geoset" | "geoset_shape" => 10.0,
+        "skeleton" | "emitter2" | "ribbon" | "prem" => 2.0,
+        "motion" | "light" => 1.0,
+        "sequence" | "sequence_shape" | "texture" | "global_sequences" | "cams" | "clid" => 0.0,
+        _ => 0.5,
+    }
+}
+
+/// The least weight of a part that makes a model worth comparing: with
+/// none such shared, it's not alike.
+const TELLING: f64 = 2.0;
+
+/// How alike two models are: the weight of the parts both have of the
+/// weight of all either has (0..1).
+fn likeness(a: &std::collections::HashSet<&str>, b: &std::collections::HashSet<&str>) -> f64 {
+    let of = |parts: &mut dyn Iterator<Item = &&str>| parts.map(|p| weight(p)).sum::<f64>();
+    let all = of(&mut a.union(b));
+    if all == 0.0 { 0.0 } else { of(&mut a.intersection(b)) / all }
+}
 
 /// GET /api/posts/<id>/alike: the other posts with assets like the
 /// post's own ([`alike_of`]), each with its likest's score, the likest
-/// first: `[{id, title, score}]`. One request for all its assets: one of
+/// first, at most [`ALIKE_POSTS`]: `[{id, title, kind, score, preview,
+/// minimap, animation, tags}]` (a tile's). One request for all its assets: one of
 /// each (51 models in a post) went over nginx's limit, and the viewer's
 /// own got a 429.
-pub async fn alike(id: &str) -> crate::http::Reply {
+pub async fn alike(req: &crate::http::Req, id: &str) -> crate::http::Reply {
     use crate::http::Reply;
     use futures_util::StreamExt;
     let Ok(oid) = mongodb::bson::oid::ObjectId::parse_str(id) else { return Reply::error(404, "no such post") };
@@ -546,7 +622,18 @@ pub async fn alike(id: &str) -> crate::http::Reply {
     keys.dedup();
     let lists: Vec<Vec<serde_json::Value>> = futures_util::stream::iter(keys).map(|k| async move { alike_of(&k).await }).buffered(4).collect().await;
     let own = p.get_object_id("_id").map(|o| o.to_hex()).unwrap_or_default();
-    Reply::json(200, serde_json::Value::Array(by_post(lists.concat(), &own)).to_string())
+    let mut found = by_post(lists.concat(), &own);
+    found.truncate(ALIKE_POSTS);
+    let ids: Vec<_> = found.iter().filter_map(|q| mongodb::bson::oid::ObjectId::parse_str(q["id"].as_str()?).ok()).collect();
+    let mut tiles = crate::posts::tiles(&ids, &crate::tags::lang(req)).await;
+    for q in &mut found {
+        if let Some(serde_json::Value::Object(t)) = q["id"].as_str().and_then(|id| tiles.remove(id))
+            && let Some(q) = q.as_object_mut()
+        {
+            q.extend(t);
+        }
+    }
+    Reply::json(200, serde_json::Value::Array(found).to_string())
 }
 
 /// The posts of the assets `found` ([`alike_of`]'s), but `own`: each once,
@@ -558,8 +645,8 @@ fn by_post(found: Vec<serde_json::Value>, own: &str) -> Vec<serde_json::Value> {
         for q in a["posts"].as_array().into_iter().flatten().filter(|q| q["id"] != own) {
             match out.iter_mut().find(|o| o["id"] == q["id"]) {
                 Some(o) if o["score"].as_f64().unwrap_or(0.0) >= score => {}
-                Some(o) => o["score"] = score.into(),
-                None => out.push(serde_json::json!({ "id": q["id"], "title": q["title"], "score": score })),
+                Some(o) => (o["score"], o["kind"]) = (score.into(), a["kind"].clone()),
+                None => out.push(serde_json::json!({ "id": q["id"], "title": q["title"], "kind": a["kind"], "score": score })),
             }
         }
     }
@@ -568,7 +655,7 @@ fn by_post(found: Vec<serde_json::Value>, own: &str) -> Vec<serde_json::Value> {
 }
 
 /// The assets like the asset `key`, the likest first:
-/// models by the parts they share (the share of either's parts, at least
+/// models by the parts they share ([`likeness`], at least
 /// [`MODEL_ALIKE`]), textures
 /// by their perceptual hashes (bits differing, light and alpha: at most
 /// 16). Each `{key, kind, score, posts}`: `posts` those with an upload
@@ -581,9 +668,10 @@ async fn alike_of(key: &str) -> Vec<serde_json::Value> {
     match me.get_str("kind").unwrap_or("") {
         "model" => {
             let mine: Vec<String> = me.get_array("parts").map(|a| a.iter().filter_map(Bson::as_str).map(String::from).collect()).unwrap_or_default();
+            let telling: Vec<&String> = mine.iter().filter(|p| weight(p) >= TELLING).collect();
             let pipeline = vec![
-                doc! { "$match": { "parts": { "$in": &mine }, "_id": { "$ne": key } } },
-                doc! { "$project": { "parts": 1, "shared": { "$size": { "$setIntersection": ["$parts", &mine] } } } },
+                doc! { "$match": { "parts": { "$in": &telling }, "_id": { "$ne": key } } },
+                doc! { "$project": { "parts": 1, "shared": { "$size": { "$setIntersection": ["$parts", &telling] } } } },
                 doc! { "$sort": { "shared": -1 } },
                 doc! { "$limit": 500 },
             ];
@@ -591,12 +679,9 @@ async fn alike_of(key: &str) -> Vec<serde_json::Value> {
                 Ok(cur) => cur.try_collect().await.unwrap_or_default(),
                 Err(_) => Vec::new(),
             };
-            let mine: std::collections::HashSet<&String> = mine.iter().collect();
+            let mine: std::collections::HashSet<&str> = mine.iter().map(String::as_str).collect();
             for d in &list {
-                let theirs: std::collections::HashSet<String> = d.get_array("parts").map(|a| a.iter().filter_map(Bson::as_str).map(String::from).collect()).unwrap_or_default();
-                let shared = theirs.iter().filter(|p| mine.contains(p)).count();
-                let all = mine.len() + theirs.len() - shared;
-                let score = if all == 0 { 0.0 } else { shared as f64 / all as f64 };
+                let score = likeness(&mine, &d.get_array("parts").into_iter().flatten().filter_map(Bson::as_str).collect());
                 if score >= MODEL_ALIKE {
                     found.push((d.get_str("_id").unwrap_or("").into(), "model", score));
                 }
@@ -623,7 +708,7 @@ async fn alike_of(key: &str) -> Vec<serde_json::Value> {
     let files = crate::files::of_shas(&keys.iter().map(|k| k.to_string()).collect::<Vec<_>>()).await;
     let ids: Vec<&str> = files.iter().filter_map(|f| f.get_str("_id").ok()).collect();
     let posts: Vec<Document> = match crate::db() {
-        Some(db) => match db.collection::<Document>("post").find(doc! { "files": { "$in": &ids } }).projection(doc! { "title": 1, "files": 1 }).sort(doc! { "_id": -1 }).limit(500).await {
+        Some(db) => match db.collection::<Document>("post").find(doc! { "files": { "$in": &ids }, "deleted": { "$exists": false } }).projection(doc! { "title": 1, "files": 1 }).sort(doc! { "_id": -1 }).limit(500).await {
             Ok(cur) => cur.try_collect().await.unwrap_or_default(),
             Err(_) => Vec::new(),
         },

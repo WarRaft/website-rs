@@ -237,7 +237,7 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (m, p) if p.starts_with("posts/") => match (m, p["posts/".len()..].split_once('/')) {
             (&Method::GET, Some((id, "history"))) => history::list(req, id).await,
             (&Method::GET, Some((id, "assets"))) => for_map::of_post(req, id).await,
-            (&Method::GET, Some((id, "alike"))) => assets::alike(id).await,
+            (&Method::GET, Some((id, "alike"))) => assets::alike(req, id).await,
             (&Method::GET, Some((id, "source"))) => translations::source(req, id).await,
             (&Method::GET, Some((id, rev))) if rev.starts_with("rev/") => history::one(req, id, &rev["rev/".len()..]).await,
             (&Method::POST, Some((id, "restore"))) if json => history::restore(req, id).await,

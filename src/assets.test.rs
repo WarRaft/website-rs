@@ -49,8 +49,25 @@ fn a_model_is_one_whatever_it_wears() {
 /// Each post once, by its likest asset, the likest first; not the post itself.
 #[test]
 fn posts_alike_by_their_likest() {
-    let a = |score: f64, posts: &[&str]| serde_json::json!({ "score": score, "posts": posts.iter().map(|p| serde_json::json!({ "id": p, "title": p })).collect::<Vec<_>>() });
+    let a = |score: f64, posts: &[&str]| serde_json::json!({ "score": score, "kind": "model", "posts": posts.iter().map(|p| serde_json::json!({ "id": p, "title": p })).collect::<Vec<_>>() });
     let out = by_post(vec![a(0.2, &["x", "own"]), a(0.9, &["own", "y"]), a(0.5, &["x"]), a(0.3, &["x"])], "own");
     let said: Vec<(&str, f64)> = out.iter().map(|o| (o["id"].as_str().unwrap(), o["score"].as_f64().unwrap())).collect();
     assert_eq!(said, [("y", 0.9), ("x", 0.5)]);
+}
+
+/// Geometry weighs the most; what hundreds of models have nearly nothing.
+#[test]
+fn models_alike_by_weight() {
+    let set = |l: &[&'static str]| l.iter().copied().collect::<std::collections::HashSet<&str>>();
+    // One rock and another: a motion and a material in common, no geometry.
+    let common = likeness(&set(&["geoset:a", "geoset_shape:a", "motion:s", "material:m", "texture:t"]), &set(&["geoset:b", "geoset_shape:b", "motion:s", "material:m", "texture:t"]));
+    assert!(common < MODEL_ALIKE, "{common}");
+    // The same geometry, everything else its own.
+    let same = likeness(&set(&["geoset:a", "geoset_shape:a", "sequence:s", "material:m"]), &set(&["geoset:a", "geoset_shape:a", "sequence:z", "material:n"]));
+    assert!(same > 0.9, "{same}");
+    // Edited: its shape left.
+    let edited = likeness(&set(&["geoset:a", "geoset_shape:a"]), &set(&["geoset:b", "geoset_shape:a"]));
+    assert!(edited > 0.3 && edited < same, "{edited}");
+    // What an animation is called: nothing.
+    assert_eq!(likeness(&set(&["sequence_shape:s", "texture:t"]), &set(&["sequence_shape:s", "texture:t"])), 0.0);
 }

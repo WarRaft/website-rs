@@ -98,6 +98,7 @@ const STRINGS = {
     'версия {v}': ['version {v}', '版本 {v}'],
     'Превью': ['Preview', '预览图'],
     'Похожие': ['Alike', '相似'],
+    'Насколько совпадают части модели, больше всего — геометрия': ['How much of the model\'s parts match, its geometry the most', '模型各部分的相似程度，几何体权重最大'],
     'Миникарта': ['Minimap', '小地图'],
     'ответ на {n}': ['answers {n}', '回复 {n} 个'],
     'файлов: {n}': ['files: {n}', '文件：{n}'],

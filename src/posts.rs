@@ -162,6 +162,15 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
     )
 }
 
+/// What the posts `ids` are shown by as tiles: id → `{preview, minimap,
+/// animation, tags}`.
+pub async fn tiles(ids: &[ObjectId], lang: &str) -> std::collections::HashMap<String, Value> {
+    let Some(c) = posts() else { return Default::default() };
+    let found = all(&c, doc! { "_id": { "$in": ids } }).await;
+    let Value::Array(list) = to_json(found, lang).await else { return Default::default() };
+    list.into_iter().filter_map(|p| Some((p["id"].as_str()?.to_string(), json!({ "preview": p["preview"], "minimap": p["minimap"], "animation": p["animation"], "tags": p["tags"] })))).collect()
+}
+
 /// The posts `filter` finds of those `ranked` (the search's, the best
 /// first), in its order: a page of them after `skip`.
 async fn by_rank(filter: Document, ranked: &[ObjectId], skip: usize) -> Result<Vec<Document>, mongodb::error::Error> {

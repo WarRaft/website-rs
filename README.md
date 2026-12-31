@@ -1278,8 +1278,10 @@ mended: kept, not shown, proposed).
    assets) in its file's `slots`; its record in
    `asset` (parts, `places`, a texture's perceptual hashes), gone
    with its blob. `GET /api/posts/<id>/alike`: models by shared parts,
-   textures by perceptual bits (models: 10% of their parts shared at
-   least); a post's page lists the posts with assets alike ("Alike"):
+   textures by perceptual bits (a model's parts weigh by their kind,
+   `weight`: geosets the most, its animations by what moves, never by
+   their names; at least 7% of the weight shared), 24 posts at most, as
+   tiles; a post's page lists the posts with assets alike ("Alike"):
    one request for all its assets (one of each, 51 in a post, went over
    nginx's limit, 10 a second and 40 at once, and the viewer got a 429;
    what a page reads is asked again on one, dom.mjs `patient`).
