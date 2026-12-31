@@ -10,14 +10,14 @@ import {modelViewer} from '../viewer.mjs'
 import {post, tile} from './posts.mjs'
 import {notFound} from './stub.mjs'
 
-/** An asset as a small tile: to its post, else to its own page; `note` over its corner. */
+/** An asset as a small tile: to its post, else to its own page; `note` over its corner, an icon's greyed twin in the other. */
 export const assetTile = (a, note = null) => h('a.tile', {href: a.post ? `/post/${a.post.id}` : `/${a.kind}/${a.key}`, 'data-tip': [a.post?.title, a.path ?? a.name].filter(Boolean).join(' · ')},
-    h('span.tile-pic', {}, a.picture ? h('img', {src: a.picture, alt: '', loading: 'lazy'}) : icon(a.kind === 'model' ? 'model' : 'image'), note),
+    h('span.tile-pic', {}, a.picture ? h('img', {src: a.picture, alt: '', loading: 'lazy'}) : icon(a.kind === 'model' ? 'model' : 'image'), a.greyed?.picture ? h('img.tile-greyed', {src: a.greyed.picture, alt: '', loading: 'lazy'}) : null, note),
     h('span.tile-title', {}, a.name))
 
-/** Tiles a page at a time: `ask(offset)` gives `{files, total}`, `of` a tile. */
-function paged(ask, of) {
-    const tiles = h('div.tiles.small')
+/** Tiles a page at a time: `ask(offset)` gives `{files, total}`, `of` a tile; `kind`: icons are smaller. */
+function paged(ask, of, kind) {
+    const tiles = h(kind === 'icon' ? 'div.tiles.small.icons' : 'div.tiles.small')
     const more = h('button.more', {type: 'button', hidden: true}, icon('more'), h('span.label', {}, tr('Ещё')))
     const said = h('p.text-muted', {hidden: true})
     let at = 0
@@ -44,15 +44,15 @@ function paged(ask, of) {
 /** The maps something is in, as tiles (none: nothing). */
 export const inMaps = maps => maps?.length ? h('section.asset-links', {}, h('h3.text-muted', {}, tr('В картах')), h('div.tiles.small', {}, ...maps.map(m => tile(m)))) : null
 
-/** A map's models and textures, folded under its post: asked for when opened. */
+/** A map's models, textures and icons, folded under its post: asked for when opened. */
 export function insideOf(p) {
     if (p.answers?.length || !p.tags.some(t => t.id === 'map')) return null
     const box = h('section.map-inside')
     api(`maps/${p.id}/files`).then(v => {
         if (v.state !== 'read') return
-        for (const [kind, title, n] of [['model', 'Модели карты ({n})', v.models], ['texture', 'Текстуры карты ({n})', v.textures]]) {
+        for (const [kind, title, n] of [['model', 'Модели карты ({n})', v.models], ['texture', 'Текстуры карты ({n})', v.textures], ['icon', 'Иконки карты ({n})', v.icons]]) {
             if (!n) continue
-            const list = paged(at => api(`maps/${p.id}/files?kind=${kind}&offset=${at}`), a => assetTile(a))
+            const list = paged(at => api(`maps/${p.id}/files?kind=${kind}&offset=${at}`), a => assetTile(a), kind)
             const fold = h('details.asset-links', {}, h('summary.text-muted', {}, tr(title, {n})), list.element)
             fold.addEventListener('toggle', () => fold.open && list.load(), {once: true})
             box.append(fold)
@@ -109,11 +109,14 @@ export async function found(main) {
     document.title = `${tr('Найдено в картах')} · WarRaft`
     main.append(h('h1', {}, tr('Найдено в картах')))
     if (!(await me())?.rights?.includes('map_files')) return main.append(h('p.text-muted', {}, tr('Здесь ничего нет для вас.')))
-    const about = h('p.text-muted', {}, tr('Модели и текстуры, которые есть в картах, но ни в одном посте: их автора ещё нужно найти.'))
+    const about = h('p.text-muted', {}, tr('Модели, текстуры и иконки, которые есть в картах, но ни в одном посте: их автора ещё нужно найти.'))
     const box = h('div')
     const tabs = h('div.row.found-tabs')
     main.append(about, tabs, box)
-    const asked = () => new URLSearchParams(location.search).get('kind') === 'texture' ? 'texture' : 'model'
+    const asked = () => {
+        const k = new URLSearchParams(location.search).get('kind')
+        return ['texture', 'icon'].includes(k) ? k : 'model'
+    }
     const show = async () => {
         const kind = asked()
         const list = paged(async at => {
@@ -122,10 +125,10 @@ export async function found(main) {
                 history.replaceState(history.state, '', k === 'model' ? '/found' : `/found?kind=${k}`)
                 show()
             }}, tr(label, {n}))
-            tabs.replaceChildren(tab('model', 'Модели ({n})', v.models), tab('texture', 'Текстуры ({n})', v.textures),
+            tabs.replaceChildren(tab('model', 'Модели ({n})', v.models), tab('texture', 'Текстуры ({n})', v.textures), tab('icon', 'Иконки ({n})', v.icons),
                 h('span.text-muted', {}, [tr('карт: {n}', {n: v.maps}), v.waiting ? tr('ждут чтения: {n}', {n: v.waiting}) : '', v.failed ? tr('не прочитаны: {n}', {n: v.failed}) : ''].filter(Boolean).join(' · ')))
             return v
-        }, a => assetTile(a, a.maps > 1 ? h('span.tile-note', {'data-tip': tr('в скольких картах')}, String(a.maps)) : null))
+        }, a => assetTile(a, a.maps > 1 ? h('span.tile-note', {'data-tip': tr('в скольких картах')}, String(a.maps)) : null), kind)
         box.replaceChildren(list.element)
         await list.load()
     }

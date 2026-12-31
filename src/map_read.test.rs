@@ -105,3 +105,37 @@ fn not_a_map() {
     assert!(read(&dir.join("map.w3x"), &dir).is_err());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn icons_and_their_greyed_twins() {
+    let file = |path: &str, square: bool, wears: &[&str]| Found {
+        path: Some(path.into()),
+        key: path.into(),
+        model: path.ends_with(".mdx"),
+        square,
+        slots: wears.iter().map(|k| Slot { slot: "0".into(), name: k.to_string(), key: Some(k.to_string()) }).collect(),
+    };
+    let dis = |n: &str| format!("ReplaceableTextures\\CommandButtonsDisabled\\{n}");
+    let icon = |k: &str| Role::Icon(Some(dis(k)));
+    let files = [
+        file(&dis("DISAxe.blp"), true, &[]),
+        file("Items\\Axe.blp", true, &[]),
+        file("Heroes\\Learn\\axe.tga", true, &[]),
+        // A model's skin of the same name isn't the icon.
+        file("Textures\\Axe.blp", true, &[]),
+        file("Axe.mdx", false, &["Textures\\Axe.blp", "BTNSkin.blp"]),
+        // With no twin: by the folder, or by the name.
+        file("ReplaceableTextures\\PassiveButtons\\Any.blp", true, &[]),
+        file("war3mapImported\\PASMagister50.blp", true, &[]),
+        file("BTNSkin.blp", true, &[]),
+        file("Passage.blp", false, &[]),
+        // The game's own icon greyed anew, and one not called as they are.
+        file(&dis("DISBTNPeon.blp"), true, &[]),
+        file("war3mapImported\\DISk.blp", true, &[]),
+    ];
+    let of = roles(&files);
+    let want = [Role::Greyed, icon("DISAxe.blp"), icon("DISAxe.blp"), Role::Texture, Role::Texture, Role::Icon(None), Role::Icon(None), Role::Texture, Role::Texture, Role::Icon(None), Role::Texture];
+    for (f, (r, w)) in files.iter().zip(of.iter().zip(&want)) {
+        assert_eq!(r, w, "{:?}", f.path);
+    }
+}

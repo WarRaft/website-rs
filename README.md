@@ -1082,6 +1082,12 @@ Where "Decided" or "Steps" below say otherwise, what's here is meant.
   along. One that can't be read is kept as `failed`, with why, till the
   reader's number (`V`) changes. Names a protected map doesn't list are
   recovered (storm-rs `names`).
+- **Icons are apart from textures**, a map has hundreds. A greyed twin is
+  always `ReplaceableTextures\CommandButtonsDisabled\DIS<name>`, whatever
+  folder the icon is in, so what it's the twin of is an icon by the name
+  alone; one without a twin is known by its folder or its name (`BTN`,
+  `PAS`, `ATC`, `UPG`). The twin is shown on its icon's tile, not in a
+  list of its own, and goes into the icon's post with it.
 - **What a model wears** is found as the game finds it: at its path in
   the map, then in the game. Not there, it's the only file of that name
   in another folder, the map's or the game's (two different ones:

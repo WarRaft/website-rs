@@ -14,8 +14,8 @@
 //!
 //! Into the folder go the bytes of each asset once, by its key, and
 //! [`LIST`]: `{files, made, unread, lost}`. `files` each file of the map:
-//! `{path, key, kind, game, slots}` (no `path`: its name isn't known;
-//! `slots` a model's); `made` each asset's record (assets.rs), its size;
+//! `{path, key, kind, game, slots, role, greyed}` (no `path`: its name
+//! isn't known; `slots` a model's; `role`, `greyed`: [`Role`]); `made` each asset's record (assets.rs), its size;
 //! `unread` those that aren't what their names say; `lost` how many files
 //! nobody knows what they are.
 
@@ -79,6 +79,7 @@ struct Found {
     path: Option<String>,
     key: String,
     model: bool,
+    square: bool,
     slots: Vec<Slot>,
 }
 
@@ -114,6 +115,59 @@ impl Paths {
     fn named(&self, name: &str) -> Option<&String> {
         self.name.get(&crate::assets::name_key(name)?)?.as_ref()
     }
+}
+
+/// What a texture is to the map: a skin or the like; a button's icon,
+/// with the key of its greyed twin if the map has one; such a twin.
+#[derive(Debug, PartialEq)]
+enum Role {
+    Texture,
+    Icon(Option<String>),
+    Greyed,
+}
+
+/// Where the game looks for every icon's greyed twin, whatever folder the
+/// icon itself is in: `DIS` and the icon's file name.
+const GREYED_FOLDER: &str = "replaceabletextures\\commandbuttonsdisabled\\";
+/// The game's own folders of icons, and how its icons' names begin.
+const ICON_FOLDERS: [&str; 2] = ["replaceabletextures\\commandbuttons\\", "replaceabletextures\\passivebuttons\\"];
+const ICON_NAMES: [&str; 4] = ["btn", "pas", "atc", "upg"];
+
+/// What each of the map's files is ([`Role`]; a model: a texture). An icon
+/// is what has a greyed twin; of several files of the twin's name those
+/// models wear are skins (unless they all are). With no twin it's one by
+/// its folder, or by its name if it's square and no model wears it. A twin
+/// whose icon isn't in the map (the game's own is greyed anew) is an icon
+/// itself.
+fn roles(files: &[Found]) -> Vec<Role> {
+    let worn: HashSet<&str> = files.iter().flat_map(|f| &f.slots).filter_map(|s| s.key.as_deref()).collect();
+    let paths: Vec<Option<String>> = files.iter().map(|f| f.path.as_deref().filter(|_| !f.model).map(mdx_rs::parts::game_path)).collect();
+    let stem = |p: &str| crate::assets::name_key(p).and_then(|k| Some(k.split_once(':')?.1.to_string()));
+    let greyed = |p: &str| p.strip_prefix(GREYED_FOLDER).and_then(stem).and_then(|s| s.strip_prefix("dis").map(String::from));
+    let mut named: HashMap<String, Vec<usize>> = HashMap::new();
+    for (i, p) in paths.iter().enumerate() {
+        if let Some(s) = p.as_deref().filter(|p| !p.starts_with(GREYED_FOLDER)).and_then(stem) {
+            named.entry(s).or_default().push(i);
+        }
+    }
+    let mut out: Vec<Role> = files.iter().map(|_| Role::Texture).collect();
+    for (i, p) in paths.iter().enumerate() {
+        let Some(p) = p else { continue };
+        if p.starts_with(GREYED_FOLDER) {
+            let of = greyed(p).and_then(|s| named.get(&s)).map_or(&[][..], Vec::as_slice);
+            out[i] = if of.is_empty() { Role::Icon(None) } else { Role::Greyed };
+            let bare = of.iter().any(|&j| !worn.contains(files[j].key.as_str()));
+            for &j in of.iter().filter(|&&j| !bare || !worn.contains(files[j].key.as_str())) {
+                out[j] = Role::Icon(Some(files[i].key.clone()));
+            }
+        } else if out[i] == Role::Texture {
+            let called = || files[i].square && !worn.contains(files[i].key.as_str()) && stem(p).is_some_and(|s| ICON_NAMES.iter().any(|n| s.starts_with(n)));
+            if ICON_FOLDERS.iter().any(|f| p.starts_with(f)) || called() {
+                out[i] = Role::Icon(None);
+            }
+        }
+    }
+    out
 }
 
 /// The models and textures of the map at `map`, their bytes put in `out`.
@@ -157,6 +211,7 @@ pub fn read(map: &Path, out: &Path) -> Result<Document, String> {
             return Err(format!("over {FILES_MAX} models and textures"));
         }
         let model = matches!(ext, "mdx" | "mdl");
+        let square = !model && m.record.get_i64("width").is_ok_and(|w| m.record.get_i64("height") == Ok(w));
         if crate::game_files::path(&m.key).is_none() && seen.insert(m.key.clone()) {
             bytes_all += m.bytes.len() as u64;
             if bytes_all > BYTES_MAX {
@@ -165,13 +220,19 @@ pub fn read(map: &Path, out: &Path) -> Result<Document, String> {
             std::fs::write(out.join(&m.key), &m.bytes).map_err(|e| format!("the disk: {e}"))?;
             records.push(Bson::Document(doc! { "size": m.bytes.len() as i64, "record": m.record }));
         }
-        files.push(Found { path: path.map(String::from), key: m.key, model, slots });
+        files.push(Found { path: path.map(String::from), key: m.key, model, square, slots });
     }
     // Dressed as in the game: the map's own file before the game's.
     let at = Paths::of(&files);
+    for f in &mut files {
+        for s in &mut f.slots {
+            s.key = at.at(&s.name).cloned().or_else(|| s.key.take()).or_else(|| at.named(&s.name).cloned()).or_else(|| crate::game_files::key_named(&s.name).map(String::from));
+        }
+    }
     let files: Vec<Bson> = files
         .iter()
-        .map(|f| {
+        .zip(roles(&files))
+        .map(|(f, role)| {
             let mut d = doc! { "key": &f.key, "kind": if f.model { "model" } else { "texture" } };
             if let Some(p) = &f.path {
                 d.insert("path", p);
@@ -180,8 +241,19 @@ pub fn read(map: &Path, out: &Path) -> Result<Document, String> {
                 d.insert("game", true);
             }
             if f.model {
-                let worn = f.slots.iter().map(|s| Slot { key: at.at(&s.name).cloned().or_else(|| s.key.clone()).or_else(|| at.named(&s.name).cloned()).or_else(|| crate::game_files::key_named(&s.name).map(String::from)), ..s.clone() });
-                d.insert("slots", worn.map(|s| Bson::Document(s.doc())).collect::<Vec<_>>());
+                d.insert("slots", f.slots.iter().map(|s| Bson::Document(s.doc())).collect::<Vec<_>>());
+            }
+            match role {
+                Role::Texture => {}
+                Role::Greyed => {
+                    d.insert("role", "greyed");
+                }
+                Role::Icon(greyed) => {
+                    d.insert("role", "icon");
+                    if let Some(k) = greyed {
+                        d.insert("greyed", k);
+                    }
+                }
             }
             Bson::Document(d)
         })

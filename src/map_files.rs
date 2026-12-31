@@ -30,14 +30,15 @@ use crate::roles::Right;
 
 /// How maps are read ([`crate::map_read`]): another number, and every one
 /// is read again.
-const V: i32 = 2;
+const V: i32 = 3;
 /// The longest a map is read (the biggest takes 15 s), and the most memory.
 const READ_MAX: Duration = Duration::from_secs(300);
 const MEMORY_KB: u64 = 2 * 1024 * 1024;
 /// The server's space left to people's own uploads, of all of it.
 const ROOM_LEFT: i64 = 10;
-/// Files a page.
+/// Files a page; icons, small and many.
 const PAGE: usize = 60;
+const ICONS_PAGE: usize = 120;
 /// Maps shown for a file.
 const MAPS: usize = 200;
 
@@ -212,15 +213,70 @@ fn dressed_more(before: &[Bson], now: &[Bson]) -> Vec<String> {
     out
 }
 
-/// Paths of the buttons' greyed twins (`DISBTNx.blp` of `BTNx.blp`), made
-/// by a tool of the button itself: last in the lists, as a regex.
-const GREYED: &str = r"commandbuttonsdisabled\\|(^|\\)dis(btn|pas|atc|upg)";
+/// What a list is asked of: models, textures but icons, or icons (each
+/// with its greyed twin, which is in no list itself). [`crate::map_read`]
+/// `Role` says which a texture is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Kind {
+    Model,
+    Texture,
+    Icon,
+}
 
-/// Whether `path` is [`GREYED`]'s.
+/// What a map's file is listed as (none: a greyed twin).
+fn listed(f: &Document) -> Option<Kind> {
+    match (f.get_str("kind"), f.get_str("role")) {
+        (Ok("model"), _) => Some(Kind::Model),
+        (_, Ok("icon")) => Some(Kind::Icon),
+        (_, Ok("greyed")) => None,
+        _ => Some(Kind::Texture),
+    }
+}
+
+/// Whether `path` is a greyed twin's (in the lists only when its icon
+/// isn't in the map: last).
 fn greyed(path: &str) -> bool {
-    let p = path.to_lowercase();
-    let file = p.rsplit('\\').next().unwrap_or(&p);
-    p.contains("commandbuttonsdisabled\\") || ["btn", "pas", "atc", "upg"].iter().any(|k| file.strip_prefix("dis").is_some_and(|f| f.starts_with(k)))
+    path.to_lowercase().starts_with(r"replaceabletextures\commandbuttonsdisabled\")
+}
+
+/// A map's files, each asset once: as an icon if it's one anywhere there,
+/// then as a greyed twin, then as whatever its first path is.
+fn once(files: &[Bson]) -> Vec<&Document> {
+    let rank = |f: &Document| f.get_str("role").map_or(0, |r| if r == "icon" { 2 } else { 1 });
+    let mut at: HashMap<&str, usize> = HashMap::new();
+    let mut out: Vec<&Document> = Vec::new();
+    for f in files.iter().filter_map(Bson::as_document) {
+        let Ok(k) = f.get_str("key") else { continue };
+        match at.get(k) {
+            Some(&i) if rank(f) > rank(out[i]) => out[i] = f,
+            Some(_) => {}
+            None => {
+                at.insert(k, out.len());
+                out.push(f);
+            }
+        }
+    }
+    out
+}
+
+/// The tiles of icons given their greyed twins: `greyed` `{key, picture}`.
+async fn with_greyed(tiles: &mut [Value], twins: &[Option<&str>]) {
+    for (t, k) in tiles.iter_mut().zip(twins) {
+        if let Some(k) = k {
+            t["greyed"] = json!({ "key": k, "picture": crate::assets::texture_url(k).await });
+        }
+    }
+}
+
+/// The greyed twins maps have for the icon `key`, and the icons it's the
+/// greyed twin of there, as tiles.
+pub async fn twins(key: &str) -> (Vec<Value>, Vec<Value>) {
+    let mut seen = HashSet::new();
+    let found = entries(key).await;
+    let greyed: Vec<(String, String)> = found.iter().filter_map(|f| f.get_str("greyed").ok()).filter(|k| *k != key && seen.insert(k.to_string())).map(|k| (k.into(), "texture".into())).collect();
+    let icons: Vec<(String, String)> = picked(key, doc! { "$eq": ["$$this.greyed", key] }).await.iter().filter_map(|f| f.get_str("key").ok()).filter(|k| *k != key && seen.insert(k.to_string())).map(|k| (k.into(), "texture".into())).collect();
+    let none = HashMap::new();
+    tokio::join!(shown(&greyed, &none), shown(&icons, &none))
 }
 
 /// What a map's file at `path` is called as a file: its last part, the
@@ -279,13 +335,19 @@ pub fn reply() -> Reply {
     Reply::new(403, "text/plain", "out of a map, its author not known: shown, not given").header("Cache-Control", "no-store".into())
 }
 
-/// The first map's entries of the asset `key` (its paths there).
+/// The entries of the asset `key` (its paths) in the maps that have it.
 async fn entries(key: &str) -> Vec<Document> {
+    picked(key, doc! { "$eq": ["$$this.key", key] }).await
+}
+
+/// The files that are as `cond` says (`$$this`) of the maps that have the
+/// asset `key`, a few maps.
+async fn picked(key: &str, cond: Document) -> Vec<Document> {
     let Some(c) = read_maps() else { return Vec::new() };
     let pipeline = [
         doc! { "$match": { "keys": key } },
         doc! { "$limit": 20 },
-        doc! { "$project": { "files": { "$filter": { "input": "$files", "cond": { "$eq": ["$$this.key", key] } } } } },
+        doc! { "$project": { "files": { "$filter": { "input": "$files", "cond": cond } } } },
     ];
     let maps: Vec<Document> = match c.aggregate(pipeline).await {
         Ok(cur) => cur.try_collect().await.unwrap_or_default(),
@@ -370,18 +432,35 @@ async fn shown(keys: &[(String, String)], named: &HashMap<String, String>) -> Ve
     out
 }
 
-fn kind_asked(req: &Req) -> Option<String> {
-    req.query("kind").filter(|k| k == "model" || k == "texture")
+fn kind_asked(req: &Req) -> Option<Kind> {
+    match req.query("kind")?.as_str() {
+        "model" => Some(Kind::Model),
+        "texture" => Some(Kind::Texture),
+        "icon" => Some(Kind::Icon),
+        _ => None,
+    }
+}
+
+impl Kind {
+    /// The asset's kind.
+    fn asset(self) -> &'static str {
+        if self == Kind::Model { "model" } else { "texture" }
+    }
+
+    fn page(self) -> usize {
+        if self == Kind::Icon { ICONS_PAGE } else { PAGE }
+    }
 }
 
 fn offset_asked(req: &Req) -> usize {
     req.query("offset").and_then(|o| o.parse().ok()).unwrap_or(0)
 }
 
-/// GET /api/maps/<post>/files: `{state, models, textures}`, how many the
-/// map has (`state` `read`, `waiting`, `failed`); with `kind=model|texture`
-/// (`&offset=`) `{files, total}` too: those in posts first, then those
-/// only maps have, the game's own last ([`shown`], and its `path`).
+/// GET /api/maps/<post>/files: `{state, models, textures, icons}`, how many
+/// the map has (`state` `read`, `waiting`, `failed`); with
+/// `kind=model|texture|icon` (`&offset=`) `{files, total}` too: those in
+/// posts first, then those only maps have, the game's own last ([`shown`],
+/// its `path`, an icon's `greyed`: [`with_greyed`]).
 pub async fn of_map(req: &Req, post: &str) -> Reply {
     let none = || Reply::error(404, "no such map");
     let (Some(db), Some(c), Ok(id)) = (crate::db(), read_maps(), ObjectId::parse_str(post)) else { return none() };
@@ -390,26 +469,26 @@ pub async fn of_map(req: &Req, post: &str) -> Reply {
         Ok(sha) => c.find_one(doc! { "_id": sha }).await.ok().flatten(),
         Err(_) => None,
     };
-    let Some(read) = read.filter(|r| r.get_str("state") != Ok("keeping")) else { return Reply::json(200, json!({ "state": "waiting", "models": 0, "textures": 0 }).to_string()) };
-    let mut seen = HashSet::new();
-    let files: Vec<&Document> = read.get_array("files").into_iter().flatten().filter_map(Bson::as_document).filter(|f| f.get_str("key").is_ok_and(|k| seen.insert(k))).collect();
-    let of = |kind: &str| files.iter().filter(|f| f.get_str("kind") == Ok(kind)).copied().collect::<Vec<_>>();
-    let mut v = json!({ "state": read.get_str("state").ok(), "models": of("model").len(), "textures": of("texture").len() });
+    let Some(read) = read.filter(|r| r.get_str("state") != Ok("keeping")) else { return Reply::json(200, json!({ "state": "waiting", "models": 0, "textures": 0, "icons": 0 }).to_string()) };
+    let files = once(read.get_array("files").map_or(&[][..], Vec::as_slice));
+    let of = |kind: Kind| files.iter().filter(|f| listed(f) == Some(kind)).copied().collect::<Vec<_>>();
+    let mut v = json!({ "state": read.get_str("state").ok(), "models": of(Kind::Model).len(), "textures": of(Kind::Texture).len(), "icons": of(Kind::Icon).len() });
     if let Some(kind) = kind_asked(req) {
-        let mut list = of(&kind);
+        let mut list = of(kind);
         let key = |f: &Document| f.get_str("key").unwrap_or("").to_string();
         let posted = crate::assets::posts_of(&list.iter().map(|f| key(f)).collect::<Vec<_>>()).await;
         list.sort_by_cached_key(|f| {
             let path = f.get_str("path").unwrap_or("").to_lowercase();
             (if f.get_bool("game").unwrap_or(false) { 3 } else if posted.contains_key(&key(f)) { 0 } else { 1 + i32::from(greyed(&path)) }, path.is_empty(), path)
         });
-        let page: Vec<&Document> = list.iter().skip(offset_asked(req)).take(PAGE).copied().collect();
-        let keys: Vec<(String, String)> = page.iter().map(|f| (key(f), kind.clone())).collect();
+        let page: Vec<&Document> = list.iter().skip(offset_asked(req)).take(kind.page()).copied().collect();
+        let keys: Vec<(String, String)> = page.iter().map(|f| (key(f), kind.asset().to_string())).collect();
         let named = page.iter().filter_map(|f| Some((key(f), f.get_str("path").ok()?.rsplit('\\').next()?.to_string()))).collect();
         let mut tiles = shown(&keys, &named).await;
         for (t, f) in tiles.iter_mut().zip(&page) {
             t["path"] = json!(f.get_str("path").ok());
         }
+        with_greyed(&mut tiles, &page.iter().map(|f| f.get_str("greyed").ok()).collect::<Vec<_>>()).await;
         (v["files"], v["total"]) = (json!(tiles), json!(list.len()));
     }
     Reply::json(200, v.to_string())
@@ -449,49 +528,67 @@ pub async fn may(req: &Req) -> bool {
     crate::roles::user(req).await.is_some_and(|u| u.can(Right::MapFiles))
 }
 
-/// GET /api/found?kind=model|texture&offset= (the right `map_files`): what
-/// only maps have, those in the most maps first (greyed buttons last): `{files, total, models,
-/// textures, maps}` ([`shown`], `maps` in how many), `waiting` how many
-/// maps aren't read yet, `failed` couldn't be.
+/// GET /api/found?kind=model|texture|icon&offset= (the right `map_files`):
+/// what only maps have, those in the most maps first: `{files, total,
+/// models, textures, icons, maps}` ([`shown`], `maps` in how many, an
+/// icon's `greyed`), `waiting` how many maps aren't read yet, `failed`
+/// couldn't be. An icon in any map is one in the list.
 pub async fn found(req: &Req) -> Reply {
     if let Err(r) = crate::roles::need(req, Right::MapFiles).await {
         return r;
     }
     let (Some(db), Some(c), Some(a)) = (crate::db(), read_maps(), crate::db().map(|d| d.collection::<Document>("asset"))) else { return Reply::error(503, "no database") };
-    let kind = kind_asked(req).unwrap_or_else(|| "model".into());
+    let kind = kind_asked(req).unwrap_or(Kind::Model);
     let ids = async |kind: &str| -> HashSet<String> {
         match a.find(doc! { "from_map": true, "kind": kind }).projection(doc! { "_id": 1 }).await {
             Ok(cur) => cur.try_collect::<Vec<Document>>().await.unwrap_or_default().iter().filter_map(|d| d.get_str("_id").ok().map(String::from)).collect(),
             Err(_) => HashSet::new(),
         }
     };
-    let (models, textures) = tokio::join!(ids("model"), ids("texture"));
-    let of = if kind == "model" { &models } else { &textures };
+    let (models, mut textures) = tokio::join!(ids("model"), ids("texture"));
+    let roles = [
+        doc! { "$match": { "files.role": { "$exists": true } } },
+        doc! { "$unwind": "$files" },
+        doc! { "$match": { "files.role": { "$exists": true } } },
+        doc! { "$group": { "_id": "$files.key", "icon": { "$max": { "$eq": ["$files.role", "icon"] } }, "greyed": { "$max": "$files.greyed" }, "path": { "$max": "$files.path" } } },
+    ];
+    let roles: HashMap<String, Document> = match c.aggregate(roles).await {
+        Ok(cur) => cur.try_collect::<Vec<Document>>().await.unwrap_or_default().into_iter().filter_map(|d| Some((d.get_str("_id").ok()?.to_string(), d))).collect(),
+        Err(_) => return Reply::error(500, "the database"),
+    };
+    let icons: HashSet<String> = textures.iter().filter(|k| roles.get(*k).is_some_and(|d| d.get_bool("icon") == Ok(true))).cloned().collect();
+    textures.retain(|k| !roles.contains_key(k));
+    let of = match kind {
+        Kind::Model => &models,
+        Kind::Texture => &textures,
+        Kind::Icon => &icons,
+    };
     let counted: Vec<Document> = match c.aggregate([doc! { "$project": { "keys": 1 } }, doc! { "$unwind": "$keys" }, doc! { "$group": { "_id": "$keys", "n": { "$sum": 1 } } }]).await {
         Ok(cur) => cur.try_collect().await.unwrap_or_default(),
         Err(_) => return Reply::error(500, "the database"),
     };
     let mut list: Vec<(i64, String)> = counted.iter().filter_map(|d| Some((d.get_i32("n").map(i64::from).or(d.get_i64("n")).ok()?, d.get_str("_id").ok()?.to_string()))).filter(|(_, k)| of.contains(k)).collect();
-    let grey: HashSet<String> = match c.aggregate([doc! { "$unwind": "$files" }, doc! { "$match": { "files.path": { "$regex": GREYED, "$options": "i" } } }, doc! { "$group": { "_id": "$files.key" } }]).await {
-        Ok(cur) => cur.try_collect::<Vec<Document>>().await.unwrap_or_default().iter().filter_map(|d| d.get_str("_id").ok().map(String::from)).collect(),
-        Err(_) => HashSet::new(),
-    };
-    list.sort_by_cached_key(|(n, k)| (grey.contains(k), -n, k.clone()));
-    let page: Vec<&(i64, String)> = list.iter().skip(offset_asked(req)).take(PAGE).collect();
-    let mut tiles = shown(&page.iter().map(|p| (p.1.clone(), kind.clone())).collect::<Vec<_>>(), &HashMap::new()).await;
+    let alone = |k: &str| roles.get(k).is_some_and(|d| d.get_str("path").is_ok_and(greyed));
+    list.sort_by_cached_key(|(n, k)| (alone(k), -n, k.clone()));
+    let page: Vec<&(i64, String)> = list.iter().skip(offset_asked(req)).take(kind.page()).collect();
+    let mut tiles = shown(&page.iter().map(|p| (p.1.clone(), kind.asset().to_string())).collect::<Vec<_>>(), &HashMap::new()).await;
     for (t, p) in tiles.iter_mut().zip(&page) {
         t["maps"] = json!(p.0);
+    }
+    if kind == Kind::Icon {
+        with_greyed(&mut tiles, &page.iter().map(|p| roles.get(&p.1).and_then(|d| d.get_str("greyed").ok())).collect::<Vec<_>>()).await;
     }
     let maps = db.collection::<Document>("maps").distinct("sha", doc! {}).await.map_or(0, |l| l.len() as u64);
     let count = async |state: &str| c.count_documents(doc! { "state": state }).await.unwrap_or(0);
     let (read, failed) = (count("read").await, count("failed").await);
-    let v = json!({ "files": tiles, "total": list.len(), "models": models.len(), "textures": textures.len(), "maps": maps, "waiting": maps.saturating_sub(read + failed), "failed": failed });
+    let v = json!({ "files": tiles, "total": list.len(), "models": models.len(), "textures": textures.len(), "icons": icons.len(), "maps": maps, "waiting": maps.saturating_sub(read + failed), "failed": failed });
     Reply::json(200, v.to_string())
 }
 
 /// What a post of the asset `key` needs of the map's `files`: it, for a
 /// model its portrait (`X_Portrait.mdx` beside it) and all they wear, an
-/// emitter's model's too; each once, the game's own left out.
+/// emitter's model's too, for an icon its greyed twin; each once, the
+/// game's own left out.
 fn needed<'a>(files: &'a [Document], key: &str) -> Vec<&'a Document> {
     let by = |k: &str| files.iter().find(|f| f.get_str("key") == Ok(k));
     let Some(first) = by(key) else { return Vec::new() };
@@ -502,6 +599,9 @@ fn needed<'a>(files: &'a [Document], key: &str) -> Vec<&'a Document> {
     {
         out.extend(files.iter().find(|f| f.get_str("kind") == Ok("model") && stem(f).is_some_and(|s| s == format!("{own}_portrait"))));
     }
+    // (The same bytes may be an icon at one path and not at another.)
+    let icon = files.iter().filter(|f| f.get_str("key") == Ok(key)).find_map(|f| f.get_str("greyed").ok());
+    out.extend(icon.filter(|k| *k != key).and_then(by));
     let mut at = 0;
     while at < out.len() {
         for s in crate::assets::slots_of(out[at]) {

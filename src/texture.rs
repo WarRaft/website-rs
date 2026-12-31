@@ -67,10 +67,12 @@ pub async fn shown(key: &str) -> Option<(String, Option<String>)> {
 
 /// GET /api/textures/<key>: `{key, name, width, height, picture, paths,
 /// game, closed, file, own, credits, posts, used_by, replaced_by,
-/// alike, maps, worn_in, only, take}`. `own`: the post that's its alone (the page leads there);
+/// alike, maps, worn_in, greyed, icon_of, only, take}`. `own`: the post that's its alone (the page leads there);
 /// `file`: to download (null: the game's, its access closed, or `only`
 /// maps have it: map_files.rs); `maps`: tiles of those that have it,
 /// `worn_in` of their models wearing it that are in no post;
+/// `greyed` the twins maps have for it, an icon, `icon_of` the icons it's
+/// the twin of there, tiles;
 /// `take`: the asker may make a post of it;
 /// `posts`: those it came with, tiles; `alike`: textures, `{key, name,
 /// picture, score}`.
@@ -97,7 +99,7 @@ pub async fn one(req: &Req, key: &str) -> Reply {
     let is_game = game.is_some() || crate::files::is_game(key).await;
     let closed = crate::closed::is(key).await;
     let lang = crate::tags::lang(req);
-    let (only, maps, worn_in) = tokio::join!(crate::map_files::only(key), crate::map_files::maps_with(&keys, &lang), crate::map_files::worn_in(key));
+    let (only, maps, worn_in, (greyed, icon_of)) = tokio::join!(crate::map_files::only(key), crate::map_files::maps_with(&keys, &lang), crate::map_files::worn_in(key), crate::map_files::twins(key));
     let (paths, used_by, mut can, found, picture) = tokio::join!(asked(key), crate::assets::models_using(&keys), crate::assets::replacements(&keys), crate::assets::alike_of(key), crate::assets::texture_url(key));
     let paths = once(game.map(String::from).into_iter().chain(paths));
     let called = name(game, files.first().and_then(|f| f.get_str("name").ok()), paths.first().map(String::as_str)).unwrap_or_else(|| key[..12].into());
@@ -127,7 +129,7 @@ pub async fn one(req: &Req, key: &str) -> Reply {
         "key": key, "name": called, "width": record.get_i64("width").ok(), "height": record.get_i64("height").ok(), "picture": picture,
         "paths": paths, "game": is_game, "closed": closed, "file": file, "own": own, "credits": credits, "posts": posts_json,
         "used_by": used_by, "replaced_by": can.remove(key).unwrap_or_default(), "alike": alike,
-        "maps": maps, "worn_in": worn_in, "only": only, "take": only && !closed && crate::map_files::may(req).await,
+        "maps": maps, "worn_in": worn_in, "greyed": greyed, "icon_of": icon_of, "only": only, "take": only && !closed && crate::map_files::may(req).await,
     });
     Reply::json(200, v.to_string())
 }

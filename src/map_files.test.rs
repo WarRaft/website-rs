@@ -11,10 +11,8 @@ fn called_by_its_path_there() {
 
 #[test]
 fn greyed_buttons() {
-    for p in ["ReplaceableTextures\\CommandButtonsDisabled\\x.blp", "DISBTNOgre.blp", "a\\dispasX.tga"] {
-        assert!(greyed(p), "{p}");
-    }
-    for p in ["ReplaceableTextures\\CommandButtons\\BTNx.blp", "disk.blp", "Distortion.blp", ""] {
+    assert!(greyed("ReplaceableTextures\\CommandButtonsDisabled\\DISx.blp"));
+    for p in ["ReplaceableTextures\\CommandButtons\\BTNx.blp", "DISBTNOgre.blp", "disk.blp", ""] {
         assert!(!greyed(p), "{p}");
     }
 }
@@ -53,4 +51,27 @@ fn a_model_that_found_what_it_lacked() {
     let now = [model("found", &[Some("b"), Some("a")]), model("whole", &[Some("c")]), model("still", &[None]), model("new", &[None])];
     assert_eq!(dressed_more(&before, &now), ["found"]);
     assert!(dressed_more(&[], &now).is_empty());
+}
+
+#[test]
+fn icons_apart_from_textures() {
+    let file = |key: &str, path: &str, role: Option<&str>, greyed: Option<&str>| {
+        let mut d = doc! { "key": key, "kind": if path.ends_with("mdx") { "model" } else { "texture" }, "path": path };
+        d.extend(role.map(|r| ("role".to_string(), Bson::from(r))));
+        d.extend(greyed.map(|k| ("greyed".to_string(), Bson::from(k))));
+        d
+    };
+    let files = [
+        file("ogre", "Ogre.mdx", None, None),
+        file("skin", "Skin.blp", None, None),
+        file("axe", "copy.blp", None, None),
+        file("grey", "ReplaceableTextures\\CommandButtonsDisabled\\DISAxe.blp", Some("greyed"), None),
+        file("axe", "Items\\Axe.blp", Some("icon"), Some("grey")),
+        file("alone", "ReplaceableTextures\\CommandButtonsDisabled\\DISBTNx.blp", Some("icon"), None),
+    ];
+    let bson: Vec<Bson> = files.iter().cloned().map(Bson::Document).collect();
+    let of = |k: Kind| once(&bson).into_iter().filter(|f| listed(f) == Some(k)).map(|f| f.get_str("key").unwrap()).collect::<Vec<_>>();
+    assert_eq!((of(Kind::Model), of(Kind::Texture), of(Kind::Icon)), (vec!["ogre"], vec!["skin"], vec!["axe", "alone"]));
+    // A post of an icon has its greyed twin too.
+    assert_eq!(needed(&files, "axe").iter().map(|f| f.get_str("key").unwrap()).collect::<Vec<_>>(), ["axe", "grey"]);
 }

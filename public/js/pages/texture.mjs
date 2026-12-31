@@ -37,6 +37,8 @@ export async function texture(main, key) {
             : x.closed ? fileCard(x.name, [tr('доступ закрыт')]) : x.game ? fileCard(x.name, [tr('файл игры — только просмотр')]) : x.only ? unknown(x) : null),
         x.used_by.length || !x.maps.length ? usedBy(x) : null,
         x.worn_in.length ? section(tr(x.used_by.length ? 'Модели из карт' : 'Где используется'), h('div.tiles.small', {}, ...x.worn_in.map(a => assetTile(a)))) : null,
+        x.greyed.length ? section(tr('Неактивная иконка'), h('div.tiles.small.icons', {}, ...x.greyed.map(a => assetTile(a)))) : null,
+        x.icon_of.length ? section(tr('Неактивный вид иконки'), h('div.tiles.small.icons', {}, ...x.icon_of.map(a => assetTile(a)))) : null,
         inMaps(x.maps),
         ...replacing(x),
         others.length ? section(tr('Посты с этой текстурой'), h('div.tiles.small', {}, ...others.map(p => tile(p)))) : null,

@@ -3443,6 +3443,22 @@ a.declaration-row pre { margin: 4px 0; }
     gap: 8px;
 }
 
+/* Icons are 64x64, and a map has hundreds. */
+.tiles.small.icons {
+    grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+    gap: 6px;
+}
+
+/* An icon's greyed twin, in its corner. */
+.tile-pic .tile-greyed {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 42%;
+    height: 42%;
+    border-top-right-radius: 6px;
+}
+
 .tile {
     display: flex;
     flex-direction: column;
