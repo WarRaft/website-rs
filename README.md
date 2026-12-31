@@ -1418,15 +1418,19 @@ mended: kept, not shown, proposed).
    in) and `textures` handed out instead of `gamepath`; a post's own
    (`?post=`: its writers claim them without the right and keep what they
    claimed; wc3-mcp `warraft_previews` after a model is published);
-   closed ones never. `POST /api/previews/redo` (`previews`)
-   marks every preview to be made again (`preview_stale`; those that
-   failed tried again): handed out like those without, the old one shown
-   till its new one comes, then its files gone. `?portraits=1` only
-   `X_Portrait` models', `?before=<ms>` only those made before it (VS
-   Code's "Remake portrait previews": those seen whole, their backdrop
-   round them, not through their camera). `POST /api/previews/again`:
-   only those that failed, once more (VS Code's "Make model previews"
-   starts by it).
+   closed ones never. **Made again** is a mark on the model, not a
+   command: `preview_stale`, handed out like those without, the old one
+   shown till its new one comes, then its files gone. Who marks: a
+   person with the right (`POST /api/previews/redo {keys}`: the button
+   under a model, tiles picked together; these go first; `off` unmarks;
+   `?portraits=1`, `?before=<ms>` many at once), the site (a map's model
+   found its textures), and the drawer itself: a maker begins by `POST
+   /api/previews/start {model, portrait}`, the versions it draws by
+   (wc3-rs `extension/previews.js` `DRAWER`), and what lower ones made
+   (`preview_v`) or couldn't (`failed_v`) is marked. So one that can't be
+   drawn isn't tried every time, only by a better drawer or when asked.
+   `/previews` (`GET /api/previews/queue`) shows what waits and what
+   wasn't made, with why.
 
 A post is a model's or a texture's by `<model></model>`,
 `<texture></texture>` (as a map's by `<map></map>`: `kind`, its tag

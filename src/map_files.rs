@@ -412,11 +412,13 @@ pub async fn maps_with(keys: &[String], lang: &str) -> Vec<Value> {
 
 /// The assets `keys` as tiles: `{key, kind, name, picture, post, maps}`
 /// (`picture` a model's preview, a texture's own; `post` `{id, title}`
-/// the one it's in, null: only maps have it).
-async fn shown(keys: &[(String, String)], named: &HashMap<String, String>) -> Vec<Value> {
+/// the one it's in, null: only maps have it; `again`: a model whose
+/// preview waits to be made again).
+pub async fn shown(keys: &[(String, String)], named: &HashMap<String, String>) -> Vec<Value> {
     let only: Vec<String> = keys.iter().map(|k| k.0.clone()).collect();
     let posts = crate::assets::posts_of(&only).await;
     let previews = crate::previews::of(&only).await;
+    let again = crate::previews::again_of(&only).await;
     let stills: Vec<Bson> = previews.values().map(|(s, _)| Bson::String(s.clone())).collect();
     let stills = crate::files::json_of(&stills).await;
     let files = crate::files::of_shas(&only).await;
@@ -426,8 +428,8 @@ async fn shown(keys: &[(String, String)], named: &HashMap<String, String>) -> Ve
             "model" => previews.get(key).and_then(|(s, _)| stills.iter().find(|f| f["id"].as_str() == Some(s))).map(|f| f["url"].clone()),
             _ => crate::assets::texture_url(key).await.map(Value::from),
         };
-        let name = named.get(key).cloned().or_else(|| files.iter().find(|f| f.get_str("sha256") == Ok(key)).and_then(|f| f.get_str("name").ok().map(String::from))).unwrap_or_else(|| key[..12.min(key.len())].into());
-        out.push(json!({ "key": key, "kind": kind, "name": name, "picture": picture, "post": posts.get(key).map(|(id, title, _)| json!({ "id": id, "title": title })) }));
+        let name = named.get(key).cloned().or_else(|| files.iter().find(|f| f.get_str("sha256") == Ok(key)).and_then(|f| f.get_str("name").ok().map(String::from))).or_else(|| Some(crate::game_files::path(key)?.rsplit('\\').next()?.to_string())).unwrap_or_else(|| key[..12.min(key.len())].into());
+        out.push(json!({ "key": key, "kind": kind, "name": name, "picture": picture, "again": again.contains(key), "post": posts.get(key).map(|(id, title, _)| json!({ "id": id, "title": title })) }));
     }
     out
 }

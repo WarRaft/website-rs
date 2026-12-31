@@ -21,9 +21,16 @@
 //! the right or the post's writers (their own models: who claims one
 //! keeps its preview, the right not needed).
 //!
-//! A preview to be made again (the viewer drawing it better) is marked
-//! `preview_stale` (POST /api/previews/redo): handed out as one without,
-//! its old one shown till the new comes, then its files gone.
+//! A preview to be made again is marked `preview_stale`: handed out as one
+//! without, its old one shown till the new comes, then its files gone.
+//! Marked by hand ([`redo`]: these first, `preview_asked`), by the site (a
+//! map's model that found its textures: [`stale`]), or by who draws them
+//! now drawing better ([`start`]): each is kept with the version it was
+//! drawn by (`preview_v`, a number for models and one for portraits), one
+//! that wasn't made with that it failed by (`failed_v`), so it's tried
+//! again when that changes and not every time.
+//!
+//! What waits, and why others weren't made: [`queue`] (`/previews`).
 
 use crate::http::{Reply, Req};
 use crate::roles::Right;
@@ -34,6 +41,45 @@ pub const CLAIM_MINUTES: i64 = 10;
 
 fn assets() -> Option<mongodb::Collection<Document>> {
     Some(crate::db()?.collection::<Document>("asset"))
+}
+
+/// The versions of the drawing itself, the maker's: a preview made by a
+/// lower one is made again. One not said was the first.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+pub struct Drawer {
+    model: i32,
+    portrait: i32,
+}
+
+impl Drawer {
+    fn doc(self) -> Document {
+        doc! { "model": self.model, "portrait": self.portrait }
+    }
+}
+
+/// Those waiting for a preview: without one, or to be made again.
+fn waiting() -> Document {
+    doc! { "kind": "model", "preview_failed": { "$exists": false }, "$or": [{ "preview": { "$exists": false } }, { "preview_stale": true }] }
+}
+
+/// Why one isn't made that neither a post nor a map has now (one may
+/// again: tried at every [`start`]).
+const NO_POST: &str = "no post";
+
+/// The order they're handed out in: asked for by hand, then the posts',
+/// then what only maps have.
+fn first() -> Document {
+    doc! { "preview_asked": -1, "from_map": 1 }
+}
+
+/// The closed models: none of them is drawn.
+async fn closed(db: &mongodb::Database) -> Vec<Bson> {
+    db.collection::<Document>("closed").distinct("_id", doc! {}).await.unwrap_or_default()
+}
+
+/// Since when a mark "taken" holds.
+fn taken_since() -> DateTime {
+    DateTime::from_millis(DateTime::now().timestamp_millis() - CLAIM_MINUTES * 60_000)
 }
 
 /// GET /api/previews/claim?n=1..8 (`previews`): models without a preview,
@@ -61,32 +107,23 @@ pub async fn claim(req: &Req) -> Reply {
         return Reply::error(403, "the right previews");
     }
     // Closed (closed.rs): none of them.
-    let shut: Vec<Bson> = db.collection::<Document>("closed").distinct("_id", doc! {}).await.unwrap_or_default();
-    let stale = DateTime::from_millis(DateTime::now().timestamp_millis() - CLAIM_MINUTES * 60_000);
-    let free = doc! {
-        "kind": "model", "preview_failed": { "$exists": false },
-        "$and": [
-            { "$or": [{ "preview": { "$exists": false } }, { "preview_stale": true }] },
-            { "$or": [{ "claimed": { "$exists": false } }, { "claimed.at": { "$lt": stale } }] },
-        ],
-    };
+    let shut = closed(db).await;
+    let free = doc! { "$and": [waiting(), { "$or": [{ "claimed": { "$exists": false } }, { "claimed.at": { "$lt": taken_since() } }] }] };
     let mut out = Vec::new();
-    for _ in 0..n * 4 {
-        if out.len() >= n {
-            break;
-        }
+    // (Those nothing has any more are passed by, however many.)
+    while out.len() < n {
         let mut f = free.clone();
         match &only {
             Some(keys) => f.insert("_id", doc! { "$in": keys, "$nin": &shut }),
             None => f.insert("_id", doc! { "$nin": &shut }),
         };
-        let got = a.find_one_and_update(f, doc! { "$set": { "claimed": { "by": &me.id, "at": DateTime::now() } } }).sort(doc! { "from_map": 1 }).await;
+        let got = a.find_one_and_update(f, doc! { "$set": { "claimed": { "by": &me.id, "at": DateTime::now() } } }).sort(first()).await;
         let Ok(Some(asset)) = got else { break };
         let Ok(key) = asset.get_str("_id") else { continue };
         match post_of(key).await {
             Some(m) => out.push(m),
             None => {
-                let _ = a.update_one(doc! { "_id": key }, doc! { "$set": { "preview_failed": "no post" }, "$unset": { "claimed": "" } }).await;
+                let _ = a.update_one(doc! { "_id": key }, doc! { "$set": { "preview_failed": NO_POST }, "$unset": { "claimed": "" } }).await;
             }
         }
     }
@@ -94,7 +131,9 @@ pub async fn claim(req: &Req) -> Reply {
         Some(keys) => doc! { "$in": keys, "$nin": &shut },
         None => doc! { "$nin": &shut },
     };
-    let left = a.count_documents(doc! { "_id": ids, "kind": "model", "preview_failed": { "$exists": false }, "$or": [{ "preview": { "$exists": false } }, { "preview_stale": true }] }).await.unwrap_or(0);
+    let mut all = waiting();
+    all.insert("_id", ids);
+    let left = a.count_documents(all).await.unwrap_or(0);
     Reply::json(200, serde_json::json!({ "models": out, "left": left }).to_string())
 }
 
@@ -145,6 +184,10 @@ pub async fn put(req: &Req, key: &str) -> Reply {
         still: Option<String>,
         animation: Option<String>,
         failed: Option<String>,
+        /// Not in time, nothing said of the model: tried again next time.
+        #[serde(default)]
+        late: bool,
+        drawer: Option<Drawer>,
     }
     let Some(me) = crate::roles::user(req).await else { return Reply::error(401, "sign in") };
     let Ok(ask) = serde_json::from_slice::<Ask>(&req.body) else { return Reply::error(400, "{still, animation} or {failed}") };
@@ -155,7 +198,12 @@ pub async fn put(req: &Req, key: &str) -> Reply {
     }
     if let Some(why) = ask.failed {
         let why: String = why.chars().take(300).collect();
-        return match a.update_one(doc! { "_id": key, "kind": "model" }, doc! { "$set": { "preview_failed": why }, "$unset": { "claimed": "" } }).await {
+        let (mut set, mut unset) = (doc! { "preview_failed": why }, doc! { "claimed": "", "preview_asked": "" });
+        match ask.drawer.filter(|_| !ask.late) {
+            Some(d) => set.insert("failed_v", d.doc()),
+            None => unset.insert("failed_v", ""),
+        };
+        return match a.update_one(doc! { "_id": key, "kind": "model" }, doc! { "$set": set, "$unset": unset }).await {
             Ok(r) if r.matched_count == 1 => Reply::json(200, "null".into()),
             _ => Reply::error(404, "no such model"),
         };
@@ -176,7 +224,11 @@ pub async fn put(req: &Req, key: &str) -> Reply {
         Some(an) => set.insert("animation", an),
         None => None,
     };
-    let mut unset = doc! { "claimed": "", "preview_failed": "", "preview_stale": "" };
+    let mut unset = doc! { "claimed": "", "preview_failed": "", "failed_v": "", "preview_stale": "", "preview_asked": "" };
+    match ask.drawer {
+        Some(d) => set.insert("preview_v", d.doc()),
+        None => unset.insert("preview_v", ""),
+    };
     if ask.animation.is_none() {
         unset.insert("animation", "");
     }
@@ -219,7 +271,7 @@ fn to_redo(keys: Option<&[String]>, before: Option<i64>) -> Document {
 pub async fn stale(keys: &[String]) {
     let Some(a) = assets().filter(|_| !keys.is_empty()) else { return };
     let of = |k: &str| doc! { "_id": { "$in": keys }, "kind": "model", k: { "$exists": true } };
-    for (which, set) in [("preview", doc! { "$set": { "preview_stale": true } }), ("preview_failed", doc! { "$unset": { "preview_failed": "" } })] {
+    for (which, set) in [("preview", doc! { "$set": { "preview_stale": true } }), ("preview_failed", doc! { "$unset": { "preview_failed": "", "failed_v": "" } })] {
         if let Err(e) = a.update_many(of(which), set).await {
             eprintln!("[previews] not marked: {e}");
         }
@@ -227,35 +279,178 @@ pub async fn stale(keys: &[String]) {
 }
 
 /// POST /api/previews/again (`previews`): those that couldn't be made
-/// (`preview_failed`) handed out once more: `{again}`, how many.
+/// (`preview_failed`) handed out once more, whatever failed: `{again}`,
+/// how many.
 pub async fn again(req: &Req) -> Reply {
     if let Err(r) = crate::roles::need(req, Right::Previews).await {
         return r;
     }
     let Some(a) = assets() else { return Reply::error(503, "no database") };
-    match a.update_many(doc! { "kind": "model", "preview_failed": { "$exists": true } }, doc! { "$unset": { "preview_failed": "" } }).await {
+    match a.update_many(doc! { "kind": "model", "preview_failed": { "$exists": true } }, doc! { "$unset": { "preview_failed": "", "failed_v": "" } }).await {
         Ok(r) => Reply::json(200, serde_json::json!({ "again": r.modified_count }).to_string()),
         Err(e) => Reply::error(500, &e.to_string()),
     }
 }
 
-/// POST /api/previews/redo?portraits=1&before=<ms> (`previews`): every
-/// model's preview to be made again (`preview_stale`; those not made,
-/// `preview_failed`, tried again too), or portraits' only, or those made
-/// before a time only: how many are marked, `{marked}`.
+/// The models that are portraits, by any of their files' names.
+async fn portraits(db: &mongodb::Database) -> mongodb::error::Result<Vec<String>> {
+    let named = doc! { "name": { "$regex": PORTRAIT, "$options": "i" }, "gone": { "$ne": true }, "sha256": { "$exists": true } };
+    Ok(db.collection::<Document>("file").distinct("sha256", named).await?.iter().filter_map(|b| b.as_str().map(String::from)).collect())
+}
+
+/// What a drawer of the version `v` (`of`: `model`, `portrait`) makes again
+/// among `ids`, and what it tries again: what a lower one made (one not
+/// said: the first), what a lower one couldn't (one not said: any).
+fn outdated(of: &str, v: i32, ids: &Document) -> (Option<Document>, Document) {
+    let lower = doc! { "$not": { "$gte": v } };
+    let made = (v > 1).then(|| doc! { "_id": ids, "kind": "model", "preview": { "$exists": true }, "preview_stale": { "$ne": true }, format!("preview_v.{of}"): &lower });
+    (made, doc! { "_id": ids, "kind": "model", "preview_failed": { "$exists": true }, format!("failed_v.{of}"): lower })
+}
+
+/// POST /api/previews/start `{model, portrait}` (`previews`): a maker
+/// begins, drawing by these versions ([`Drawer`]): what lower ones made is
+/// marked to be made again, what they couldn't is tried again: how many,
+/// `{outdated, again}`.
+pub async fn start(req: &Req) -> Reply {
+    if let Err(r) = crate::roles::need(req, Right::Previews).await {
+        return r;
+    }
+    let Ok(d) = serde_json::from_slice::<Drawer>(&req.body) else { return Reply::error(400, "{model, portrait}: the versions they're drawn by") };
+    let (Some(a), Some(db)) = (assets(), crate::db()) else { return Reply::error(503, "no database") };
+    let done = async {
+        let faces = portraits(db).await?;
+        let (mut old, mut again) = (0, 0);
+        for (of, v, ids) in [("model", d.model, doc! { "$nin": &faces }), ("portrait", d.portrait, doc! { "$in": &faces })] {
+            let (made, failed) = outdated(of, v, &ids);
+            if let Some(f) = made {
+                old += a.update_many(f, doc! { "$set": { "preview_stale": true } }).await?.modified_count;
+            }
+            again += a.update_many(failed, doc! { "$unset": { "preview_failed": "", "failed_v": "" } }).await?.modified_count;
+        }
+        Ok::<_, mongodb::error::Error>(serde_json::json!({ "outdated": old, "again": again }))
+    };
+    match done.await {
+        Ok(v) => Reply::json(200, v.to_string()),
+        Err(e) => Reply::error(500, &e.to_string()),
+    }
+}
+
+/// The most models marked by hand at once.
+const ASKED_MAX: usize = 500;
+
+/// Models marked by hand: made again before all others, or (`off`) not
+/// after all (one without a preview still waits for it): how many.
+async fn asked(a: &mongodb::Collection<Document>, keys: &[String], off: bool) -> mongodb::error::Result<u64> {
+    let of = doc! { "_id": { "$in": keys }, "kind": "model" };
+    if off {
+        return Ok(a.update_many(of, doc! { "$unset": { "preview_stale": "", "preview_asked": "" } }).await?.matched_count);
+    }
+    let mut made = of.clone();
+    made.insert("preview", doc! { "$exists": true });
+    a.update_many(made, doc! { "$set": { "preview_stale": true } }).await?;
+    Ok(a.update_many(of, doc! { "$set": { "preview_asked": DateTime::now() }, "$unset": { "preview_failed": "", "failed_v": "" } }).await?.matched_count)
+}
+
+/// GET /api/previews/state/<key> (`previews`): how a model's preview is,
+/// `{waiting, failed}` (`failed` why it wasn't made).
+pub async fn state(req: &Req, key: &str) -> Reply {
+    if let Err(r) = crate::roles::need(req, Right::Previews).await {
+        return r;
+    }
+    match crate::assets::record(key).await.filter(|r| r.get_str("kind") == Ok("model")) {
+        Some(r) => Reply::json(200, serde_json::json!({ "waiting": waits(&r), "failed": r.get_str("preview_failed").ok() }).to_string()),
+        None => Reply::error(404, "no such model"),
+    }
+}
+
+/// Whether the asset is one of [`waiting`].
+fn waits(r: &Document) -> bool {
+    !r.contains_key("preview_failed") && (!r.contains_key("preview") || r.get_bool("preview_stale").unwrap_or(false))
+}
+
+/// Which of the models `keys` wait to be made again (an old one shown).
+pub async fn again_of(keys: &[String]) -> std::collections::HashSet<String> {
+    let Some(a) = assets().filter(|_| !keys.is_empty()) else { return Default::default() };
+    a.distinct("_id", doc! { "_id": { "$in": keys }, "preview": { "$exists": true }, "preview_stale": true, "preview_failed": { "$exists": false } }).await.unwrap_or_default().iter().filter_map(|b| b.as_str().map(String::from)).collect()
+}
+
+/// Models a page of [`queue`].
+const PAGE: i64 = 60;
+
+/// GET /api/previews/queue?state=waiting|failed&offset= (`previews`): the
+/// models that wait, as they're handed out, or that weren't made:
+/// `{files, total, waiting, failed, made}` (tiles, map_files.rs `shown`,
+/// and `failed` why, `taken`: being drawn now, `again`: it has an old
+/// one); closed ones aside.
+pub async fn queue(req: &Req) -> Reply {
+    if let Err(r) = crate::roles::need(req, Right::Previews).await {
+        return r;
+    }
+    let (Some(db), Some(a)) = (crate::db(), assets()) else { return Reply::error(503, "no database") };
+    let shut = closed(db).await;
+    let open = |mut f: Document| {
+        f.insert("_id", doc! { "$nin": &shut });
+        f
+    };
+    let (wait, fail) = (open(waiting()), open(doc! { "kind": "model", "preview_failed": { "$exists": true, "$ne": NO_POST } }));
+    let made = open(doc! { "kind": "model", "preview": { "$exists": true }, "preview_failed": { "$exists": false }, "preview_stale": { "$ne": true } });
+    let failed = req.query("state").as_deref() == Some("failed");
+    let offset = req.query("offset").and_then(|o| o.parse::<u64>().ok()).unwrap_or(0);
+    let mut order = first();
+    order.insert("_id", 1);
+    let page = async {
+        use futures_util::TryStreamExt;
+        let c = a.find(if failed { fail.clone() } else { wait.clone() }).projection(doc! { "preview": 1, "preview_failed": 1, "claimed": 1 }).sort(order).skip(offset).limit(PAGE).await?;
+        let page: Vec<Document> = c.try_collect().await?;
+        let (w, f, m) = tokio::try_join!(async { a.count_documents(wait.clone()).await }, async { a.count_documents(fail.clone()).await }, async { a.count_documents(made).await })?;
+        Ok::<_, mongodb::error::Error>((page, w, f, m))
+    };
+    let (page, w, f, m) = match page.await {
+        Ok(x) => x,
+        Err(e) => return Reply::error(500, &e.to_string()),
+    };
+    let since = taken_since();
+    let keys: Vec<(String, String)> = page.iter().filter_map(|d| Some((d.get_str("_id").ok()?.to_string(), "model".to_string()))).collect();
+    let mut tiles = crate::map_files::shown(&keys, &Default::default()).await;
+    for (t, d) in tiles.iter_mut().zip(&page) {
+        t["failed"] = serde_json::json!(d.get_str("preview_failed").ok());
+        t["taken"] = serde_json::json!(d.get_document("claimed").is_ok_and(|c| c.get_datetime("at").is_ok_and(|at| *at > since)));
+    }
+    Reply::json(200, serde_json::json!({ "files": tiles, "total": if failed { f } else { w }, "waiting": w, "failed": f, "made": m }).to_string())
+}
+
+/// POST /api/previews/redo (`previews`): previews to be made again, those
+/// not made tried again too: `{keys}` these ([`asked`]; `off`: not after
+/// all), else all, with `?portraits=1` portraits' only, `?before=<ms>`
+/// those made before a time only: how many are marked, `{marked}`.
 pub async fn redo(req: &Req) -> Reply {
+    #[derive(serde::Deserialize)]
+    struct Ask {
+        keys: Vec<String>,
+        #[serde(default)]
+        off: bool,
+    }
     if let Err(r) = crate::roles::need(req, Right::Previews).await {
         return r;
     }
     let (Some(a), Some(db)) = (assets(), crate::db()) else { return Reply::error(503, "no database") };
+    if !req.body.is_empty() {
+        let Ok(ask) = serde_json::from_slice::<Ask>(&req.body) else { return Reply::error(400, "{keys, off}") };
+        if ask.keys.len() > ASKED_MAX {
+            return Reply::error(400, &format!("{ASKED_MAX} at once at most"));
+        }
+        return match asked(&a, &ask.keys, ask.off).await {
+            Ok(n) => Reply::json(200, serde_json::json!({ "marked": n }).to_string()),
+            Err(e) => Reply::error(500, &e.to_string()),
+        };
+    }
     let before = match req.query("before").map(|b| b.parse::<i64>()) {
         Some(Err(_)) => return Reply::error(400, "before: milliseconds"),
         b => b.and_then(Result::ok),
     };
     let keys: Option<Vec<String>> = if req.query("portraits").is_some() {
-        let named = doc! { "name": { "$regex": PORTRAIT, "$options": "i" }, "gone": { "$ne": true }, "sha256": { "$exists": true } };
-        match db.collection::<Document>("file").distinct("sha256", named).await {
-            Ok(k) => Some(k.iter().filter_map(|b| b.as_str().map(String::from)).collect()),
+        match portraits(db).await {
+            Ok(k) => Some(k),
             Err(e) => return Reply::error(500, &e.to_string()),
         }
     } else {
@@ -266,7 +461,7 @@ pub async fn redo(req: &Req) -> Reply {
     if let Some(k) = &keys {
         not_made.insert("_id", doc! { "$in": k });
     }
-    let failed = a.update_many(not_made, doc! { "$unset": { "preview_failed": "" } }).await.map_or(0, |r| r.modified_count);
+    let failed = a.update_many(not_made, doc! { "$unset": { "preview_failed": "", "failed_v": "" } }).await.map_or(0, |r| r.modified_count);
     Reply::json(200, serde_json::json!({ "marked": marked, "failed_again": failed }).to_string())
 }
 

@@ -7,16 +7,17 @@ import {api, h, me} from '../dom.mjs'
 import {t as tr} from '../i18n.mjs'
 import {icon} from '../icons.mjs'
 import {modelViewer} from '../viewer.mjs'
+import {againNote, picking, remakeButton} from '../previews.mjs'
 import {post, tile} from './posts.mjs'
 import {notFound} from './stub.mjs'
 
 /** An asset as a small tile: to its post, else to its own page; `note` over its corner, an icon's greyed twin in the other. */
-export const assetTile = (a, note = null) => h('a.tile', {href: a.post ? `/post/${a.post.id}` : `/${a.kind}/${a.key}`, 'data-tip': [a.post?.title, a.path ?? a.name].filter(Boolean).join(' · ')},
-    h('span.tile-pic', {}, a.picture ? h('img', {src: a.picture, alt: '', loading: 'lazy'}) : icon(a.kind === 'model' ? 'model' : 'image'), a.greyed?.picture ? h('img.tile-greyed', {src: a.greyed.picture, alt: '', loading: 'lazy'}) : null, note),
+export const assetTile = (a, note = null) => h('a.tile', {'data-key': a.kind === 'model' ? a.key : null, href: a.post ? `/post/${a.post.id}` : `/${a.kind}/${a.key}`, 'data-tip': [a.post?.title, a.path ?? a.name].filter(Boolean).join(' · ')},
+    h('span.tile-pic', {}, a.picture ? h('img', {src: a.picture, alt: '', loading: 'lazy'}) : icon(a.kind === 'model' ? 'model' : 'image'), a.greyed?.picture ? h('img.tile-greyed', {src: a.greyed.picture, alt: '', loading: 'lazy'}) : null, a.again ? againNote() : null, note),
     h('span.tile-title', {}, a.name))
 
-/** Tiles a page at a time: `ask(offset)` gives `{files, total}`, `of` a tile; `kind`: icons are smaller. */
-function paged(ask, of, kind) {
+/** Tiles a page at a time: `ask(offset)` gives `{files, total}`, `of` a tile; `kind`: icons are smaller, models may be picked for their previews. */
+export function paged(ask, of, kind) {
     const tiles = h(kind === 'icon' ? 'div.tiles.small.icons' : 'div.tiles.small')
     const more = h('button.more', {type: 'button', hidden: true}, icon('more'), h('span.label', {}, tr('Ещё')))
     const said = h('p.text-muted', {hidden: true})
@@ -38,7 +39,7 @@ function paged(ask, of, kind) {
         more.disabled = false
     }
     more.addEventListener('click', load)
-    return {load, element: h('div', {}, tiles, said, more)}
+    return {load, tiles, element: h('div', {}, kind === 'model' ? picking(tiles) : null, tiles, said, more)}
 }
 
 /** The maps something is in, as tiles (none: nothing). */
@@ -98,6 +99,7 @@ export async function model(main, key) {
         h('div.post-head', {}, h('h1', {}, x.name)),
         h('div.meta.text-muted', {}, tr('Модель')),
         x.closed ? h('p.text-muted', {}, tr('Доступ к файлам закрыт: модель не показывается.')) : h('div.model-card', {}, modelViewer(x.key, x.preview)),
+        x.closed ? null : remakeButton(x.key),
         x.paths.length ? h('p.text-muted.texture-paths', {}, ...x.paths.map(p => h('code', {}, p))) : null,
         x.only ? unknown(x) : null,
         inMaps(x.maps),

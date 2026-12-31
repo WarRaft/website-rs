@@ -675,7 +675,7 @@ body.has-book {
     color: var(--muted);
 }
 
-.nav :is(.complaints, .found)[hidden] {
+.nav :is(.complaints, .found, .previews)[hidden] {
     display: none;
 }
 
@@ -3447,6 +3447,58 @@ a.declaration-row pre { margin: 4px 0; }
 .tiles.small.icons {
     grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
     gap: 6px;
+}
+
+/* Models picked for their previews (previews.mjs). */
+.remake.row {
+    flex-wrap: wrap;
+    padding-inline: 0;
+    margin-block: 8px;
+}
+
+.remake[hidden] {
+    display: none;
+}
+
+.tiles.picking .tile {
+    cursor: pointer;
+}
+
+.tile.picked {
+    outline: 2px solid var(--link);
+    outline-offset: -2px;
+}
+
+/* Its preview waits to be made again: said to who makes them. */
+:root:not(.draws-previews) .tile-again {
+    display: none;
+}
+
+.tile-again {
+    position: absolute;
+    right: 6px;
+    top: 6px;
+    display: grid;
+    padding: 3px;
+    border-radius: 6px;
+    color: white;
+    background: oklch(0 0 0 / 0.65);
+}
+
+.tile-again .icon {
+    width: 12px;
+    height: 12px;
+}
+
+/* Why its preview wasn't made. */
+.tile-why {
+    font-size: 0.75em;
+    line-height: 1.25;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
 }
 
 /* An icon's greyed twin, in its corner. */

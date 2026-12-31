@@ -9,6 +9,7 @@ import {h} from './dom.mjs'
 import {icon} from './icons.mjs'
 import {t as tr} from './i18n.mjs'
 import {modelViewer, skins, keepSkins} from './viewer.mjs'
+import {remakeButton} from './previews.mjs'
 
 /** The same textures replaced by the same. */
 const same = (map, swaps) => map.size === swaps.length && swaps.every(([a, b]) => map.get(a) === b)
@@ -75,7 +76,10 @@ export function modelCard(p) {
     fold?.addEventListener('toggle', () => fold.open ? localStorage.setItem('looks-open', '1') : localStorage.removeItem('looks-open'))
     // (What can be made of a look is at the end of the fold's own line:
     // the tiles don't move from under the pointer as they're tried.)
-    const under = h(`div${fold ? '.looks-under' : ''}`, {}, fold, made)
+    // The model's shown now (its portrait's, that): its preview made again.
+    const remake = h('div')
+    let remakes = null
+    const under = h('div', {}, remake, h(`div${fold ? '.looks-under' : ''}`, {}, fold, made))
     /** What's marked, what can be made of it: as the textures are now. */
     const said = picked => {
         tiles.replaceChildren(...looks.map(l => {
@@ -126,6 +130,7 @@ export function modelCard(p) {
             // (All of them: it's a portrait itself.)
             if (has && has < info.sequences.length) corner.prepend(swap())
         }
+        if (remakes !== key(portrait)) remake.replaceChildren(remakeButton(remakes = key(portrait)))
         const poster = worn === whole[0] && !worn.post && !portrait && !skins().size ? (p.animation ?? p.preview)?.url : null
         place.replaceChildren(modelViewer(key(portrait), poster, asked(portrait), {corner, under, onInfo, seq: seq(portrait), onSkin: picked => {
             said(picked)

@@ -37,6 +37,10 @@ export async function account(box) {
     }
     // What only maps have (src/map_files.rs), for who makes posts of it.
     document.querySelector('.nav .found').hidden = !user.rights?.includes('map_files')
+    // Models' previews to be made (src/previews.rs), for who makes them.
+    const draws = !!user.rights?.includes('previews')
+    document.querySelector('.nav .previews').hidden = !draws
+    document.documentElement.classList.toggle('draws-previews', draws)
     // Complaints (src/reports.rs), for who sees them: how many are open.
     const complaints = document.querySelector('.nav .complaints')
     const waiting = n => {

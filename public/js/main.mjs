@@ -24,6 +24,7 @@ import {user} from './pages/user.mjs'
 import {authorsPage, author} from './pages/authors.mjs'
 import {texture} from './pages/texture.mjs'
 import {found, model} from './pages/found.mjs'
+import {previewsPage} from './pages/previews.mjs'
 import {usersPage} from './pages/users.mjs'
 import {notificationsPage} from './pages/notifications.mjs'
 import {proposalsPage} from './pages/proposals.mjs'
@@ -53,6 +54,7 @@ const routes = {
     '/notifications': notificationsPage,
     '/proposals': proposalsPage,
     '/found': found,
+    '/previews': previewsPage,
     '/link': link,
     '/oauth/authorize': authorize,
 }

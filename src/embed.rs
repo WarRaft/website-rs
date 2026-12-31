@@ -95,7 +95,7 @@ fn site(lang: &str) -> Embed {
 /// What `path` shows (the database asked for posts, tags, users).
 /// The site's pages (public/js/main.mjs's `routes`; those with a part,
 /// its `prefixed`, are [`of`]'s: a test keeps both the same).
-pub const PAGES: [&str; 20] = ["/", "/games", "/maps", "/models", "/textures", "/tags", "/authors", "/users", "/declarations", "/new", "/settings", "/contact", "/complaints", "/admin", "/files", "/notifications", "/proposals", "/found", "/link", "/oauth/authorize"];
+pub const PAGES: [&str; 21] = ["/", "/games", "/maps", "/models", "/textures", "/tags", "/authors", "/users", "/declarations", "/new", "/settings", "/contact", "/complaints", "/admin", "/files", "/notifications", "/proposals", "/found", "/previews", "/link", "/oauth/authorize"];
 
 /// What `path` shows, and whether it's a page at all (else the SPA says
 /// "not found", and the answer is 404: no address of nothing kept by
@@ -121,6 +121,7 @@ pub async fn of(path: &str, req: &Req) -> (Embed, bool) {
         "/notifications" => Some(page(tr(lang, "Уведомления"), "")),
         "/proposals" => Some(page(tr(lang, "Правки"), "")),
         "/found" => Some(page(tr(lang, "Найдено в картах"), "")),
+        "/previews" => Some(page(tr(lang, "Превью моделей"), "")),
         _ => {
             if PAGES.contains(&path) {
                 Some(site(lang))
