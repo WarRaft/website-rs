@@ -71,3 +71,37 @@ fn models_alike_by_weight() {
     // What an animation is called: nothing.
     assert_eq!(likeness(&set(&["sequence_shape:s", "texture:t"]), &set(&["sequence_shape:s", "texture:t"])), 0.0);
 }
+
+/// Textures alike: the picture's, whatever its colours; not one that's only near by its hashes.
+#[test]
+fn textures_alike_by_their_pictures() {
+    // A picture by its light at (x, y) of 64 and its colour, as an icon or a texture four times as big.
+    let of = |side: u32, light: &dyn Fn(u32, u32) -> f64, colour: [f64; 3], frame: bool| {
+        let img = blp::RgbaImage::from_fn(side, side, |x, y| {
+            if frame && [x, y].iter().any(|&v| v < ICON_FRAME || v >= side - ICON_FRAME) {
+                let v = if (x + y) % 9 < 5 { 255 } else { 30 };
+                return [v, v, v, 255].into();
+            }
+            let l = light(x * 64 / side, y * 64 / side);
+            [(l * colour[0]) as u8, (l * colour[1]) as u8, (l * colour[2]) as u8, 255].into()
+        });
+        let (light, alpha) = blp::key::perceptual(&img);
+        doc! { "width": side as i64, "height": side as i64, "light": light as i64, "alpha": alpha as i64, "small": small(&img) }
+    };
+    let one = |x: u32, y: u32| 128.0 + 60.0 * (x as f64 / 7.0).sin() + 60.0 * (y as f64 / 5.0 + x as f64 / 11.0).cos();
+    let two = |x: u32, y: u32| 128.0 + 60.0 * (y as f64 / 4.0).sin() + 60.0 * (x as f64 / 13.0 - y as f64 / 9.0).cos();
+    let skin = of(256, &one, [1.0, 0.6, 0.4], false);
+    assert!(textures_alike(&skin, &of(256, &one, [0.3, 0.5, 1.0], false)).unwrap() > 0.95);
+    assert!(textures_alike(&skin, &of(128, &one, [1.0, 1.0, 1.0], false)).unwrap() > 0.95);
+    assert_eq!(textures_alike(&skin, &of(256, &two, [1.0, 0.6, 0.4], false)), None);
+    // Icons: the frame's no likeness.
+    let icon = of(64, &one, [1.0, 0.6, 0.4], true);
+    assert_eq!(textures_alike(&icon, &of(64, &two, [1.0, 0.6, 0.4], true)), None);
+    // The hashes the same, the pictures not.
+    let mut near = of(256, &two, [1.0, 0.6, 0.4], false);
+    near.insert("light", skin.get_i64("light").unwrap());
+    assert_eq!(textures_alike(&skin, &near), None);
+    // One not remade yet.
+    near.remove("small");
+    assert_eq!(textures_alike(&skin, &near), None);
+}

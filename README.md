@@ -1164,6 +1164,9 @@ mended: kept, not shown, proposed).
 - **A texture's perceptual hash** for textures alike: BLP sides are
   powers of two (DDS multiples of 4), so a level (or the picture made
   32×32) gives it straight (a DCT's, 64 bits), and its alpha apart.
+  Alone it isn't enough (9 of 10 pairs so near of 1.26a's are nothing
+  alike), so the pictures 16×16 are compared too (assets.rs
+  `textures_alike`; an icon's without its frame).
 - **A retexture says what it replaces: `<replaces>`** (user,
   2026-12-10): the textures' posts it can stand for (ids or addresses,
   as `<reply>`), the game's (Jaina.blp's post) or a custom model's
@@ -1268,7 +1271,7 @@ mended: kept, not shown, proposed).
   asset's authors, most used first (how many models and paths the map
   takes from each), on the map's page and in the launcher.
 - **Search:** names (a 1.26a model's from the units using it), tags,
-  "like this" (parts shared; textures by the perceptual hash),
+  "like this" (parts shared; textures by their pictures),
   "replaces this" (the `t:`/`m:` key).
 - **A compatible build copies the model for every skin:** a game model
   with files replaced goes in the map as a copy with its paths
@@ -1292,9 +1295,10 @@ mended: kept, not shown, proposed).
    model (an MDL as its MDX) without its paths, the files
    `X-Asset-Files` gives (`{"path": "file id"}`, files uploaded as
    assets) in its file's `slots`; its record in
-   `asset` (parts, `places`, a texture's perceptual hashes), gone
+   `asset` (parts, `places`, a texture's perceptual hashes and its light
+   16×16, `small`), gone
    with its blob. `GET /api/posts/<id>/alike`: models by shared parts,
-   textures by perceptual bits (a model's parts weigh by their kind,
+   textures by their pictures (`textures_alike`; a model's parts weigh by their kind,
    `weight`: geosets the most, its animations by what moves, never by
    their names; at least 7% of the weight shared), 24 posts at most, as
    tiles; a post's page lists the posts with assets alike ("Alike"):

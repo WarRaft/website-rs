@@ -240,6 +240,7 @@ pub fn all() -> Vec<(&'static str, &'static str, Document)> {
                     ("height", f(&NUM, "a texture's")),
                     ("light", f(&NUM, "a texture's perceptual hash of its light (u64 bits)")),
                     ("alpha", f(&NUM, "a texture's 8x8 alpha mask (u64 bits)")),
+                    ("small", f(&["binData"], "a texture's light 16x16, a byte each; an icon's without its frame (assets.rs small)")),
                     ("parts", list(&["string"], "a model's parts that weigh in its likeness (mdx-rs parts): kind:hash")),
                     ("parts_v", f(&NUM, "which parts those are (assets.rs PARTS_V)")),
                     ("places", list(&["string"], "a model's places a file goes: a texture's 0, 1 ..., an emitter's model's e0 ... (a file's slots)")),

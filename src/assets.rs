@@ -55,9 +55,73 @@ pub fn texture(bytes: Vec<u8>, ext: &str) -> Result<Made, String> {
     let record = doc! {
         "_id": &key, "kind": "texture", "ext": ext, "width": img.width() as i64, "height": img.height() as i64,
         // As i64 (BSON has no u64): the same bits.
-        "light": light as i64, "alpha": alpha as i64,
+        "light": light as i64, "alpha": alpha as i64, "small": small(&img),
     };
     Ok(Made { key, bytes, record })
+}
+
+/// A side of [`small`].
+const SMALL: u32 = 16;
+
+/// An icon's size (the game's command buttons'), and its frame's width.
+const ICON: (u32, u32) = (64, 64);
+const ICON_FRAME: u32 = 6;
+
+/// A texture's picture 16x16, its light alone (areas averaged): what two
+/// alike are compared by ([`textures_alike`]). An icon's without its
+/// frame: that's the same on all of them.
+fn small(img: &blp::RgbaImage) -> Bson {
+    let (w, h) = img.dimensions();
+    let off = if (w, h) == ICON { ICON_FRAME } else { 0 };
+    let cell = |i: u32, side: u32| (i * side / SMALL, ((i + 1) * side / SMALL).max(i * side / SMALL + 1));
+    let mut bytes = Vec::with_capacity((SMALL * SMALL) as usize);
+    for y in 0..SMALL {
+        for x in 0..SMALL {
+            let ((x0, x1), (y0, y1)) = (cell(x, w - 2 * off), cell(y, h - 2 * off));
+            let mut sum = 0u64;
+            for sy in y0..y1 {
+                for sx in x0..x1 {
+                    let p = img.get_pixel(off + sx, off + sy);
+                    sum += 299 * p[0] as u64 + 587 * p[1] as u64 + 114 * p[2] as u64;
+                }
+            }
+            bytes.push((sum / (1000 * (x1 - x0) as u64 * (y1 - y0) as u64)) as u8);
+        }
+    }
+    Bson::Binary(mongodb::bson::Binary { subtype: mongodb::bson::spec::BinarySubtype::Generic, bytes })
+}
+
+/// How alike two textures' records are (0..1), none: not alike. Their
+/// hashes near (`light` at most 16 bits of 64 other, `alpha` 8: many a
+/// picture is as near to one it has nothing to do with, but glows and
+/// stars, all one blob to the next, aren't), and their [`small`]s one
+/// picture: a correlation, so a skin in other colours, lighter or darker,
+/// is found. Icons alike more: small things on black all look so.
+/// Measured on 1.26a's textures (2026-12-31): by the hashes alone 9 of 10
+/// pairs were nothing alike.
+fn textures_alike(a: &Document, b: &Document) -> Option<f64> {
+    let bits = |k: &str| (a.get_i64(k).unwrap_or(0) ^ b.get_i64(k).unwrap_or(0)).count_ones();
+    if bits("light") > 16 || bits("alpha") > 8 {
+        return None;
+    }
+    let (x, y) = (a.get_binary_generic("small").ok()?, b.get_binary_generic("small").ok()?);
+    if x.len() != y.len() || x.is_empty() {
+        return None;
+    }
+    let mean = |v: &[u8]| v.iter().map(|&p| p as f64).sum::<f64>() / v.len() as f64;
+    let (mx, my) = (mean(x), mean(y));
+    let (mut xy, mut xx, mut yy) = (0.0, 0.0, 0.0);
+    for (&p, &q) in x.iter().zip(y) {
+        let (p, q) = (p as f64 - mx, q as f64 - my);
+        (xy, xx, yy) = (xy + p * q, xx + p * p, yy + q * q);
+    }
+    // One flat colour is like nothing (and everything).
+    if xx == 0.0 || yy == 0.0 {
+        return None;
+    }
+    let score = xy / (xx * yy).sqrt();
+    let icon = |d: &Document| d.get_i64("width") == Ok(ICON.0 as i64) && d.get_i64("height") == Ok(ICON.1 as i64);
+    (score >= if icon(a) || icon(b) { 0.9 } else { 0.8 }).then_some(score.min(1.0))
 }
 
 /// A place in a model a file goes (a texture's, `0`, `1` ...; a particle
@@ -271,6 +335,8 @@ pub async fn start(db: &mongodb::Database) -> mongodb::error::Result<()> {
         println!("[assets] {done} of {} models kept without the paths they name", old.len());
     }
     kinds(&c).await?;
+    // (Apart: the site needn't wait for it.)
+    tokio::spawn(smalls(c.clone()));
     let _ = c.update_many(doc! { "$or": [{ "uses": { "$exists": true } }, { "paths": { "$exists": true } }, { "path_keys": { "$exists": true } }] }, doc! { "$unset": { "uses": "", "paths": "", "path_keys": "" } }).await?;
     // What isn't there any more.
     for i in ["uses_1", "path_keys_1"] {
@@ -307,6 +373,39 @@ async fn kinds(c: &mongodb::Collection<Document>) -> mongodb::error::Result<()> 
         .await;
     println!("[assets] {done} of {} models' parts kept anew", old.len());
     Ok(())
+}
+
+/// After the start: textures kept without their [`small`] (before
+/// 2026-12-31) given it, their files read again; till then they're like nothing.
+async fn smalls(c: mongodb::Collection<Document>) {
+    use futures_util::{StreamExt, TryStreamExt};
+    let old: Vec<Document> = match c.find(doc! { "kind": "texture", "small": { "$exists": false } }).projection(doc! { "_id": 1 }).await {
+        Ok(cur) => cur.try_collect().await.unwrap_or_default(),
+        Err(_) => return,
+    };
+    if old.is_empty() {
+        return;
+    }
+    let (c, all) = (&c, old.len());
+    let keys: Vec<String> = old.iter().filter_map(|d| d.get_str("_id").ok().map(String::from)).collect();
+    let done = futures_util::stream::iter(keys)
+        .map(|key| async move {
+            let at = crate::files::path_of(&key);
+            let read = tokio::task::spawn_blocking(move || std::fs::read(at).map_err(|e| e.to_string()).and_then(|b| blp::key::first_mip(&b).map_err(|e| format!("{e:?}"))).map(|i| small(&i)));
+            let kept = match read.await.map_err(|e| e.to_string()).and_then(|r| r) {
+                Ok(small) => c.update_one(doc! { "_id": &key }, doc! { "$set": { "small": small } }).await.map(|_| ()).map_err(|e| e.to_string()),
+                Err(e) => Err(e),
+            };
+            if let Err(e) = &kept {
+                eprintln!("[assets] {key}: its small picture not kept: {e}");
+            }
+            kept.is_ok()
+        })
+        .buffer_unordered(2)
+        .filter(|ok| std::future::ready(*ok))
+        .count()
+        .await;
+    println!("[assets] {done} of {} textures given their small pictures", all);
 }
 
 /// The posts of the assets `keys` (a post with a file of one; its first):
@@ -656,9 +755,8 @@ fn by_post(found: Vec<serde_json::Value>, own: &str) -> Vec<serde_json::Value> {
 
 /// The assets like the asset `key`, the likest first:
 /// models by the parts they share ([`likeness`], at least
-/// [`MODEL_ALIKE`]), textures
-/// by their perceptual hashes (bits differing, light and alpha: at most
-/// 16). Each `{key, kind, score, posts}`: `posts` those with an upload
+/// [`MODEL_ALIKE`]), textures by their pictures
+/// ([`textures_alike`]). Each `{key, kind, score, posts}`: `posts` those with an upload
 /// of it (`{id, title}`, newest first; an asset in none left out).
 async fn alike_of(key: &str) -> Vec<serde_json::Value> {
     use futures_util::TryStreamExt;
@@ -688,17 +786,11 @@ async fn alike_of(key: &str) -> Vec<serde_json::Value> {
             }
         }
         "texture" => {
-            let (l, a) = (me.get_i64("light").unwrap_or(0) as u64, me.get_i64("alpha").unwrap_or(0) as u64);
-            let list: Vec<Document> = match c.find(doc! { "kind": "texture", "_id": { "$ne": key } }).projection(doc! { "light": 1, "alpha": 1 }).await {
+            let list: Vec<Document> = match c.find(doc! { "kind": "texture", "_id": { "$ne": key } }).projection(doc! { "light": 1, "alpha": 1, "small": 1, "width": 1, "height": 1 }).await {
                 Ok(cur) => cur.try_collect().await.unwrap_or_default(),
                 Err(_) => Vec::new(),
             };
-            for d in &list {
-                let bits = (l ^ d.get_i64("light").unwrap_or(0) as u64).count_ones() + (a ^ d.get_i64("alpha").unwrap_or(0) as u64).count_ones();
-                if bits <= 16 {
-                    found.push((d.get_str("_id").unwrap_or("").into(), "texture", 1.0 - bits as f64 / 128.0));
-                }
-            }
+            found.extend(list.iter().filter_map(|d| Some((d.get_str("_id").unwrap_or("").into(), "texture", textures_alike(&me, d)?))));
         }
         _ => {}
     }
