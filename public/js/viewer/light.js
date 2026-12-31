@@ -176,7 +176,7 @@ vec3 fogged(vec3 c, float dist) {
                 const [a, t] = [Math.floor(x) % frames, x % 1]
                 const b = (a + 1) % frames
                 const v = k => light.frames[a * LIGHT_FRAME + k] * (1 - t) + light.frames[b * LIGHT_FRAME + k] * t
-                const p = turned([v(0) * data[at + 4], v(1) * data[at + 5], v(2) * data[at + 6]], data[at + 3], [data[at + 16], data[at + 17]])
+                const p = turned([v(0), v(1), v(2)], data[at + 3], [data[at + 16], data[at + 17]]).map((c, k) => c * data[at + 4 + k])
                 this.values.set([data[at] + p[0], data[at + 1] + p[1], data[at + 2] + p[2], 0, v(3), v(4), v(5), 0, v(6), v(7), v(8), 0], i * 12)
             })
         }
@@ -278,5 +278,5 @@ vec3 fogged(vec3 c, float dist) {
         }
     }
 
-    return {Light, Lamps, GLSL, UNIFORMS}
+    return {Light, Lamps, GLSL, UNIFORMS, turned}
 })()

@@ -11,7 +11,7 @@
  *
  * Right drag moves it (the map follows the mouse, both ways), Ctrl +
  * right drag (or middle drag) turns it, the wheel brings it nearer or
- * further, the arrow keys and WASD move it (W and Up: forward), and
+ * further, the arrow keys move it (Up: forward; WASD are World Editor's), and
  * Page Up / Page Down raise or lower its height offset.
  *
  * The height it looks at is a function of where it looks and how far it
@@ -102,6 +102,21 @@ const EditorCamera = (() => {
             this.position[2] = this.heightAt(this.position[0], this.position[1])
         }
 
+        /**
+         * The game's view of where it looks: as far, as steep and turned as
+         * the game's camera at a map's start (`UI\\MiscData.txt`: 1650, 304
+         * and 90 degrees), its field of view 70.
+         */
+        gameView() {
+            this.distance = 1650 / 128
+            this.horizontal = 0
+            this.vertical = (304 - 360) * Math.PI / 180
+            this.fov = 70
+            this.roll = 0
+            this.pinned = false
+            this.heightOffset = 0
+        }
+
         /** The picture's vertical field of view (degrees), from the game's. */
         verticalFov() {
             return 2 * Math.atan(Math.tan(this.fov * Math.PI / 360) / 1.66) * 180 / Math.PI
@@ -180,8 +195,9 @@ const EditorCamera = (() => {
             this.vertical = Math.max(-Math.PI / 2 + 0.001, Math.min(Math.PI / 2 - 0.001, this.vertical - dy * 0.0025))
         }
 
-        zoom(delta) {
-            this.distance = Math.max(0.5, Math.min(1000, this.distance * Math.pow(0.999, -delta)))
+        /** Farther by e^k (below 0 nearer: the wheel turned away from you, as in World Editor, or fingers apart). */
+        zoom(k) {
+            this.distance = Math.max(0.5, Math.min(1000, this.distance * Math.exp(k)))
         }
 
         /** Where the camera is. */

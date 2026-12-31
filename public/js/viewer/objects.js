@@ -162,10 +162,12 @@ void main() {
             v_geoset.a *= 1.0 - sc.z;
         }
     }
-    vec3 p = pos * a_scale;
+    // Turned, then scaled along the map's axes, as the game (tried in it:
+    // a table at 45 degrees with a scale of 3, 1 is skewed).
     mat3 turn = placeTurn();
-    p = turn * p + a_place.xyz;
-    v_normal = turn * normal;
+    vec3 p = turn * pos * a_scale + a_place.xyz;
+    // (By the scale's cofactors: its inverse with no division, 128 the cells'.)
+    v_normal = turn * normal * a_scale.yzx * a_scale.zxy * 16384.0 * sign(a_scale.x * a_scale.y * a_scale.z);
     v_tangent = vec4(turn * tangent.xyz, a_tangent.w);
     v_uv = uvAnimated;
     v_tint = a_tint;
@@ -190,6 +192,8 @@ uniform int u_filter;
 uniform bool u_unshaded;
 uniform bool u_helper;
 uniform vec3 u_light;
+// The light goes with the camera (see headlight).
+uniform bool u_headlight;
 // Reforged's HD layer: its normal map (x, y), ORM (occlusion, roughness,
 // metalness; its alpha where team colour goes), emissive, reflections
 // (units 2, 3, 4, 5).
@@ -221,6 +225,11 @@ void main() {
     color.rgb *= v_tint * v_geoset.rgb * u_colour;
     color.a *= u_alpha * v_geoset.a;
     if (u_cutout && color.a < 0.75) discard;
+    // Opaque layers (None, Transparent past its test) as the game: the
+    // texture's alpha isn't theirs (a JPEG BLP's near 0 would else show
+    // through the page, premultiplied: white); only the layer's and the
+    // frame's (a fade).
+    if (u_filter <= 1) color.a = u_alpha * v_geoset.a;
     // How much of what's behind this changes (placed::texel_seen): a glow's
     // black corners are there but not seen, so not highlighted.
     float seen = 1.0;
@@ -247,6 +256,8 @@ void main() {
         }
         glow = texture(u_emissive, v_uv).rgb;
     }
+    // A two sided face seen from behind: lit as its front by the camera's light.
+    if (u_headlight && !gl_FrontFacing) n = -n;
     if (!u_unshaded) {
         vec3 base = color.rgb;
         color.rgb = lit(color.rgb, n, clamp((dot(-u_light, normalize(n)) + 1.0) * 0.5, 0.0, 1.0) * 1.2, v_at, v_home);
@@ -270,7 +281,18 @@ void main() {
     if (u_helper && v_selected > 0.5) color.a = 0.8;
 }`
 
+    /** Where the view's own light goes (no day and night model): it stands with the world. */
     const LIGHT = [-0.3, -0.3, -0.25].map(v => v / Math.hypot(0.3, 0.3, 0.25))
+    /**
+     * A light going with the camera, for a model looked at from all round
+     * (`draw`'s `camera.light`): from over the viewer's left shoulder, so
+     * the side seen is always lit, its forms still shaded.
+     */
+    function headlight({forward, right, up}) {
+        const v = forward.map((f, i) => f + right[i] * 0.35 - up[i] * 0.45)
+        const l = Math.hypot(...v)
+        return v.map(x => x / l)
+    }
     /** `placed::texture`. */
     const TEAM_COLOR = -1
     /** Floats per instance (`placed::INSTANCE`). */
@@ -291,7 +313,7 @@ void main() {
         if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p))
         const u = name => gl.getUniformLocation(p, name)
         const light = Object.fromEntries([...EditorLight.UNIFORMS, 'u_eye'].map(n => [n, u(n)]))
-        return {...light, program: p, u_animated: u('u_animated'), u_skinned: u('u_skinned'), u_geoset: u('u_geoset'), u_texanim: u('u_texanim'), u_still: u('u_still'), u_once: u('u_once'), u_camRight: u('u_camRight'), u_camUp: u('u_camUp'), u_camForward: u('u_camForward'), u_matrices: u('u_matrices'), u_time: u('u_time'), u_fps: u('u_fps'), u_frames: u('u_frames'), u_mvp: u('u_mvp'), u_selected: u('u_selected'), u_texture: u('u_texture'), u_source: u('u_source'), u_alpha: u('u_alpha'), u_colour: u('u_colour'), u_cutout: u('u_cutout'), u_filter: u('u_filter'), u_unshaded: u('u_unshaded'), u_helper: u('u_helper'), u_light: u('u_light'), u_hd: u('u_hd'), u_normalMap: u('u_normalMap'), u_orm: u('u_orm'), u_emissive: u('u_emissive'), u_reflections: u('u_reflections'), u_viewport: u('u_viewport')}
+        return {...light, program: p, u_animated: u('u_animated'), u_skinned: u('u_skinned'), u_geoset: u('u_geoset'), u_texanim: u('u_texanim'), u_still: u('u_still'), u_once: u('u_once'), u_camRight: u('u_camRight'), u_camUp: u('u_camUp'), u_camForward: u('u_camForward'), u_matrices: u('u_matrices'), u_time: u('u_time'), u_fps: u('u_fps'), u_frames: u('u_frames'), u_mvp: u('u_mvp'), u_selected: u('u_selected'), u_texture: u('u_texture'), u_source: u('u_source'), u_alpha: u('u_alpha'), u_colour: u('u_colour'), u_cutout: u('u_cutout'), u_filter: u('u_filter'), u_unshaded: u('u_unshaded'), u_helper: u('u_helper'), u_light: u('u_light'), u_headlight: u('u_headlight'), u_hd: u('u_hd'), u_normalMap: u('u_normalMap'), u_orm: u('u_orm'), u_emissive: u('u_emissive'), u_reflections: u('u_reflections'), u_viewport: u('u_viewport')}
     }
 
     /** Is the instance at `at` a click helper (`placed::HELPER_KIND`), not a thing itself? */
@@ -362,7 +384,7 @@ void main() {
             this.models.length = msg.firstModel
             this.notes = msg.notes
             for (const m of msg.models) {
-                const model = {path: m.path, geosets: [], lights: m.lights, instances: 0, instanceBuffer: null}
+                const model = {path: m.path, start: /(^|\\)StartLocation\.md[lx]$/i.test(m.path), min: m.min, max: m.max, positions: m.geosets.filter(g => g.indices.length).map(g => g.positions), geosets: [], lights: m.lights, instances: 0, instanceBuffer: null}
                 this.models.push(model)
                 if (m.error) {
                     this.notes.push(m.error)
@@ -429,9 +451,27 @@ void main() {
             this.particles.set(msg, this.models.map(m => m.instanceBuffer))
         }
 
+        /** The kinds not drawn (a bit each: 0 doodads, 1 destructables, 2 units, 3 items); their pathing is the terrain's, drawn all the same. */
+        setHidden(mask) {
+            if (mask === (this.hiddenKinds ?? 0)) return false
+            this.hiddenKinds = mask
+            ;(this.instanceData ?? []).forEach((_, i) => this.upload(i))
+            return true
+        }
+
+        /** `data`'s instances but the kinds hidden (their click helpers too). */
+        shown(data) {
+            if (!this.hiddenKinds || !data.length) return data
+            const kept = []
+            for (let at = 0; at < data.length; at += INSTANCE) if (!(this.hiddenKinds & (1 << (data[at + 13] % 4)))) kept.push(data.subarray(at, at + INSTANCE))
+            if (kept.length * INSTANCE === data.length) return data
+            const out = new Float32Array(kept.length * INSTANCE)
+            kept.forEach((k, j) => out.set(k, j * INSTANCE))
+            return out
+        }
+
         /** Where every model stands: a list, a model each, of its instances. */
         setInstances(list) {
-            const gl = this.gl
             this.instanceData = list
             this.markGroup(list)
             this.count = 0
@@ -439,11 +479,63 @@ void main() {
                 const m = this.models[i]
                 if (m) m.helper = data.length > 0 && isHelper(data, 0)
                 if (!m?.instanceBuffer) return
-                gl.bindBuffer(gl.ARRAY_BUFFER, m.instanceBuffer)
-                gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW)
-                m.instances = data.length / INSTANCE
-                this.count += m.instances
+                this.upload(i)
+                this.count += data.length / INSTANCE
             })
+        }
+
+        /** Instances raised or lowered with the ground (`InstancesPart`): their height, their lean. Whether one is a lamp's. */
+        moveInstances(moved) {
+            const touched = new Set()
+            for (const {model, instance, to} of moved) {
+                const data = this.instanceData?.[model]
+                if (!data) continue
+                const at = instance * INSTANCE
+                ;[data[at + 2], data[at + 16], data[at + 17]] = to
+                touched.add(model)
+            }
+            for (const i of touched) this.upload(i)
+            return [...touched].some(i => this.models[i]?.lights?.length)
+        }
+
+        /** Model `i`'s instances to the GPU: where its things stand, then the stamp's ghosts of it. */
+        upload(i) {
+            const gl = this.gl
+            const m = this.models[i]
+            if (!m?.instanceBuffer) return
+            const data = this.shown(this.instanceData?.[i] ?? new Float32Array(0))
+            const ghost = this.ghosts?.get(i)
+            let all = data
+            if (ghost?.length) {
+                all = new Float32Array(data.length + ghost.length)
+                all.set(data)
+                all.set(ghost, data.length)
+            }
+            gl.bindBuffer(gl.ARRAY_BUFFER, m.instanceBuffer)
+            gl.bufferData(gl.ARRAY_BUFFER, all, gl.DYNAMIC_DRAW)
+            m.instances = all.length / INSTANCE
+        }
+
+        /**
+         * The stamp brush's ghosts: instances drawn (lit, as picked) that
+         * aren't things, by model (`Map` of a model's index to its
+         * instances' floats); null: none.
+         */
+        setGhosts(ghosts) {
+            const touched = new Set([...(this.ghosts?.keys() ?? []), ...(ghosts?.keys() ?? [])])
+            this.ghosts = ghosts
+            for (const i of touched) this.upload(i)
+        }
+
+        /** The instances (model, floats) of the things `keys` (file:index each), their click helpers' too: what a stamp's ghosts are made of. */
+        instancesOf(keys) {
+            const out = []
+            ;(this.instanceData ?? []).forEach((data, model) => {
+                for (let at = 0; at < data.length; at += INSTANCE) {
+                    if (keys.has(keyOf(data, at))) out.push({model, floats: data.slice(at, at + INSTANCE), helper: isHelper(data, at)})
+                }
+            })
+            return out
         }
 
         /** The model and instance of thing `index` of `file` (0 `war3map.doo`, 1 `war3mapUnits.doo`), if it's drawn. */
@@ -468,12 +560,8 @@ void main() {
         /** The things picked together (`file:index` keys), shown as the one picked is. */
         setGroup(keys) {
             this.group = keys
-            const gl = this.gl
             ;(this.instanceData ?? []).forEach((data, i) => {
-                const m = this.models[i]
-                if (!this.markGroup([data]) || !m?.instanceBuffer) return
-                gl.bindBuffer(gl.ARRAY_BUFFER, m.instanceBuffer)
-                gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW)
+                if (this.markGroup([data])) this.upload(i)
             })
         }
 
@@ -495,7 +583,56 @@ void main() {
             return changed
         }
 
-        /** The things whose place `mvp` puts inside the box of clip space [x0, y0, x1, y1]: (file, index) each. */
+        /** The middle of the things `keys` (file:index each), where they're drawn (cells): the mean; null: none is. */
+        centreOf(keys) {
+            const sum = [0, 0, 0]
+            const seen = new Set()
+            for (const data of this.instanceData ?? []) {
+                if (data.length && isHelper(data, 0)) continue
+                for (let at = 0; at < data.length; at += INSTANCE) {
+                    const key = keyOf(data, at)
+                    if (!keys.has(key) || seen.has(key)) continue
+                    seen.add(key)
+                    for (let i = 0; i < 3; i++) sum[i] += data[at + i]
+                }
+            }
+            return seen.size ? sum.map(v => v / seen.size) : null
+        }
+
+        /** How many of the things `keys` (file:index each) are doodads, destructables, units, items. */
+        kindsOf(keys) {
+            const counts = [0, 0, 0, 0]
+            for (const kind of this.kindOf(keys).values()) counts[kind]++
+            return counts
+        }
+
+        /** The kind (as `inside`'s) of each of the things `keys` (`file:index`). */
+        kindOf(keys) {
+            const kinds = new Map()
+            for (const data of this.instanceData ?? []) {
+                for (let at = 0; at < data.length; at += INSTANCE) {
+                    const key = keyOf(data, at)
+                    if (keys.has(key)) kinds.set(key, data[at + 13] % 4)
+                }
+            }
+            return kinds
+        }
+
+        /** The things standing on the ground of [x0, y0, x1, y1] (cells), as `inside`'s. */
+        within([x0, y0, x1, y1]) {
+            const out = []
+            for (const data of this.instanceData ?? []) {
+                if (data.length && isHelper(data, 0)) continue
+                for (let at = 0; at < data.length; at += INSTANCE) {
+                    const kind = data[at + 13] % 4
+                    if (this.hiddenKinds & (1 << kind) || data[at + 14] >= 0xFFFFFFFF) continue
+                    if (data[at] >= x0 && data[at] <= x1 && data[at + 1] >= y0 && data[at + 1] <= y1) out.push({file: kind < 2 ? 0 : 1, index: data[at + 14], kind})
+                }
+            }
+            return out
+        }
+
+        /** The things whose place `mvp` puts inside the box of clip space [x0, y0, x1, y1]: (file, index, kind: 0 doodad, 1 destructable, 2 unit, 3 item) each. */
         inside(mvp, [x0, y0, x1, y1]) {
             const out = []
             for (const data of this.instanceData ?? []) {
@@ -507,7 +644,9 @@ void main() {
                     if (w <= 0) continue
                     const cx = (mvp[0] * x + mvp[4] * y + mvp[8] * z + mvp[12]) / w
                     const cy = (mvp[1] * x + mvp[5] * y + mvp[9] * z + mvp[13]) / w
-                    if (cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1) out.push({file: data[at + 13] < 2 ? 0 : 1, index: data[at + 14]})
+                    if (this.hiddenKinds & (1 << (data[at + 13] % 4))) continue
+                    // (A cliff's cave has no index: it isn't picked.)
+                    if (data[at + 14] < 0xFFFFFFFF && cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1) out.push({file: data[at + 13] % 4 < 2 ? 0 : 1, index: data[at + 14], kind: data[at + 13] % 4})
                 }
             }
             return out
@@ -518,7 +657,8 @@ void main() {
             const p = this.program
             gl.useProgram(p.program)
             gl.uniformMatrix4fv(p.u_mvp, false, mvp)
-            gl.uniform3fv(p.u_light, LIGHT)
+            gl.uniform3fv(p.u_light, camera?.light ?? LIGHT)
+            gl.uniform1i(p.u_headlight, camera?.light ? 1 : 0)
             gl.uniform1i(p.u_texture, 0)
             gl.uniform1i(p.u_matrices, 1)
             gl.uniform1f(p.u_time, time)
@@ -542,8 +682,8 @@ void main() {
             gl.depthFunc(gl.LEQUAL)
             for (const pass of [0, 1]) {
                 this.models.forEach((m, mi) => {
-                    if (!m.instances || (m.helper && !this.helpers)) return
-                    gl.uniform1i(p.u_selected, this.selected.model === mi ? this.selected.instance : -1)
+                    if (!m.instances || (m.helper && !this.helpers) || (this.plain && m.start)) return
+                    gl.uniform1i(p.u_selected, this.selected.model === mi && !this.plain ? this.selected.instance : -1)
                     gl.uniform1i(p.u_helper, m.helper ? 1 : 0)
                     gl.uniform1i(p.u_animated, m.anim ? 1 : 0)
                     gl.uniform1i(p.u_skinned, m.anim?.bones ? 1 : 0)
@@ -603,6 +743,26 @@ void main() {
         }
 
         /**
+         * The sky (its one model): around the eye, behind everything,
+         * however big, in its own model's light, its animation through
+         * the day (the world's stage 0 in the game).
+         */
+        drawSky(mvp, camera, light, hours, samples) {
+            const gl = this.gl
+            const m = Float32Array.from(mvp)
+            const [x, y, z] = camera.eye
+            for (let r = 0; r < 4; r++) m[12 + r] += mvp[r] * x + mvp[4 + r] * y + mvp[8 + r] * z
+            // (No depth: neither near nor far cuts it.)
+            for (const i of [2, 6, 10, 14]) m[i] = 0
+            const {showFog, showLamps, units} = light
+            Object.assign(light, {showFog: false, showLamps: false, units: samples})
+            const anim = this.models[0]?.anim
+            this.draw(m, anim ? hours / 24 * anim.frames / anim.fps : 0, {...camera, eye: [0, 0, 0]}, light, hours)
+            Object.assign(light, {showFog, showLamps, units})
+            gl.clear(gl.DEPTH_BUFFER_BIT)
+        }
+
+        /**
          * A layer's filter mode as the game draws it (Game.dll 0x6F5103F0
          * and its OpenGL tables 0x6FA88FFC, 0x6FA89014): additive and add
          * alpha the same, SRC_ALPHA, ONE; modulate DST_COLOR, ZERO;
@@ -627,5 +787,5 @@ void main() {
         }
     }
 
-    return {Objects, INSTANCE}
+    return {Objects, INSTANCE, headlight}
 })()

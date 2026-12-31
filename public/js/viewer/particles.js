@@ -134,9 +134,8 @@ void main() {
     float cols = u_p[9];
     vec2 corner = C[gl_VertexID];
     v_uv = (vec2(float(c % int(cols)), float(c / int(cols))) + (corner * vec2(1.0, -1.0) + 1.0) * 0.5) / vec2(cols, rows);
-    // Into the world as the thing stands: scaled, turned, moved.
-    vec3 q = p * a_scale;
-    vec3 world = placeTurn() * q + a_place.xyz;
+    // Into the world as the thing stands: turned, scaled, moved.
+    vec3 world = placeTurn() * p * a_scale + a_place.xyz;
     // Its size by the thing's height alone, as the game (DeadSoul's fog,
     // 2.5 wide and 0.8 high: by its width it's white all over).
     float halfSize0 = size * a_scale.z;
@@ -144,8 +143,7 @@ void main() {
         // The tail: back along its velocity now, tail length seconds of it.
         vec3 v = vel;
         v.z -= u_p[3] * age;
-        vec3 q2 = (p - v * u_p[15]) * a_scale;
-        vec3 tailWorld = placeTurn() * q2 + a_place.xyz;
+        vec3 tailWorld = placeTurn() * (p - v * u_p[15]) * a_scale + a_place.xyz;
         vec3 axis = world - tailWorld;
         vec3 side = cross(axis, cross(u_right, u_up));
         side = length(side) > 1e-5 ? normalize(side) : u_right;
@@ -244,8 +242,7 @@ void main() {
     // Along it by age, the newest at the cell's left (as Retera's Model Studio).
     v_uv = vec2((col + clamp(age / life, 0.0, 1.0)) / cols, (row + (corner.y > 0.0 ? 0.0 : 1.0)) / rows);
     v_color = vec4(look.rgb, extra.w);
-    vec3 q = p * a_scale;
-    vec3 world = placeTurn() * q + a_place.xyz;
+    vec3 world = placeTurn() * p * a_scale + a_place.xyz;
     gl_Position = u_mvp * vec4(world, 1.0);
 }`
 

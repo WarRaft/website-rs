@@ -39,6 +39,8 @@ const EditorProtocol = (() => {
         REGION_DELETE: 15,
         RELOAD: 16,
         LIGHT: 145,
+        SKY: 173,
+        SHADES: 174,
         MAP_ASK: 19,
         RESIZE: 20,
         TILES: 21,
@@ -51,12 +53,6 @@ const EditorProtocol = (() => {
         THING_ASK: 28,
         THING_SET: 29,
         THING_SET_TEXT: 39,
-        IMPORT_LIST: 40,
-        IMPORT_ADD: 41,
-        IMPORT_SET: 42,
-        IMPORT_DELETE: 43,
-        IMPORT_PREVIEW: 44,
-        IMPORTS: 153,
         INFO_ASK: 45,
         INFO_SET: 46,
         INFO: 155,
@@ -68,8 +64,8 @@ const EditorProtocol = (() => {
         COPY: 50,
         PASTE: 51,
         GROUP_MOVE: 52,
-        GROUP_ROTATE: 53,
         GROUP_DELETE: 54,
+        GROUP_SHIFT: 63,
         CONSTANTS_ASK: 55,
         CONSTANT_SET: 56,
         CONSTANTS: 160,
@@ -78,8 +74,23 @@ const EditorProtocol = (() => {
         PATHING_EXPORT: 61,
         PATHING_IMPORT: 62,
         PASTED: 159,
+        PLACE_SPOT: 64,
+        GROUP_EDIT: 65,
+        GROUPS: 164,
+        HISTORY_GO: 67,
+        HISTORY: 166,
+        SYMMETRY_EDIT: 68,
+        SYMMETRY: 167,
+        GHOST_ASK: 69,
+        GHOST: 168,
+        BRUSH_EDIT: 70,
+        BRUSHES: 169,
+        FOOTPRINTS: 162,
+        TERRAIN_PART: 170,
+        CLIFFS_PART: 171,
+        INSTANCES_PART: 172,
+        SPOT: 163,
         MAP_FOUND: 158,
-        IMPORT_PREVIEW_ANSWER: 154,
         THING: 147,
         SOUND_NEW: 30,
         SOUND_SET: 31,
@@ -230,19 +241,31 @@ const EditorProtocol = (() => {
         for (const v of [...pose.right, ...pose.up, ...pose.forward]) w.f32(v)
     }
 
+    /** The shapes a brush has, by their bytes (`edit::Shape`). */
+    const SHAPES = ['circle', 'square', 'diamond', 'mask']
+    /** A brush's shape: which, a drawn one's cells: n, n × n bytes, rows from the south. */
+    function shapeOut(w, {shape, mask}) {
+        const code = Math.max(0, SHAPES.indexOf(shape))
+        w.u8(code)
+        const n = SHAPES[code] === 'mask' ? mask?.n ?? 0 : 0
+        w.u8(n)
+        for (let i = 0; i < n * n; i++) w.u8(mask.cells[i] ? 1 : 0)
+    }
+
     const encode = {
         hello: () => new Writer().frame(KIND.HELLO),
-        /** A ray from the camera: origin and direction (cells, layers); `pose`: how things are drawn (`writePose`); `helpers`: the click helpers shown; the one under `after` ({file, index}), else the first. */
-        pick(origin, dir, pose, helpers, after = null) {
+        /** A ray from the camera: origin and direction (cells, layers); `pose`: how things are drawn (`writePose`); `helpers`: the click helpers shown; the one under `after` ({file, index}), else the first; `kinds`: the kinds it picks (bits: 1 doodads, 2 destructables, 4 units, 8 items). */
+        pick(origin, dir, pose, helpers, after = null, kinds = 15) {
             const w = new Writer()
             for (const v of [...origin, ...dir]) w.f32(v)
             w.u8((helpers ? 1 : 0) | (after ? 2 : 0))
             w.u8(after?.file ?? 0)
             w.u32(after?.index ?? 0)
             writePose(w, pose)
+            w.u8(kinds)
             return w.frame(KIND.PICK)
         },
-        /** A step of a stroke: `brush` {tool, size, strength, texture, cliff, flags, variation (-1 at random), shape ('circle' | 'square' | 'diamond')}. */
+        /** A step of a stroke: `brush` {tool, size, strength, texture, cliff, flags, variation (-1 at random), pull (a cliff's corners around to within two layers), again (a texture at random: where it is already too), shape (`SHAPES`), mask}. */
         brush(start, origin, dir, brush) {
             const w = new Writer()
             w.u8(start ? 1 : 0)
@@ -252,8 +275,9 @@ const EditorProtocol = (() => {
             w.u32(brush.cliff ?? -1)
             w.u8(brush.flags ?? 0)
             w.u32(brush.variation ?? -1)
-            const shape = brush.shape === 'diamond' ? 2 : brush.shape === 'square' ? 1 : 0
-            w.u8(shape)
+            w.u8(brush.pull === false ? 0 : 1)
+            w.u8(brush.again ? 1 : 0)
+            shapeOut(w, brush)
             return w.frame(KIND.BRUSH)
         },
         strokeEnd: () => new Writer().frame(KIND.STROKE_END),
@@ -262,17 +286,32 @@ const EditorProtocol = (() => {
         save: () => new Writer().frame(KIND.SAVE),
         reload: () => new Writer().frame(KIND.RELOAD),
         /**
-         * A thing placed: kind (0 doodad, 1 destructable, 2 unit, 3 item), type id, player, the doodad
-         * palette's random buttons (bit 0 rotation, bits 1-2 the scale: 1 symmetric, 2 Z, 3 XY), the ray.
+         * A step of a stroke that places things (`start`: its first; `strokeEnd` ends it; `meet`: how it meets what's there, 0 as World Editor, 1 Shift held, 2 not asked): kind (0 doodad, 1 destructable, 2 unit, 3 item), type id, player, the doodad
+         * palette's random buttons (bit 0 rotation, bits 1-2 the scale: 1 symmetric, 2 Z, 3 XY), its brush {size (1 to 8), shape, mask}, the ray.
          */
-        place(kind, id, player, random, origin, dir) {
+        place(start, meet, kind, id, player, random, spread, origin, dir) {
             const w = new Writer()
+            w.u8(start ? 1 : 0)
+            w.u8(meet)
             w.u8(kind)
             w.string(id)
             w.u32(player)
             w.u8(random)
+            w.u8(spread.size)
+            shapeOut(w, spread)
             for (const v of [...origin, ...dir]) w.f32(v)
             return w.frame(KIND.PLACE)
+        },
+        /** What a thing would cover where the mouse is, as `place` has it: answered by `spot`. */
+        placeSpot(meet, kind, id, spread, origin, dir) {
+            const w = new Writer()
+            w.u8(meet)
+            w.u8(kind)
+            w.string(id)
+            w.u8(spread.size)
+            shapeOut(w, spread)
+            for (const v of [...origin, ...dir]) w.f32(v)
+            return w.frame(KIND.PLACE_SPOT)
         },
         /** Thing `index` of `file` moved where the ray meets the ground; `start` a drag's first. */
         move(start, file, index, origin, dir) {
@@ -354,27 +393,24 @@ const EditorProtocol = (() => {
             w.f32(value)
             return w.frame(KIND.CAMERA_SET)
         },
-        /** The fields of thing `index` of `file` asked for: answered by `thing`. */
-        thingAsk(file, index) {
+        /** The first of `things`' fields asked for, and the frame of them all: answered by `thing`. */
+        thingAsk(things) {
             const w = new Writer()
-            w.u8(file)
-            w.u32(index)
+            writeThings(w, things)
             return w.frame(KIND.THING_ASK)
         },
-        /** A thing's field (`facing`, `scale_x`, `player` ...) set. */
-        thingSet(file, index, field, value) {
+        /** Things' field (`facing`, `scale_x`, `player` ...) set, of those that have it. */
+        thingSet(things, field, value) {
             const w = new Writer()
-            w.u8(file)
-            w.u32(index)
+            writeThings(w, things)
             w.string(field)
             w.f32(value)
             return w.frame(KIND.THING_SET)
         },
-        /** A thing's list (`items`, `abilities`, `drops`) set from its text. */
-        thingSetText(file, index, field, value) {
+        /** Things' list (`items`, `abilities`, `drops`) set from its text, of those that have it. */
+        thingSetText(things, field, value) {
             const w = new Writer()
-            w.u8(file)
-            w.u32(index)
+            writeThings(w, things)
             w.string(field)
             w.string(value)
             return w.frame(KIND.THING_SET_TEXT)
@@ -427,26 +463,39 @@ const EditorProtocol = (() => {
             w.string(name)
             return w.frame(KIND.MAP_FIND)
         },
-        /** Things ({file, index} each) copied (the editor keeps them). */
-        copy(things) {
+        /** Things ({file, index} each) copied (the editor keeps them), with the ground of `area` ({cells: left, bottom, right, top, parts: `block::part`'s bits}), or null. */
+        copy(things, area = null) {
             const w = new Writer()
             writeThings(w, things)
+            w.u8(area ? 1 : 0)
+            if (area) {
+                for (const v of area.cells) w.u32(v >>> 0)
+                w.u8(area.parts)
+            }
             return w.frame(KIND.COPY)
         },
-        /** Things moved together by a drag: as far as the ray's point from where its first met the ground. */
-        groupMove(start, things, origin, dir) {
+        /** Things moved together by a drag: as far as the ray's point from where its first met the ground; `snap`: by the grid. */
+        groupMove(start, things, origin, dir, meet, snap = false) {
             const w = new Writer()
             w.u8(start ? 1 : 0)
             writeThings(w, things)
             for (const v of [...origin, ...dir]) w.f32(v)
+            w.u8(meet)
+            w.u8(snap ? 1 : 0)
             return w.frame(KIND.GROUP_MOVE)
         },
-        /** Things each turned by `delta` radians where it stands. */
-        groupRotate(things, delta) {
+        /**
+         * Things shifted by numbers: `by` (x, y, a doodad's z), `turn` radians, a
+         * doodad's scale times `scale`, a destructable's one times `one`, `around` their common centre or each in place; from where they were at the `start`.
+         */
+        groupShift(start, things, by, turn, around, scale, one = 1) {
             const w = new Writer()
+            w.u8(start ? 1 : 0)
             writeThings(w, things)
-            w.f32(delta)
-            return w.frame(KIND.GROUP_ROTATE)
+            for (const v of [...by, turn]) w.f32(v)
+            w.u8(around ? 1 : 0)
+            for (const v of [...scale, one]) w.f32(v)
+            return w.frame(KIND.GROUP_SHIFT)
         },
         /** Things taken away. */
         groupDelete(things) {
@@ -454,10 +503,62 @@ const EditorProtocol = (() => {
             writeThings(w, things)
             return w.frame(KIND.GROUP_DELETE)
         },
-        /** The thing copied placed anew where the ray meets the ground. */
-        paste(origin, dir) {
+        /** A group of things changed (`op`: 0 a new one of `things` named `name`, 1 `things` added to group `group`, 2 taken out, 3 renamed `name`, 4 deleted). */
+        groupEdit(op, group, name, things) {
+            const w = new Writer()
+            w.u8(op)
+            w.u32(group)
+            w.string(name)
+            writeThings(w, things)
+            return w.frame(KIND.GROUP_EDIT)
+        },
+        /** The Place tool's type picked (`kind` 0 doodad, 1 destructable, 2 unit, 3 item): what it looks like asked. */
+        ghostAsk(kind, id, player, spread) {
+            const w = new Writer()
+            w.u8(kind)
+            w.string(id)
+            w.u32(player)
+            w.u8(spread.size)
+            shapeOut(w, spread)
+            return w.frame(KIND.GHOST_ASK)
+        },
+        /** A symmetry area changed (`op`: 0 new, 1 set, 2 deleted, 3 up, 4 down; `kind` 0 left and right, 1 top and bottom, 2 the four quarters; `cells` the grid's corners left, bottom, right, top). */
+        /** A brush saved changed (`brushes.bni`): `op` 0 new (`name`, `fields`: [key, value]s), 1 set, 2 deleted, 3 up, 4 down. */
+        brushEdit(op, index, name, fields) {
+            const w = new Writer()
+            w.u8(op)
+            w.u32(index)
+            w.string(name)
+            w.u32(fields.length)
+            for (const [k, v] of fields) {
+                w.string(k)
+                w.string(String(v))
+            }
+            return w.frame(KIND.BRUSH_EDIT)
+        },
+        symmetryEdit(op, index, name, kind, on, cells) {
+            const w = new Writer()
+            w.u8(op)
+            w.u32(index)
+            w.string(name)
+            w.u8(kind)
+            w.u8(on ? 1 : 0)
+            for (const v of cells) w.u32(v >>> 0)
+            return w.frame(KIND.SYMMETRY_EDIT)
+        },
+        /** The history window's click: `steps` undone (or redone, `redo`) at once. */
+        historyGo(redo, steps) {
+            const w = new Writer()
+            w.u8(redo ? 1 : 0)
+            w.u32(steps)
+            return w.frame(KIND.HISTORY_GO)
+        },
+        /** The things copied placed anew where the ray meets the ground, `turn` radians around their middle. */
+        paste(origin, dir, meet, turn = 0) {
             const w = new Writer()
             for (const v of [...origin, ...dir]) w.f32(v)
+            w.u8(meet)
+            w.f32(turn)
             return w.frame(KIND.PASTE)
         },
         /** The script's name of what a ray meets (or camera `index`), for a trigger's parameter of `type`. */
@@ -475,30 +576,6 @@ const EditorProtocol = (() => {
             w.string(field)
             w.string(value)
             return w.frame(KIND.INFO_SET)
-        },
-        importList: () => new Writer().frame(KIND.IMPORT_LIST),
-        /** A file on disk imported at `path` ('' war3mapImported\ and its name). */
-        importAdd(source, path) {
-            const w = new Writer()
-            w.string(source)
-            w.string(path)
-            return w.frame(KIND.IMPORT_ADD)
-        },
-        importSet(index, path) {
-            const w = new Writer()
-            w.u32(index)
-            w.string(path)
-            return w.frame(KIND.IMPORT_SET)
-        },
-        importDelete(index) {
-            const w = new Writer()
-            w.u32(index)
-            return w.frame(KIND.IMPORT_DELETE)
-        },
-        importPreview(index) {
-            const w = new Writer()
-            w.u32(index)
-            return w.frame(KIND.IMPORT_PREVIEW)
         },
         /** A sound of `file` made. */
         soundNew(file) {
@@ -593,6 +670,19 @@ const EditorProtocol = (() => {
         },
     }
 
+    /** A terrain, or a part of one (`Terrain`, `TerrainPart`). */
+    const drawOf = r => ({
+        width: r.u32(),
+        height: r.u32(),
+        offset: [r.f32(), r.f32()],
+        heights: r.f32s(),
+        ground: r.f32s(),
+        water: r.f32s(),
+        corners: r.bytes(),
+        tiles: r.u32s(),
+        tileFlags: r.bytes(),
+    })
+
     /**
      * A frame from the editor as a message, or `null` for a kind this page
      * doesn't know.
@@ -618,18 +708,11 @@ const EditorProtocol = (() => {
             case KIND.ERROR:
                 return {kind: 'error', message: r.string()}
             case KIND.TERRAIN:
-                return {
-                    kind: 'terrain',
-                    width: r.u32(),
-                    height: r.u32(),
-                    offset: [r.f32(), r.f32()],
-                    heights: r.f32s(),
-                    ground: r.f32s(),
-                    water: r.f32s(),
-                    corners: r.bytes(),
-                    tiles: r.u32s(),
-                    tileFlags: r.bytes(),
-                }
+                return {kind: 'terrain', ...drawOf(r)}
+            case KIND.TERRAIN_PART:
+                return {kind: 'terrainPart', x: r.u32(), y: r.u32(), ...drawOf(r)}
+            case KIND.INSTANCES_PART:
+                return {kind: 'instancesPart', moved: r.list(r => ({model: r.u32(), instance: r.u32(), to: [r.f32(), r.f32(), r.f32()]}))}
             case KIND.GROUND: {
                 const size = r.u32()
                 const count = r.u32()
@@ -643,7 +726,8 @@ const EditorProtocol = (() => {
                 const count = r.u32()
                 return {kind: 'water', rate, colors, size, count, rgba: r.bytes(), error: r.string()}
             }
-            case KIND.CLIFFS: {
+            case KIND.CLIFFS:
+            case KIND.CLIFFS_PART: {
                 const size = r.u32()
                 const count = r.u32()
                 const rgba = r.bytes()
@@ -657,8 +741,9 @@ const EditorProtocol = (() => {
                     instances: r.f32s(),
                     error: r.string(),
                 }))
-                return {kind: 'cliffs', size, count, rgba, textures, meshes, notes: r.list(r => r.string())}
+                return {kind: kind === KIND.CLIFFS ? 'cliffs' : 'cliffsPart', size, count, rgba, textures, meshes, notes: r.list(r => r.string())}
             }
+            case KIND.SKY:
             case KIND.OBJECTS: {
                 const firstTexture = r.u32()
                 const firstModel = r.u32()
@@ -684,7 +769,8 @@ const EditorProtocol = (() => {
                     ribbons: r.list(r => ({params: r.f32s(), color: r.f32s(), texture: r.i32(), fps: r.f32(), frames: r.f32s()})),
                     lights: r.list(r => ({fps: r.f32(), frames: r.f32s()})),
                 }))
-                return {kind: 'objects', firstTexture, firstModel, textures, models, notes: r.list(r => r.string())}
+                const notes = r.list(r => r.string())
+                return {kind: kind === KIND.SKY ? 'sky' : 'objects', firstTexture, firstModel, textures, models, notes, light: kind === KIND.SKY ? r.f32s() : null}
             }
             case KIND.PICKED: {
                 const m = {kind: 'picked', found: r.u8() !== 0, model: r.u32(), instance: r.u32(), file: r.u8(), index: r.u32()}
@@ -704,6 +790,37 @@ const EditorProtocol = (() => {
             }
             case KIND.OBJECT_ENUMS:
                 return {kind: 'objectEnums', enums: r.list(r => ({ty: r.string(), multi: r.u8() !== 0, values: r.list(r => [r.string(), r.string()])}))}
+            case KIND.FOOTPRINTS: {
+                const grid = r => ({width: r.u32(), height: r.u32(), data: r.bytes()})
+                return {kind: 'footprints', pathing: grid(r), destructables: grid(r)}
+            }
+            case KIND.SHADES: {
+                const cells = {width: r.u32(), height: r.u32(), data: r.bytes()}
+                const rgba = () => [r.u8(), r.u8(), r.u8(), r.u8()]
+                const fog = Array.from({length: 256}, rgba)
+                const msg = {kind: 'shades', cells, fog, color: rgba(), images: r.f32s(), splats: r.f32s(), textures: null}
+                if (r.u8()) msg.textures = [0, 1].map(() => ({size: r.u32(), count: r.u32(), rgba: r.bytes()}))
+                return msg
+            }
+            case KIND.SPOT:
+                return {kind: 'spot', x: r.u32(), y: r.u32(), width: r.u32(), height: r.u32(), cells: r.bytes(), why: r.string()}
+            case KIND.GROUPS:
+                return {kind: 'groups', groups: r.list(r => ({name: r.string(), things: r.list(r => ({file: r.u8(), index: r.u32()})), missing: r.u32()}))}
+            case KIND.BRUSHES:
+                return {kind: 'brushes', brushes: r.list(r => ({name: r.string(), fields: r.list(r => [r.string(), r.string()])}))}
+            case KIND.GHOST: {
+                const model = r.u32()
+                return {kind: 'ghost', model: model === 0xFFFFFFFF ? -1 : model, floats: r.f32s(), spots: r.f32s()}
+            }
+            case KIND.SYMMETRY:
+                return {
+                    kind: 'symmetry',
+                    areas: r.list(r => ({name: r.string(), kind: r.u8(), on: r.u8() !== 0, cells: [r.u32() | 0, r.u32() | 0, r.u32() | 0, r.u32() | 0]})),
+                    lines: r.f32s(),
+                    overlaps: r.list(r => [r.u32(), r.u32()]),
+                }
+            case KIND.HISTORY:
+                return {kind: 'history', undo: r.list(r => r.string()), redo: r.list(r => r.string())}
             case KIND.PASTED:
                 return {kind: 'pasted', things: r.list(r => ({file: r.u8(), index: r.u32()}))}
             case KIND.MAP_FOUND:
@@ -711,7 +828,7 @@ const EditorProtocol = (() => {
             case KIND.MAP_NAME:
                 return {kind: 'mapName', type: r.string(), name: r.string(), said: r.string()}
             case KIND.SOUND_FILES:
-                return {kind: 'soundFiles', files: r.list(r => r.string())}
+                return {kind: 'soundFiles', files: r.list(r => ({name: r.string(), custom: r.u8() !== 0}))}
             case KIND.CONSTANTS:
                 return {
                     kind: 'constants',
@@ -721,14 +838,6 @@ const EditorProtocol = (() => {
                 }
             case KIND.INFO:
                 return {kind: 'info', fields: r.list(r => [r.string(), r.string()])}
-            case KIND.IMPORTS:
-                return {kind: 'imports', files: r.list(r => ({path: r.string(), kept: r.string(), flags: r.u8(), found: r.u8() !== 0, pending: r.u8() !== 0}))}
-            case KIND.IMPORT_PREVIEW_ANSWER: {
-                const m = {kind: 'importPreview', path: r.string(), what: r.u8(), size: r.u32()}
-                m.picture = {width: r.u32(), height: r.u32(), rgba: r.bytes()}
-                m.error = r.string()
-                return m
-            }
             case KIND.SOUNDS:
                 // `numbers` as `w3s_rs::Sound::numbers` has them.
                 return {kind: 'sounds', sounds: r.list(r => ({name: r.string(), file: r.string(), eax: r.string(), flags: r.u32(), numbers: Array.from(r.f32s())}))}
@@ -738,7 +847,9 @@ const EditorProtocol = (() => {
                 const file = r.u8()
                 const index = r.u32()
                 const fields = r.list(r => [r.string(), r.f32()])
-                return {kind: 'thing', file, index, fields, texts: r.list(r => [r.string(), r.string()])}
+                const texts = r.list(r => [r.string(), r.string()])
+                // What the frame of handles may do (`ThingFrame`).
+                return {kind: 'thing', file, index, fields, texts, frame: r.u8() ? {count: r.u32(), low: [r.f32(), r.f32(), r.f32()], high: [r.f32(), r.f32(), r.f32()], onGrid: r.u8() !== 0, turns: r.u8() !== 0} : null}
             }
             case KIND.OVERLAYS: {
                 const grid = r => ({width: r.u32(), height: r.u32(), data: r.bytes()})
@@ -756,13 +867,14 @@ const EditorProtocol = (() => {
                 }
             }
             case KIND.PALETTE: {
-                const entry = r => ({id: r.string(), name: r.string(), icon: {width: r.u32(), height: r.u32(), rgba: r.bytes()}})
+                const icon = r => ({width: r.u32(), height: r.u32(), rgba: r.bytes()})
+                const entry = r => ({id: r.string(), name: r.string(), icon: icon(r), variations: r.list(icon)})
                 return {kind: 'palette', grounds: r.list(entry), cliffs: r.list(entry)}
             }
             case KIND.INSTANCES:
                 return {kind: 'instances', models: r.list(r => r.f32s())}
             case KIND.OBJECT_PALETTE:
-                return {kind: 'objectPalette', entries: r.list(r => ({kind: r.u8(), id: r.string(), name: r.string(), group: r.string(), custom: r.u8() !== 0}))}
+                return {kind: 'objectPalette', entries: r.list(r => ({kind: r.u8(), id: r.string(), name: r.string(), group: r.string(), custom: r.u8() !== 0, hidden: r.u8() !== 0}))}
             case KIND.MAP_SETTINGS: {
                 const width = r.u32()
                 const height = r.u32()
@@ -792,5 +904,5 @@ const EditorProtocol = (() => {
         }
     }
 
-    return {KIND, TOOLS, encode, decode}
+    return {KIND, TOOLS, SHAPES, encode, decode}
 })()

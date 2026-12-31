@@ -25,7 +25,8 @@ let loaded = null
 function load() {
     loaded ??= SCRIPTS.reduce((p, n) => p.then(() => new Promise((ok, no) => {
         const s = document.createElement('script')
-        s.src = `/js/viewer/${n}.js`
+        // (Beside this file, so of its version: not an older one a browser kept.)
+        s.src = new URL(`./viewer/${n}.js`, import.meta.url).href
         s.onload = ok
         s.onerror = () => no(new Error(`${n}.js`))
         document.head.append(s)
@@ -328,7 +329,7 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
         const seconds = (state.playing ? performance.now() - state.start : state.paused) / 1000
         state.objects.animate = true
         state.objects.showParticles = true
-        state.objects.draw(mvp, seconds, {right, up, forward, view: forward, eye}, null, 12)
+        state.objects.draw(mvp, seconds, {right, up, forward, view: forward, eye, light: EditorObjects.headlight({forward, right, up})}, null, 12)
     }
     // Drawn only while it's on the screen; loaded when it first is.
     const seen = new IntersectionObserver(es => {
