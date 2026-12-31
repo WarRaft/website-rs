@@ -7,7 +7,8 @@
 //! - No post is made of them. What only maps have is the site's (a file
 //!   of [`crate::files::FILE_BOT`]'s, `kept`: in nobody's limit), its
 //!   asset marked `from_map` till it's in a post; it's gone with the
-//!   last map it's in ([`crate::assets::used`]).
+//!   last map it's in ([`crate::assets::used`]). The game's own file put
+//!   in a map is kept too, but as the game's (`game`, no `from_map`).
 //! - Who made it isn't known, so it's shown (its picture, the viewer) and
 //!   never given ([`shut`]). Who has the right `map_files` sees them all
 //!   (`/found`) and makes a post of one ([`take`]); from then on it's the
@@ -30,7 +31,7 @@ use crate::roles::Right;
 
 /// How maps are read ([`crate::map_read`]): another number, and every one
 /// is read again.
-const V: i32 = 3;
+const V: i32 = 4;
 /// The longest a map is read (the biggest takes 15 s), and the most memory.
 const READ_MAX: Duration = Duration::from_secs(300);
 const MEMORY_KB: u64 = 2 * 1024 * 1024;

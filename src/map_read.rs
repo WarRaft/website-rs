@@ -15,7 +15,8 @@
 //! Into the folder go the bytes of each asset once, by its key, and
 //! [`LIST`]: `{files, made, unread, lost}`. `files` each file of the map:
 //! `{path, key, kind, game, slots, role, greyed}` (no `path`: its name
-//! isn't known; `slots` a model's; `role`, `greyed`: [`Role`]); `made` each asset's record (assets.rs), its size;
+//! isn't known; `slots` a model's; `role`, `greyed`: [`Role`]); `made` each asset's record (assets.rs), its size
+//! (the game's own too: the site has none of it but what's sent);
 //! `unread` those that aren't what their names say; `lost` how many files
 //! nobody knows what they are.
 
@@ -212,7 +213,7 @@ pub fn read(map: &Path, out: &Path) -> Result<Document, String> {
         }
         let model = matches!(ext, "mdx" | "mdl");
         let square = !model && m.record.get_i64("width").is_ok_and(|w| m.record.get_i64("height") == Ok(w));
-        if crate::game_files::path(&m.key).is_none() && seen.insert(m.key.clone()) {
+        if seen.insert(m.key.clone()) {
             bytes_all += m.bytes.len() as u64;
             if bytes_all > BYTES_MAX {
                 return Err("too much in it".into());

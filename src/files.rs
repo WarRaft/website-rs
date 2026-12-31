@@ -1142,8 +1142,11 @@ pub async fn repair() {
                 continue;
             }
             // Its post gone, a map has it still: the map's alone again.
+            // (The game's: the game's still.)
             if crate::map_files::has(sha).await {
-                crate::assets::from_map(&[sha.to_string()], true).await;
+                if crate::game_files::path(sha).is_none() {
+                    crate::assets::from_map(&[sha.to_string()], true).await;
+                }
                 continue;
             }
             if c.delete_one(doc! { "_id": id }).await.is_ok() {
@@ -1247,7 +1250,8 @@ async fn together<F: Future>(all: Vec<F>) -> Vec<F::Output> {
 /// (`kept`: there while something's made of them). What the site has
 /// already: only its asset's record looked after. The steps are an
 /// upload's (`insert`, `finish`), many at once: a map has a thousand, and
-/// one by one it took a minute.
+/// one by one it took a minute. The game's own among them (`game`) is
+/// that: seen, never given out, and not what "only maps have".
 pub async fn keep_of_map(list: Vec<OfMap>) -> Result<(), String> {
     let (Some(c), Some(b)) = (files(), blobs()) else { return Err("no database".into()) };
     let said = |e: mongodb::error::Error| e.to_string();
@@ -1258,7 +1262,9 @@ pub async fn keep_of_map(list: Vec<OfMap>) -> Result<(), String> {
     }
     let record = |m: &OfMap| {
         let mut r = m.record.clone();
-        r.insert("from_map", true);
+        if crate::game_files::path(&m.key).is_none() {
+            r.insert("from_map", true);
+        }
         r
     };
     let (old, new): (Vec<&OfMap>, Vec<&OfMap>) = list.iter().partition(|m| here.contains(&m.key));
@@ -1269,10 +1275,14 @@ pub async fn keep_of_map(list: Vec<OfMap>) -> Result<(), String> {
         let now = mongodb::bson::DateTime::now();
         let ids: Vec<String> = some.iter().map(|_| new_id()).collect();
         let records = some.iter().zip(&ids).map(|(m, id)| {
-            doc! {
+            let mut f = doc! {
                 "_id": id, "owner": FILE_BOT, "name": &m.name, "original": &m.name, "size": m.len, "sha256": &m.key, "as": "asset",
                 "type": "application/octet-stream", "image": false, "exempt": true, "charged": 0_i64, "kept": true, "created": now, "uploading": true,
+            };
+            if crate::game_files::path(&m.key).is_some() {
+                f.insert("game", true);
             }
+            f
         });
         c.insert_many(records).await.map_err(said)?;
         {

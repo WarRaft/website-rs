@@ -1093,6 +1093,9 @@ Where "Decided" or "Steps" below say otherwise, what's here is meant.
   in another folder, the map's or the game's (two different ones:
   neither). A map read again, its models that found what they lacked get
   their previews made again.
+- **The game's own file in a map** (put there as it is, under any name) is
+  kept the game's, as an upload of one is: with its picture and its page,
+  drawn from the maker's own game, never given out and not in `/found`.
 - **Previews** of such models are handed out after all the posts'
   (previews.rs), their bytes lent to the maker for the while.
 - Measured on 16 maps (2026-12-31): 8,700 files, 321 MB; the biggest
