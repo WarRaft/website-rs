@@ -135,7 +135,7 @@ function alikeOf(p) {
  */
 function pictures(p) {
     // A model's (the store's by its elements, src/elements.rs): its card.
-    if (p.elements?.some(b => b.model) || p.tags.some(t => t.id === 'model')) {
+    if (p.elements?.some(b => b.model) || p.others?.length || p.tags.some(t => t.id === 'model')) {
         const card = modelCard(p)
         if (card) return card
     }
@@ -450,19 +450,34 @@ function replacing(p) {
  * src/for_map.rs).
  */
 function openInCode(p) {
-    if (!p.tags.some(t => t.id === 'model' || t.id === 'texture')) return null
+    if (!p.others?.length && !p.tags.some(t => t.id === 'model' || t.id === 'texture')) return null
     // Its assets closed (src/closed.rs): nothing to open or put in a map.
     if ((p.files ?? []).some(f => f.asset && f.closed)) return null
     const q = new URLSearchParams({site: location.origin, post: p.id})
-    return h('div.open-code', {}, h('a.button', {href: `vscode://WarRaft.wc3/open?${q}`}, icon('code'), h('span.label', {}, tr('Открыть в VS Code'))),
+    // Another post's model shown here (`<elements>`): that post is opened.
+    const open = e => {
+        const post = new URLSearchParams(location.search).get('look')?.split('.')[0]
+        const its = p.others?.some(o => o.post === post) ? post : p.elements?.some(b => b.model) || !p.others?.length ? p.id : p.others[0].post
+        e.currentTarget.href = `vscode://WarRaft.wc3/open?${new URLSearchParams({site: location.origin, post: its})}`
+    }
+    return h('div.open-code', {}, h('a.button', {href: `vscode://WarRaft.wc3/open?${q}`, onclick: open}, icon('code'), h('span.label', {}, tr('Открыть в VS Code'))),
         h('a.button', {href: `vscode://WarRaft.wc3/add?${q}`, 'data-tip': tr('Выбранный здесь образ: в assets.bni проекта'), onclick: e => {
             const look = new URLSearchParams(q)
             for (const k of ['look', 'skin']) {
                 const v = new URLSearchParams(location.search).get(k)
                 if (v) look.set(k, v)
             }
+            // Nothing of its own: the first of the others', as it's shown.
+            if (!look.has('look') && p.others?.length && !p.files?.some(f => f.asset)) look.set('look', `${p.others[0].post}.${p.others[0].n}`)
             e.currentTarget.href = `vscode://WarRaft.wc3/add?${look}`
         }}, icon('download'), h('span.label', {}, tr('В карту'))))
+}
+
+/** The posts that show its models with their own (`<elements>`). */
+function shownIn(p) {
+    if (!p.shown_in?.length) return null
+    return h('section.used-in', {}, h('h3.text-muted', {}, tr('Показана и здесь')),
+        h('ul', {}, ...p.shown_in.map(u => h('li', {}, h('a', {href: `/post/${u.id}`}, u.title ?? u.id)))))
 }
 
 function usedIn(p) {
@@ -759,6 +774,7 @@ export async function post(main, id) {
         ...replacing(p),
         alikeOf(p),
         p.tags.length ? h('div.tags', {}, ...p.tags.map(t => tagLink([t]))) : null,
+        shownIn(p),
         usedIn(p),
         (p.text?.length ?? 0) > LONG ? replyFoot(user, () => replyUnder(head, p.id, 0)) : null)
     if (user && hasDraft(p.id)) replyUnder(head, p.id, 0, false)

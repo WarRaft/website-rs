@@ -298,6 +298,12 @@ pub fn user_json(id: &str, u: &mongodb::bson::Document) -> serde_json::Value {
     j
 }
 
+/// What the user `id` is called on the site.
+pub async fn name_of(id: &str) -> Option<String> {
+    let u = crate::db()?.collection::<mongodb::bson::Document>("user").find_one(mongodb::bson::doc! { "_id": id }).await.ok()??;
+    user_json(id, &u)["name"].as_str().map(String::from)
+}
+
 /// GET /api/me: the user signed in, or null.
 pub async fn me(req: &Req) -> Reply {
     let (Some(id), Some(db)) = (user_id(req).await, crate::db()) else { return Reply::json(200, "null".into()) };

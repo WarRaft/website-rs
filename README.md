@@ -999,6 +999,15 @@ Where "Decided" or "Steps" below say otherwise, what's here is meant.
   a path in the game, else an asset's key. The same model in two sections
   is two things. A post's only element is called as its title. What's
   wrong in it is said with its line, and the post isn't written.
+- **`<elements>`**: other posts' models shown with the post's own, their
+  addresses (or ids), one with a look picked in it (`…?look=2`) that model
+  alone; up to 100. For a set made by several: a post is its author's
+  (`<author>` gives the right to edit it, and is what's searched by), so
+  what others made stays in posts of their own, and is only named here.
+  Kept as `others` (`{post, n}`), read when shown: the source changed or
+  closed, it's so here too; its own `<elements>` aren't followed. A post
+  gone is no error for an edit of the one naming it. The page gives
+  `others` (each with its `author`) and, at the source, `shown_in`.
 - **`<replaces>`** stays: "all the same, this texture instead of that
   one". A skin of several textures is a post whose `settings.bni` names
   the model and them.

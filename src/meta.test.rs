@@ -73,3 +73,10 @@ fn map_is_an_empty_pair() {
     assert_eq!(map_added("<title>A</title>\ntext"), "<title>A</title>\n<map></map>\ntext");
     assert_eq!(map_added("<title>A</title>"), "<title>A</title>\n<map></map>\n");
 }
+
+#[test]
+fn others_elements_by_lines() {
+    let m = parse("<model></model>\n<elements>\nhttps://warraft.org/post/a\nhttps://warraft.org/post/b?look=2\n</elements>\nText.").unwrap();
+    assert_eq!(m.elements, ["https://warraft.org/post/a", "https://warraft.org/post/b?look=2"]);
+    assert_eq!(m.body, "\n\nText.");
+}

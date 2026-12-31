@@ -47,6 +47,10 @@ pub async fn of_post(req: &Req, id: &str) -> Reply {
     let name = named(b.name.as_deref(), p.get_str("title").unwrap_or("")).unwrap_or_else(|| b.keys().first().map_or("Asset".into(), |k| k[..8].into()));
     let mut out: Vec<Asset> = Vec::new();
     if let Some((key, slots)) = crate::elements::dressed(&b, false).await {
+        // Its access closed: the map couldn't have its file.
+        if crate::closed::is(&key).await {
+            return crate::closed::reply();
+        }
         let mut a = model(&key, &slots, &skin, &name, &mut out).await;
         if let Some((key, slots)) = crate::elements::dressed(&b, true).await {
             let of = model(&key, &slots, &skin, &name, &mut out).await;

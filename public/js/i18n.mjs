@@ -308,6 +308,8 @@ const STRINGS = {
     'Чистая функция': ['Pure', '纯函数'],
     'Эффект': ['Effect', '副作用'],
     'Только common.ai': ['common.ai only', '仅限 common.ai'],
+    'Чужие модели рядом со своими: ссылки на их посты': ['Others’ models beside your own: links to their posts', '与自己的模型一起展示他人的模型：其帖子链接'],
+    'Показана и здесь': ['Shown here too', '也在这里展示'],
     'Где используется': ['Where it is used', '使用位置'],
     'Может заменить': ['Can stand for', '可替换'],
     'вместо {t}': ['instead of {t}', '替代 {t}'],

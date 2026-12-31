@@ -53,3 +53,20 @@ fn settings_refused() {
         assert!(e.contains(why) && e.starts_with("settings.bni"), "{text}: {e}");
     }
 }
+
+/// Another post's: its id or address, one of its models by the look in it.
+#[test]
+fn others_written() {
+    let (a, b) = ("6b35b7615385cf5a6b4c4ec8", "6b196b85ed38eac2f5faa4ca");
+    let id = |s| ObjectId::parse_str(s).unwrap();
+    let read = |s: String| Other::read(&s).map(|o| (o.post, o.n));
+    assert_eq!(read(a.into()), Some((id(a), None)));
+    assert_eq!(read(format!("https://warraft.org/post/{a}/#files")), Some((id(a), None)));
+    assert_eq!(read(format!("https://warraft.org/post/{a}?look=3&part=portrait#x")), Some((id(a), Some(3))));
+    assert_eq!(read(format!("https://warraft.org/post/{a}?look={b}.2")), Some((id(b), Some(2))));
+    assert_eq!(read(format!("https://warraft.org/post/{a}?look=x")), None);
+    assert_eq!(read("https://warraft.org/t/map".into()), None);
+    for o in [Other { post: id(a), n: None }, Other { post: id(b), n: Some(4) }] {
+        assert_eq!(Other::of(o.doc().as_document().unwrap()), Some(o));
+    }
+}

@@ -14,7 +14,8 @@ import {modelViewer, skins, keepSkins} from './viewer.mjs'
 const same = (map, swaps) => map.size === swaps.length && swaps.every(([a, b]) => map.get(a) === b)
 
 /**
- * The looks of the post's model, its own first: each `{id, name, author,
+ * The looks of the post's model, its own first, then other posts' models
+ * it shows with them (`<elements>`): each `{id, name, author,
  * picture, model, portrait, worn, swaps}`. `worn` what the viewer is
  * asked for; `swaps` textures replaced over the first own one's.
  */
@@ -22,14 +23,18 @@ function looksOf(p) {
     const own = (p.elements ?? []).map((b, n) => ({...b, n})).filter(b => b.model).map(b => ({
         id: String(b.n), name: b.name ?? p.title ?? '…', picture: b.icon_picture ?? b.preview, icon: b.icon_picture, model: b.model, portrait: b.portrait, worn: `post=${p.id}&n=${b.n}`, swaps: [], textures: [...b.textures ?? [], ...b.portrait_textures ?? []],
     }))
+    // Other posts' (`<elements>`): theirs, each with whose it is.
+    const added = (p.others ?? []).map(b => ({
+        id: `${b.post}.${b.n}`, post: b.post, name: b.name ?? b.title ?? '…', author: b.author, picture: b.icon_picture ?? b.preview, still: b.preview, icon: b.icon_picture, model: b.model, portrait: b.portrait, worn: `post=${b.post}&n=${b.n}`, swaps: [], closed: b.closed,
+    }))
     if (!own.length) {
         const f = p.files?.find(f => f.asset && /\.(mdx|mdl)$/i.test(f.name))
-        if (!f) return []
+        if (!f) return added
         own.push({id: '0', name: p.title ?? f.name, model: f.asset, worn: `file=${f.id}`, swaps: [], textures: p.textures ?? []})
     }
     const first = own[0]
     if (!first.picture) first.picture = p.preview?.url
-    const others = (p.looks ?? []).map(l => {
+    const others = (p.looks ?? []).filter(l => !added.some(a => a.id === `${l.post}.${l.n}`)).map(l => {
         const base = own.find(o => o.model === l.model) ?? first
         const says = {id: `${l.post}.${l.n}`, post: l.post, name: l.name ?? '…', author: l.author, picture: l.picture}
         return l.swaps
@@ -40,7 +45,7 @@ function looksOf(p) {
     for (const o of own)
         for (const t of o.textures)
             for (const v of t.variants ?? []) textures.set(`${t.key}~${v.key}`, {...o, id: v.id, post: v.id, name: v.title || '…', picture: v.picture, swaps: [[t.key, v.key]]})
-    return [...own, ...others, ...textures.values()]
+    return [...own, ...added, ...others, ...textures.values()]
 }
 
 /** The card of the post `p`'s model; null: it has none. */
@@ -83,8 +88,8 @@ export function modelCard(p) {
         ].filter(Boolean))
     }
     const show = () => {
-        if (shut.has(worn.model)) {
-            const still = (p.animation ?? p.preview)?.url
+        if (worn.closed || shut.has(worn.model)) {
+            const still = worn.post ? worn.still : (p.animation ?? p.preview)?.url
             place.replaceChildren(h('div.map-pictures', {},
                 still ? h('figure.map-picture', {}, h('img', {src: still, alt: tr('Превью'), width: 256, height: 256, loading: 'lazy'})) : null,
                 h('p.text-muted', {}, tr('Доступ к файлам закрыт: модель не показывается.'))))
@@ -113,7 +118,7 @@ export function modelCard(p) {
             // (All of them: it's a portrait itself.)
             if (has && has < info.sequences.length) corner.prepend(swap())
         }
-        const poster = worn === whole[0] && !portrait && !skins().size ? (p.animation ?? p.preview)?.url : null
+        const poster = worn === whole[0] && !worn.post && !portrait && !skins().size ? (p.animation ?? p.preview)?.url : null
         place.replaceChildren(modelViewer(key(portrait), poster, asked(portrait), {corner, onInfo, seq: seq(portrait), onSkin: picked => {
             said(picked)
             other?.wear()

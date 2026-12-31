@@ -46,6 +46,8 @@ pub async fn put(p: &Document, to: ObjectId) -> mongodb::error::Result<()> {
         posts.update_many(doc! { field: id }, doc! { "$addToSet": { field: to } }).await?;
         posts.update_many(doc! { field: id }, doc! { "$pull": { field: id } }).await?;
     }
+    // (Its elements' numbers aren't the other's: all of them.)
+    posts.update_many(doc! { "others.post": id }, doc! { "$set": { "others.$[e]": { "post": to } } }).array_filters([doc! { "e.post": id }]).await?;
     Ok(())
 }
 

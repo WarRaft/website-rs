@@ -57,12 +57,15 @@ pub struct Meta {
     /// for, wherever a model uses them (assets.rs): the game's or
     /// another's.
     pub replaces: Vec<String>,
+    /// `<elements>`: the posts (ids, addresses) whose models are shown with
+    /// its own (elements.rs `Other`).
+    pub elements: Vec<String>,
     /// The text without them (whether there's any is what counts).
     pub body: String,
 }
 
 /// The elements: each as it opens (`<tags add>`) and the name it closes with (`</tags>`).
-const NAMES: [(&str, &str); 21] = [
+const NAMES: [(&str, &str); 22] = [
     ("title", "title"),
     ("tags", "tags"),
     ("tags add", "tags"),
@@ -82,6 +85,7 @@ const NAMES: [(&str, &str); 21] = [
     ("sidebar", "sidebar"),
     ("gamepath", "gamepath"),
     ("replaces", "replaces"),
+    ("elements", "elements"),
     ("model", "model"),
     ("texture", "texture"),
 ];
@@ -187,6 +191,7 @@ pub fn parse(src: &str) -> Result<Meta, String> {
             "gamepath" if !value.is_empty() && !m.gamepaths.iter().any(|p| p == value) => m.gamepaths.push(value.to_string()),
             "gamepath" => {}
             "replaces" => list(&mut m.replaces),
+            "elements" => list(&mut m.elements),
             _ => list(&mut m.files),
         }
     }

@@ -23,7 +23,7 @@
 //! A value (and a texture's key) is a file of the post by its name, else a
 //! path in the game, else an asset's key (64 hex digits).
 
-use mongodb::bson::{Bson, Document, doc};
+use mongodb::bson::{Bson, Document, doc, oid::ObjectId};
 use serde_json::{Value, json};
 
 use crate::assets::Slot;
@@ -279,6 +279,134 @@ pub async fn dressed(b: &Element, portrait: bool) -> Option<(String, Vec<Slot>)>
         slots = usual(&key).await;
     }
     Some((key, b.swapped(slots)))
+}
+
+/// Another post's models shown with the post's own (`<elements>`): only
+/// named, never copied. That post stays its author's, and what's found by
+/// an author, by an asset or in the store is found there. Its own
+/// `<elements>` aren't followed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Other {
+    pub post: ObjectId,
+    /// One of its elements (an address's `?look=`); none: all its models.
+    pub n: Option<usize>,
+}
+
+/// The most of them a post names.
+const OTHERS_MAX: usize = 100;
+
+impl Other {
+    /// As written: a post's id or its address, with a look picked in it
+    /// (`?look=2`; `?look=<post>.<n>`: a third post's, that one's).
+    fn read(s: &str) -> Option<Other> {
+        let (path, query) = s.split('#').next().unwrap_or(s).split_once('?').unwrap_or((s.split('#').next().unwrap_or(s), ""));
+        let post = ObjectId::parse_str(path.trim_end_matches('/').rsplit('/').next()?).ok()?;
+        let look = form_urlencoded::parse(query.as_bytes()).find(|(k, _)| k == "look").map(|(_, v)| v.into_owned());
+        Some(match look.as_deref().map(|l| l.split_once('.').unwrap_or(("", l))) {
+            None => Other { post, n: None },
+            Some(("", n)) => Other { post, n: Some(n.parse().ok()?) },
+            Some((third, n)) => Other { post: ObjectId::parse_str(third).ok()?, n: Some(n.parse().ok()?) },
+        })
+    }
+    fn doc(&self) -> Bson {
+        let mut d = doc! { "post": self.post };
+        if let Some(n) = self.n {
+            d.insert("n", n as i64);
+        }
+        Bson::Document(d)
+    }
+    fn of(d: &Document) -> Option<Other> {
+        Some(Other { post: d.get_object_id("post").ok()?, n: d.get_i64("n").ok().map(|n| n as usize) })
+    }
+}
+
+/// The others' models a post shows (its `others`).
+fn others_of(p: &Document) -> Vec<Other> {
+    p.get_array("others").into_iter().flatten().filter_map(Bson::as_document).filter_map(Other::of).collect()
+}
+
+/// `<elements>` as written checked: its field `others`. What the post
+/// `was` had passes though it's deleted since: an edit isn't refused for
+/// another's deed.
+pub async fn others(written: &[String], was: Option<&Document>) -> Result<Vec<Bson>, String> {
+    let had = was.map(others_of).unwrap_or_default();
+    let own = was.and_then(|w| w.get_object_id("_id").ok());
+    let mut out: Vec<Other> = Vec::new();
+    for s in written {
+        let mut o = Other::read(s).ok_or_else(|| format!("<elements>{s}: a post's id or its address"))?;
+        if let Some((to, _)) = crate::moved::to(o.post).await {
+            o = Other { post: to, n: None };
+        }
+        if Some(o.post) == own {
+            return Err(format!("<elements>{s}: this post itself (its own models are in <files>)"));
+        }
+        if out.contains(&o) {
+            continue;
+        }
+        if !had.contains(&o) {
+            let Ok(Some(p)) = crate::moved::post(o.post).await else { return Err(format!("<elements>{s}: no such post")) };
+            let models: Vec<bool> = of_post(&p).iter().map(|e| e.model.is_some()).collect();
+            if !o.n.map_or(models.contains(&true), |n| models.get(n) == Some(&true)) {
+                return Err(format!("<elements>{s}: no model in it"));
+            }
+        }
+        out.push(o);
+    }
+    // All of a post's: one of them said apart is among them.
+    let whole: Vec<ObjectId> = out.iter().filter(|o| o.n.is_none()).map(|o| o.post).collect();
+    out.retain(|o| o.n.is_none() || !whole.contains(&o.post));
+    if out.len() > OTHERS_MAX {
+        return Err(format!("<elements>: up to {OTHERS_MAX}"));
+    }
+    Ok(out.iter().map(Other::doc).collect())
+}
+
+/// Those for its page, in the order written: each a model as [`json`]
+/// gives it (without its textures: they're picked at its post), and its
+/// `post`, `n` there, `title`, `author` (who made it, else who posted
+/// it), `closed` (its access: closed.rs). A post gone since: none.
+pub async fn others_json(p: &Document) -> Value {
+    use futures_util::StreamExt;
+    let own = p.get_object_id("_id").ok();
+    let list: Vec<Vec<Value>> = futures_util::stream::iter(others_of(p))
+        .map(|o| async move {
+            let Ok(Some(q)) = crate::moved::post(o.post).await else { return Vec::new() };
+            let Some(id) = q.get_object_id("_id").ok().filter(|id| Some(*id) != own) else { return Vec::new() };
+            let credits: Vec<&str> = q.get_array("credits").into_iter().flatten().filter_map(Bson::as_str).collect();
+            let author = match credits.is_empty() {
+                false => json!(credits.join(", ")),
+                true => crate::auth::name_of(q.get_str("author").unwrap_or("")).await.map_or(Value::Null, Value::from),
+            };
+            let Value::Array(all) = json(&q).await else { return Vec::new() };
+            let mut out = Vec::new();
+            for (n, mut e) in all.into_iter().enumerate().filter(|(n, e)| e["model"].is_string() && o.n.is_none_or(|one| one == *n)) {
+                if let Some(e) = e.as_object_mut() {
+                    for k in ["textures", "portrait_textures", "swaps", "paths"] {
+                        e.remove(k);
+                    }
+                }
+                e["closed"] = json!(crate::closed::is(e["model"].as_str().unwrap_or("")).await);
+                (e["post"], e["n"], e["title"], e["author"]) = (json!(id.to_hex()), json!(n), json!(q.get_str("title").ok()), author.clone());
+                out.push(e);
+            }
+            out
+        })
+        .buffered(4)
+        .collect()
+        .await;
+    Value::Array(list.concat())
+}
+
+/// The posts that show the models of the post `id` with their own, newest
+/// first: `[{id, title}]`.
+pub async fn shown_in(id: ObjectId) -> Value {
+    use futures_util::TryStreamExt;
+    let Some(db) = crate::db() else { return json!([]) };
+    let list: Vec<Document> = match db.collection::<Document>("post").find(doc! { "others.post": id, "deleted": { "$exists": false } }).projection(doc! { "title": 1 }).sort(doc! { "_id": -1 }).limit(50).await {
+        Ok(cur) => cur.try_collect().await.unwrap_or_default(),
+        Err(_) => Vec::new(),
+    };
+    json!(list.iter().map(|p| json!({ "id": p.get_object_id("_id").map(|o| o.to_hex()).unwrap_or_default(), "title": p.get_str("title").ok() })).collect::<Vec<_>>())
 }
 
 /// A post's elements for its page: each as it is, and what its models

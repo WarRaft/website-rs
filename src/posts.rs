@@ -31,7 +31,7 @@ fn posts() -> Option<mongodb::Collection<Document>> {
 /// The indexes the queries use (made once at start).
 pub async fn indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
     let c = db.collection::<Document>("post");
-    for keys in [doc! { "tags": 1, "_id": -1 }, doc! { "answers": 1, "_id": 1 }, doc! { "gamepaths": 1, "_id": -1 }, doc! { "replaces": 1, "_id": -1 }, doc! { "element_keys": 1, "_id": -1 }] {
+    for keys in [doc! { "tags": 1, "_id": -1 }, doc! { "answers": 1, "_id": 1 }, doc! { "gamepaths": 1, "_id": -1 }, doc! { "replaces": 1, "_id": -1 }, doc! { "element_keys": 1, "_id": -1 }, doc! { "others.post": 1, "_id": -1 }] {
         c.create_index(mongodb::IndexModel::builder().keys(keys).build()).await?;
     }
     Ok(())
@@ -410,10 +410,13 @@ pub async fn one(req: &Req, id: &str) -> Reply {
     let contents: Vec<String> = crate::series::items(&post).await.into_iter().flatten().map(|i| i.to_hex()).collect();
     let shown = shown(&post, req).await;
     let replaces_keys: Vec<String> = post.get_array("replaces").into_iter().flatten().filter_map(Bson::as_str).map(String::from).collect();
-    let elements = crate::elements::json(&post).await;
+    let (elements, others, shown_in) = tokio::join!(crate::elements::json(&post), crate::elements::others_json(&post), crate::elements::shown_in(id));
     let own = post.get("_id").cloned().unwrap_or(Bson::Null);
     let mut post = to_json(vec![post], &lang).await[0].clone();
     post["elements"] = elements;
+    // Other posts' models shown with them, and the posts showing its own.
+    post["others"] = others;
+    post["shown_in"] = shown_in;
     // Its models (its elements', else its files'): the looks others' posts give them.
     let mut models: Vec<String> = post["elements"].as_array().into_iter().flatten().filter_map(|b| b["model"].as_str().map(String::from)).collect();
     if models.is_empty() {
@@ -981,6 +984,8 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
     let (elements, element_keys) = crate::elements::fields(&m.files).await.map_err(|e| Reply::error(400, &e))?;
     post.insert("elements", elements);
     post.insert("element_keys", element_keys);
+    // Others' models shown with them (`<elements>`).
+    post.insert("others", crate::elements::others(&m.elements, was).await.map_err(|e| Reply::error(400, &e))?);
     post.insert("replaces", replaces);
     post.insert("replaces_posts", replaces_posts);
     post.extend(pictures);
