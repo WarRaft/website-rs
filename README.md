@@ -1410,7 +1410,10 @@ mended: kept, not shown, proposed).
    closed ones never. `POST /api/previews/redo` (`previews`)
    marks every preview to be made again (`preview_stale`; those that
    failed tried again): handed out like those without, the old one shown
-   till its new one comes, then its files gone.
+   till its new one comes, then its files gone. `?portraits=1` only
+   `X_Portrait` models', `?before=<ms>` only those made before it (VS
+   Code's "Remake portrait previews": those seen whole, their backdrop
+   round them, not through their camera).
 
 A post is a model's or a texture's by `<model></model>`,
 `<texture></texture>` (as a map's by `<map></map>`: `kind`, its tag

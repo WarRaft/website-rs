@@ -199,16 +199,50 @@ pub async fn put(req: &Req, key: &str) -> Reply {
     Reply::json(200, "null".into())
 }
 
-/// POST /api/previews/redo (`previews`): every model's preview to be made
-/// again (`preview_stale`; those not made, `preview_failed`, tried again
-/// too): how many are marked, `{marked}`.
+/// Names of portraits' files (`X_Portrait.mdx`), as a regex.
+const PORTRAIT: &str = r"_portrait\.(mdx|mdl)$";
+
+/// Which of `kind`'s previews are made again: those there, or with
+/// `before` (ms) only those made before it (when isn't known: too).
+fn to_redo(keys: Option<&[String]>, before: Option<i64>) -> Document {
+    let mut f = doc! { "kind": "model", "preview": { "$exists": true } };
+    if let Some(k) = keys {
+        f.insert("_id", doc! { "$in": k });
+    }
+    if let Some(ms) = before {
+        f.insert("preview_at", doc! { "$not": { "$gte": DateTime::from_millis(ms) } });
+    }
+    f
+}
+
+/// POST /api/previews/redo?portraits=1&before=<ms> (`previews`): every
+/// model's preview to be made again (`preview_stale`; those not made,
+/// `preview_failed`, tried again too), or portraits' only, or those made
+/// before a time only: how many are marked, `{marked}`.
 pub async fn redo(req: &Req) -> Reply {
     if let Err(r) = crate::roles::need(req, Right::Previews).await {
         return r;
     }
-    let Some(a) = assets() else { return Reply::error(503, "no database") };
-    let marked = a.update_many(doc! { "kind": "model", "preview": { "$exists": true } }, doc! { "$set": { "preview_stale": true } }).await.map_or(0, |r| r.modified_count);
-    let failed = a.update_many(doc! { "kind": "model", "preview_failed": { "$exists": true } }, doc! { "$unset": { "preview_failed": "" } }).await.map_or(0, |r| r.modified_count);
+    let (Some(a), Some(db)) = (assets(), crate::db()) else { return Reply::error(503, "no database") };
+    let before = match req.query("before").map(|b| b.parse::<i64>()) {
+        Some(Err(_)) => return Reply::error(400, "before: milliseconds"),
+        b => b.and_then(Result::ok),
+    };
+    let keys: Option<Vec<String>> = if req.query("portraits").is_some() {
+        let named = doc! { "name": { "$regex": PORTRAIT, "$options": "i" }, "gone": { "$ne": true }, "sha256": { "$exists": true } };
+        match db.collection::<Document>("file").distinct("sha256", named).await {
+            Ok(k) => Some(k.iter().filter_map(|b| b.as_str().map(String::from)).collect()),
+            Err(e) => return Reply::error(500, &e.to_string()),
+        }
+    } else {
+        None
+    };
+    let marked = a.update_many(to_redo(keys.as_deref(), before), doc! { "$set": { "preview_stale": true } }).await.map_or(0, |r| r.modified_count);
+    let mut not_made = doc! { "kind": "model", "preview_failed": { "$exists": true } };
+    if let Some(k) = &keys {
+        not_made.insert("_id", doc! { "$in": k });
+    }
+    let failed = a.update_many(not_made, doc! { "$unset": { "preview_failed": "" } }).await.map_or(0, |r| r.modified_count);
     Reply::json(200, serde_json::json!({ "marked": marked, "failed_again": failed }).to_string())
 }
 
@@ -228,3 +262,7 @@ pub async fn of(keys: &[String]) -> std::collections::HashMap<String, (String, O
     }
     out
 }
+
+#[cfg(test)]
+#[path = "previews.test.rs"]
+mod tests;
