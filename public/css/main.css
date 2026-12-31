@@ -675,7 +675,7 @@ body.has-book {
     color: var(--muted);
 }
 
-.nav .complaints[hidden] {
+.nav :is(.complaints, .found)[hidden] {
     display: none;
 }
 
@@ -3607,6 +3607,26 @@ button.chip {
 
 .asset-links {
     margin-top: var(--gap);
+}
+
+.map-inside details > div {
+    margin-top: 10px;
+}
+
+.file-unknown {
+    margin: 10px 0;
+}
+
+/* Under a text, in line with it. */
+.file-unknown .row,
+.found-tabs.row {
+    flex-wrap: wrap;
+    padding-inline: 0;
+}
+
+.found-tabs button[aria-pressed="true"] {
+    color: var(--link);
+    border-color: var(--link);
 }
 
 .open-code {

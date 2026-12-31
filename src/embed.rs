@@ -49,6 +49,7 @@ fn tr(lang: &str, ru: &'static str) -> &'static str {
         "Пользователи" => ["Users", "用户", "Користувачі"],
         "Уведомления" => ["Notifications", "通知", "Сповіщення"],
         "Правки" => ["Edits", "修改", "Правки"],
+        "Найдено в картах" => ["Found in maps", "地图中发现的", "Знайдено в картах"],
         "Объявления" => ["Declarations", "声明", "Оголошення"],
         "Нативы, функции, типы и глобальные переменные JASS для Warcraft III." => ["JASS natives, functions, types and globals for Warcraft III.", "Warcraft III 的 JASS 原生函数、函数、类型和全局变量。", "Нативи, функції, типи й глобальні змінні JASS для Warcraft III."],
         "Новый пост" => ["New post", "新帖子", "Новий пост"],
@@ -94,7 +95,7 @@ fn site(lang: &str) -> Embed {
 /// What `path` shows (the database asked for posts, tags, users).
 /// The site's pages (public/js/main.mjs's `routes`; those with a part,
 /// its `prefixed`, are [`of`]'s: a test keeps both the same).
-pub const PAGES: [&str; 19] = ["/", "/games", "/maps", "/models", "/textures", "/tags", "/authors", "/users", "/declarations", "/new", "/settings", "/contact", "/complaints", "/admin", "/files", "/notifications", "/proposals", "/link", "/oauth/authorize"];
+pub const PAGES: [&str; 20] = ["/", "/games", "/maps", "/models", "/textures", "/tags", "/authors", "/users", "/declarations", "/new", "/settings", "/contact", "/complaints", "/admin", "/files", "/notifications", "/proposals", "/found", "/link", "/oauth/authorize"];
 
 /// What `path` shows, and whether it's a page at all (else the SPA says
 /// "not found", and the answer is 404: no address of nothing kept by
@@ -119,6 +120,7 @@ pub async fn of(path: &str, req: &Req) -> (Embed, bool) {
         "/contact" => Some(page(tr(lang, "Написать нам"), tr(lang, "Претензия, вопрос или сообщение об ошибке: без регистрации."))),
         "/notifications" => Some(page(tr(lang, "Уведомления"), "")),
         "/proposals" => Some(page(tr(lang, "Правки"), "")),
+        "/found" => Some(page(tr(lang, "Найдено в картах"), "")),
         _ => {
             if PAGES.contains(&path) {
                 Some(site(lang))
@@ -135,6 +137,8 @@ pub async fn of(path: &str, req: &Req) -> (Embed, bool) {
                 Some(page(&name, &tr(lang, "Посты и файлы {name} на WarRaft.").replace("{name}", &name)))
             } else if let Some(key) = path.strip_prefix("/texture/") {
                 crate::texture::shown(key).await.map(|(name, image)| Embed { image, ..page(&name, tr(lang, "Текстуры Warcraft III.")) })
+            } else if let Some(key) = path.strip_prefix("/model/") {
+                crate::map_files::shown_model(key).await.map(|(name, image)| Embed { image, ..page(&name, tr(lang, "Модели Warcraft III.")) })
             } else {
                 None
             }

@@ -423,6 +423,11 @@ pub async fn one(req: &Req, id: &str) -> Reply {
         models = post["files"].as_array().into_iter().flatten().filter(|f| f["slots"].is_array()).filter_map(|f| f["asset"].as_str().map(String::from)).collect();
     }
     post["looks"] = json!(crate::packs::looks(&models, &own).await);
+    // The maps with its models in them (of a post of none, its textures: map_files.rs).
+    let of_models = |f: &&Value| f["slots"].is_array();
+    let its: Vec<&Value> = post["files"].as_array().into_iter().flatten().filter(|f| f["asset"].is_string()).collect();
+    let its: Vec<String> = its.iter().copied().filter(|f| of_models(f) || !its.iter().any(of_models)).filter_map(|f| f["asset"].as_str().map(String::from)).chain(models.iter().cloned()).collect();
+    post["in_maps"] = json!(crate::map_files::maps_with(&its, &lang).await);
     // A model's textures, a texture's models (assets.rs): shown under it.
     let keys: Vec<String> = post["files"].as_array().into_iter().flatten().filter_map(|f| f["asset"].as_str().map(String::from)).collect();
     match post["tags"].as_array().map(|t| t.iter().any(|t| t["id"] == "model")).zip(post["tags"].as_array().map(|t| t.iter().any(|t| t["id"] == "texture"))) {

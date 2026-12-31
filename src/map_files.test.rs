@@ -1,0 +1,44 @@
+use super::*;
+
+#[test]
+fn called_by_its_path_there() {
+    let key = "0123456789abcdef".repeat(4);
+    assert_eq!(file_name("war3mapImported\\Ogre.mdl", &key, "mdx"), "Ogre.mdx");
+    assert_eq!(file_name("a/b.c.tga", &key, "blp"), "b.c.blp");
+    assert_eq!(file_name("", &key, "mdx"), "0123456789ab.mdx");
+    assert_eq!(file_name("x\\.blp", &key, "blp"), "0123456789ab.blp");
+}
+
+#[test]
+fn greyed_buttons() {
+    for p in ["ReplaceableTextures\\CommandButtonsDisabled\\x.blp", "DISBTNOgre.blp", "a\\dispasX.tga"] {
+        assert!(greyed(p), "{p}");
+    }
+    for p in ["ReplaceableTextures\\CommandButtons\\BTNx.blp", "disk.blp", "Distortion.blp", ""] {
+        assert!(!greyed(p), "{p}");
+    }
+}
+
+#[test]
+fn a_post_of_a_model_needs_all_it_wears() {
+    let file = |key: &str, kind: &str, path: &str, wears: &[&str]| {
+        let slots: Vec<Bson> = wears.iter().enumerate().map(|(i, k)| Bson::Document(doc! { "slot": i.to_string(), "name": "", "key": *k })).collect();
+        doc! { "key": key, "kind": kind, "path": path, "slots": slots }
+    };
+    let mut game = file("game", "texture", "Textures\\gutz.blp", &[]);
+    game.insert("game", true);
+    let files = [
+        file("other", "model", "Other.mdx", &["skin"]),
+        file("m", "model", "Units\\Ogre.mdx", &["skin", "game", "thrown", "nowhere"]),
+        file("face", "model", "units\\OGRE_portrait.mdx", &["face skin"]),
+        file("skin", "texture", "Skin.blp", &[]),
+        file("face skin", "texture", "Face.blp", &[]),
+        file("thrown", "model", "Axe.mdx", &["axe skin", "m"]),
+        file("axe skin", "texture", "Axe.blp", &[]),
+        game,
+    ];
+    let of = |key: &str| needed(&files, key).iter().map(|f| f.get_str("key").unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(of("m"), ["m", "face", "skin", "thrown", "face skin", "axe skin"]);
+    assert_eq!(of("skin"), ["skin"]);
+    assert!(of("not there").is_empty());
+}

@@ -41,10 +41,12 @@ pub enum Right {
     Reports,
     /// Models' previews made and sent (previews.rs).
     Previews,
+    /// What only maps have (map_files.rs) all seen, posts made of it.
+    MapFiles,
 }
 
 /// Every right and its name (the pages', the database's).
-pub const RIGHTS: &[(Right, &str)] = &[(Right::DeletePosts, "delete_posts"), (Right::Tags, "tags"), (Right::PostTags, "post_tags"), (Right::Authors, "authors"), (Right::Files, "files"), (Right::Limits, "limits"), (Right::Translations, "translations"), (Right::Edits, "edits"), (Right::GameFiles, "game_files"), (Right::Reports, "reports"), (Right::Previews, "previews")];
+pub const RIGHTS: &[(Right, &str)] = &[(Right::DeletePosts, "delete_posts"), (Right::Tags, "tags"), (Right::PostTags, "post_tags"), (Right::Authors, "authors"), (Right::Files, "files"), (Right::Limits, "limits"), (Right::Translations, "translations"), (Right::Edits, "edits"), (Right::GameFiles, "game_files"), (Right::Reports, "reports"), (Right::Previews, "previews"), (Right::MapFiles, "map_files")];
 
 pub struct User {
     pub id: String,
@@ -55,9 +57,9 @@ pub struct User {
 }
 
 impl User {
-    /// (Complaints: any superadmin's too, with no token of it.)
+    /// (Complaints and maps' files: any superadmin's too, with no token of it.)
     pub fn can(&self, right: Right) -> bool {
-        (self.superadmin && right == Right::Reports) || RIGHTS.iter().any(|(r, n)| *r == right && self.rights.iter().any(|h| h == n))
+        (self.superadmin && matches!(right, Right::Reports | Right::MapFiles)) || RIGHTS.iter().any(|(r, n)| *r == right && self.rights.iter().any(|h| h == n))
     }
 
     /// Their rights' names, for the pages.

@@ -9,6 +9,7 @@ import {icon} from '../icons.mjs'
 import {size} from './files.mjs'
 import {credits, fileCard, post, replacing, tile, usedBy} from './posts.mjs'
 import {notFound} from './stub.mjs'
+import {assetTile, inMaps, unknown} from './found.mjs'
 
 export async function texture(main, key) {
     let x
@@ -33,8 +34,10 @@ export async function texture(main, key) {
         x.paths.length ? h('p.text-muted.texture-paths', {}, ...x.paths.map(p => h('code', {}, p))) : null,
         h('div.files', {}, x.file
             ? fileCard(x.file.name, [size(x.file.size)], x.file.url)
-            : x.closed ? fileCard(x.name, [tr('доступ закрыт')]) : x.game ? fileCard(x.name, [tr('файл игры — только просмотр')]) : null),
-        usedBy(x),
+            : x.closed ? fileCard(x.name, [tr('доступ закрыт')]) : x.game ? fileCard(x.name, [tr('файл игры — только просмотр')]) : x.only ? unknown(x) : null),
+        x.used_by.length || !x.maps.length ? usedBy(x) : null,
+        x.worn_in.length ? section(tr(x.used_by.length ? 'Модели из карт' : 'Где используется'), h('div.tiles.small', {}, ...x.worn_in.map(a => assetTile(a)))) : null,
+        inMaps(x.maps),
         ...replacing(x),
         others.length ? section(tr('Посты с этой текстурой'), h('div.tiles.small', {}, ...others.map(p => tile(p)))) : null,
         x.alike.length ? section(tr('Похожие'), h('div.tiles.small', {}, ...x.alike.map(a => h('a.tile', {href: `/texture/${a.key}`},

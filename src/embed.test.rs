@@ -54,5 +54,5 @@ fn the_pages_are_the_spas() {
     };
     assert_eq!(keys("const routes = {"), PAGES);
     // Those `of` reads a part of.
-    assert_eq!(keys("const prefixed = {"), ["/t/", "/post/", "/u/", "/authors/", "/texture/"]);
+    assert_eq!(keys("const prefixed = {"), ["/t/", "/post/", "/u/", "/authors/", "/texture/", "/model/"]);
 }

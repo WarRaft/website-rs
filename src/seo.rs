@@ -26,7 +26,7 @@ pub fn without_www(method: &hyper::Method, host: &str, path: &str) -> Option<Str
 }
 
 /// Pages with nothing for a search: a user's own, the sign-in's.
-const OWN: [&str; 9] = ["/new", "/settings", "/complaints", "/admin", "/files", "/notifications", "/proposals", "/link", "/oauth/authorize"];
+const OWN: [&str; 10] = ["/new", "/settings", "/complaints", "/admin", "/files", "/notifications", "/proposals", "/found", "/link", "/oauth/authorize"];
 
 /// The head's tags for search engines alone: a page's one address (no
 /// query, no `/` at the end; a post's history is its post's), or that it
@@ -36,8 +36,8 @@ pub fn index_tags(origin: &str, path: &str, page: bool) -> String {
     if !page {
         return String::new();
     }
-    // (A texture's page: its picture and links, no words of its own.)
-    if OWN.contains(&path) || path.starts_with("/texture/") {
+    // (A texture's page, a model's of no post: its picture and links, no words of its own.)
+    if OWN.contains(&path) || path.starts_with("/texture/") || path.starts_with("/model/") {
         return "\n    <meta name=\"robots\" content=\"noindex\">".into();
     }
     let path = if path.starts_with("/post/") { path.strip_suffix("/history").unwrap_or(path) } else { path };

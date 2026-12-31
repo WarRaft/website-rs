@@ -35,6 +35,8 @@ export async function account(box) {
         badge.textContent = n > 99 ? '99+' : String(n)
         link.setAttribute('aria-label', n ? `${user.name} · ${t('Уведомления: {n} новых', {n})}` : user.name)
     }
+    // What only maps have (src/map_files.rs), for who makes posts of it.
+    document.querySelector('.nav .found').hidden = !user.rights?.includes('map_files')
     // Complaints (src/reports.rs), for who sees them: how many are open.
     const complaints = document.querySelector('.nav .complaints')
     const waiting = n => {

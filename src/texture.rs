@@ -22,12 +22,13 @@ fn name(game: Option<&str>, upload: Option<&str>, asked: Option<&str>) -> Option
 }
 
 /// Each path once, whatever its case, the first [`PATHS`].
-fn once(paths: impl Iterator<Item = String>) -> Vec<String> {
+pub fn once(paths: impl Iterator<Item = String>) -> Vec<String> {
     let mut seen = std::collections::HashSet::new();
     paths.filter(|p| !p.is_empty() && seen.insert(p.replace('/', "\\").to_lowercase())).take(PATHS).collect()
 }
 
-/// The paths the models' uploads ask for the texture `key` by (one
+/// The paths the models' uploads ask for the texture `key` by, then those
+/// maps have it at (one
 /// written by its key is no name).
 async fn asked(key: &str) -> Vec<String> {
     use futures_util::TryStreamExt;
@@ -36,7 +37,8 @@ async fn asked(key: &str) -> Vec<String> {
         Ok(cur) => cur.try_collect().await.unwrap_or_default(),
         Err(_) => Vec::new(),
     };
-    once(found.iter().flat_map(crate::assets::slots_of).filter(|s| s.key.as_deref() == Some(key)).map(|s| s.name).filter(|n| !n.rsplit_once('.').is_some_and(|(stem, _)| crate::files::is_sha(stem))))
+    let maps = crate::map_files::paths(key).await;
+    once(found.iter().flat_map(crate::assets::slots_of).filter(|s| s.key.as_deref() == Some(key)).map(|s| s.name).chain(maps).filter(|n| !n.rsplit_once('.').is_some_and(|(stem, _)| crate::files::is_sha(stem))))
 }
 
 /// What each texture of `keys` is called ([`name`]; the paths models ask by aside).
@@ -65,8 +67,11 @@ pub async fn shown(key: &str) -> Option<(String, Option<String>)> {
 
 /// GET /api/textures/<key>: `{key, name, width, height, picture, paths,
 /// game, closed, file, own, credits, posts, used_by, replaced_by,
-/// alike}`. `own`: the post that's its alone (the page leads there);
-/// `file`: to download (null: the game's, or its access closed);
+/// alike, maps, worn_in, only, take}`. `own`: the post that's its alone (the page leads there);
+/// `file`: to download (null: the game's, its access closed, or `only`
+/// maps have it: map_files.rs); `maps`: tiles of those that have it,
+/// `worn_in` of their models wearing it that are in no post;
+/// `take`: the asker may make a post of it;
 /// `posts`: those it came with, tiles; `alike`: textures, `{key, name,
 /// picture, score}`.
 pub async fn one(req: &Req, key: &str) -> Reply {
@@ -91,10 +96,12 @@ pub async fn one(req: &Req, key: &str) -> Reply {
     let game = crate::game_files::path(key);
     let is_game = game.is_some() || crate::files::is_game(key).await;
     let closed = crate::closed::is(key).await;
+    let lang = crate::tags::lang(req);
+    let (only, maps, worn_in) = tokio::join!(crate::map_files::only(key), crate::map_files::maps_with(&keys, &lang), crate::map_files::worn_in(key));
     let (paths, used_by, mut can, found, picture) = tokio::join!(asked(key), crate::assets::models_using(&keys), crate::assets::replacements(&keys), crate::assets::alike_of(key), crate::assets::texture_url(key));
     let paths = once(game.map(String::from).into_iter().chain(paths));
     let called = name(game, files.first().and_then(|f| f.get_str("name").ok()), paths.first().map(String::as_str)).unwrap_or_else(|| key[..12].into());
-    let file = match ids.first().filter(|_| !is_game && !closed) {
+    let file = match ids.first().filter(|_| !is_game && !closed && !only) {
         Some(id) => crate::files::json_of(&[Bson::String(id.to_string())]).await.into_iter().next().map(|f| json!({ "url": f["url"], "name": f["name"], "size": f["size"] })),
         None => None,
     };
@@ -106,7 +113,7 @@ pub async fn one(req: &Req, key: &str) -> Reply {
         alike.push(json!({ "key": k, "name": called_like.get(k), "picture": crate::assets::texture_url(k).await, "score": a["score"] }));
     }
     let oids: Vec<_> = posts.iter().filter_map(|p| p.get_object_id("_id").ok()).collect();
-    let mut tiles = crate::posts::tiles(&oids, &crate::tags::lang(req)).await;
+    let mut tiles = crate::posts::tiles(&oids, &lang).await;
     let posts_json: Vec<Value> = posts
         .iter()
         .map(|p| {
@@ -120,6 +127,7 @@ pub async fn one(req: &Req, key: &str) -> Reply {
         "key": key, "name": called, "width": record.get_i64("width").ok(), "height": record.get_i64("height").ok(), "picture": picture,
         "paths": paths, "game": is_game, "closed": closed, "file": file, "own": own, "credits": credits, "posts": posts_json,
         "used_by": used_by, "replaced_by": can.remove(key).unwrap_or_default(), "alike": alike,
+        "maps": maps, "worn_in": worn_in, "only": only, "take": only && !closed && crate::map_files::may(req).await,
     });
     Reply::json(200, v.to_string())
 }

@@ -13,7 +13,8 @@
 //! game has their files, `gamepath`) and users' (`model`: the model with
 //! its textures' paths written in, `textures`: each one's path and key,
 //! downloaded beside it, the game's from the maker's game). Closed ones
-//! (closed.rs) aren't handed out.
+//! (closed.rs) aren't handed out. Those only maps have (map_files.rs)
+//! after all the posts': `post` null, their bytes lent for the while.
 //!
 //! A post's own (`?post=<id>`, as a model is published: wc3-mcp's
 //! `warraft_previews` after `create_post`): its models without one, for
@@ -79,7 +80,7 @@ pub async fn claim(req: &Req) -> Reply {
             Some(keys) => f.insert("_id", doc! { "$in": keys, "$nin": &shut }),
             None => f.insert("_id", doc! { "$nin": &shut }),
         };
-        let got = a.find_one_and_update(f, doc! { "$set": { "claimed": { "by": &me.id, "at": DateTime::now() } } }).await;
+        let got = a.find_one_and_update(f, doc! { "$set": { "claimed": { "by": &me.id, "at": DateTime::now() } } }).sort(doc! { "from_map": 1 }).await;
         let Ok(Some(asset)) = got else { break };
         let Ok(key) = asset.get_str("_id") else { continue };
         match post_of(key).await {
@@ -107,18 +108,24 @@ async fn models_of(p: &Document) -> Vec<String> {
     keys
 }
 
-/// The model `key` as a maker draws it: its post (none: not drawn), its
-/// name; the game's its path in the game, a user's where its bytes are
+/// The model `key` as a maker draws it: its post (none: a map's; in no
+/// map either: not drawn), its name; the game's its path in the game, a user's where its bytes are
 /// (with its textures' paths written in, assets.rs `given`) and its
 /// textures' (the game's: in the maker's game).
 async fn post_of(key: &str) -> Option<serde_json::Value> {
-    let (post, ..) = crate::assets::posts_of(&[key.to_string()]).await.remove(key)?;
+    let post = crate::assets::posts_of(&[key.to_string()]).await.remove(key).map(|p| p.0);
+    if post.is_none() && !crate::map_files::has(key).await {
+        return None;
+    }
     let name = crate::files::of_shas(&[key.to_string()]).await.first().and_then(|f| f.get_str("name").ok().map(String::from)).unwrap_or_else(|| format!("{key}.mdx"));
     if let Some(path) = crate::game_files::path(key) {
         return Some(serde_json::json!({ "key": key, "post": post, "name": name, "gamepath": path }));
     }
-    let textures: Vec<serde_json::Value> = crate::elements::usual(key)
-        .await
+    let worn = crate::elements::usual(key).await;
+    if post.is_none() {
+        crate::map_files::lend(std::iter::once(key.to_string()).chain(worn.iter().filter_map(|s| s.key.clone())));
+    }
+    let textures: Vec<serde_json::Value> = worn
         .iter()
         .filter_map(|s| {
             let k = s.key.as_deref()?;

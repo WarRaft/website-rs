@@ -1,5 +1,6 @@
 // Posts: lists by tags, a post with what it answers and its answers, a
 // new post, every tag.
+import {inMaps, insideOf} from './found.mjs'
 import {platformBar} from '../platforms.mjs'
 import {icon} from '../icons.mjs'
 import {listHead, chips} from '../list-head.mjs'
@@ -774,6 +775,8 @@ export async function post(main, id) {
         ...replacing(p),
         alikeOf(p),
         p.tags.length ? h('div.tags', {}, ...p.tags.map(t => tagLink([t]))) : null,
+        inMaps(p.in_maps),
+        insideOf(p),
         shownIn(p),
         usedIn(p),
         (p.text?.length ?? 0) > LONG ? replyFoot(user, () => replyUnder(head, p.id, 0)) : null)
@@ -885,6 +888,12 @@ export async function newPost(main) {
         } catch (e) {
             main.append(h('p.text-muted', {}, tr('Не загрузилось: {e}', {e: e.message})))
         }
+    }
+    // Files taken out of a map (found.mjs): a post of them begun.
+    const taken = q.get('files')?.split(',').filter(f => /^[A-Za-z0-9]{11}$/.test(f))
+    if (taken?.length) {
+        const kind = q.get('kind') === 'texture' ? 'texture' : 'model'
+        start = `<title>${(q.get('title') ?? '').replace(/[<>]/g, '')}</title>\n<${kind}></${kind}>\n<files>${taken.join(' ')}</files>\n<author></author>\n<tags></tags>\n\n`
     }
     main.append(composer({
         start,

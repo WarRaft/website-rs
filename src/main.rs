@@ -6,6 +6,8 @@ mod bots;
 mod chat;
 mod closed;
 mod hidden;
+mod map_files;
+mod map_read;
 mod maps;
 mod code;
 mod derived;
@@ -148,6 +150,10 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
     match (&req.method, path) {
         (&Method::GET, "games") => games::list(),
         (&Method::GET, "maps") => maps::list(req).await,
+        (&Method::GET, p) if p.starts_with("maps/") && p.ends_with("/files") => map_files::of_map(req, &p["maps/".len()..p.len() - "/files".len()]).await,
+        (&Method::GET, p) if p.starts_with("models/") => map_files::model(req, &p["models/".len()..]).await,
+        (&Method::GET, "found") => map_files::found(req).await,
+        (&Method::POST, p) if p.starts_with("found/") && p.ends_with("/take") && json => map_files::take(req, &p["found/".len()..p.len() - "/take".len()]).await,
         (&Method::GET, "chat") => chat::lines(req).await,
         (&Method::POST, "chat") if json => chat::say(req).await,
         (&Method::POST, "games") if json => games::create(req).await,
@@ -258,6 +264,18 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    // `warraft read-map <map> <folder>`: a map's files read (map_read.rs),
+    // in a process of its own, and nothing else of the site.
+    let args: Vec<String> = std::env::args().collect();
+    if let [_, what, map, out] = args.as_slice()
+        && what == "read-map"
+    {
+        if let Err(e) = map_read::main(map, out) {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     // One TLS provider for reqwest, the gateway's WebSocket and Mongo.
     rustls::crypto::aws_lc_rs::default_provider().install_default().expect("the TLS provider");
 
@@ -266,7 +284,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let db = mongodb::Client::with_uri_str(&url).await?.database(&name);
         // `warraft new-bot <name>`: a bot of the site made, its token said
         // (new-bot.sh; then nothing else).
-        let args: Vec<String> = std::env::args().collect();
         if args.get(1).map(String::as_str) == Some("new-bot") {
             let name = args[2..].join(" ");
             let (id, token) = bots::make(&db, &name, None).await?;
@@ -292,6 +309,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         said("tags' index", tags::indexes(&db).await);
         said("files' indexes", files::indexes(&db).await);
         said("assets' indexes", assets::indexes(&db).await);
+        said("maps' files' indexes", map_files::indexes(&db).await);
         said("reports' indexes", reports::indexes(&db).await);
         said("closed files' indexes", closed::indexes(&db).await);
         said("notifications' indexes", notify::indexes(&db).await);
@@ -313,6 +331,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         // Last: after every migration, the collections as they are now.
         said("schema", schema::ensure(&db).await);
         tokio::spawn(files::repair());
+        tokio::spawn(map_files::work());
         // The text search made from the posts (in memory), then kept in step.
         tokio::spawn(search::start());
         tokio::spawn(history::sweep());

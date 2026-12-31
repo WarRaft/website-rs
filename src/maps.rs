@@ -142,12 +142,14 @@ pub async fn refresh(id: ObjectId) {
     if let Err(e) = r {
         eprintln!("[maps] {id}: {e}");
     }
+    crate::map_files::wake();
 }
 
 /// After a post's written (made, edited, deleted, restored): its row, and
 /// those of the maps it answers (a version of one).
 pub async fn touched(id: ObjectId, answers: &[ObjectId]) {
     refresh(id).await;
+    crate::map_files::posted(id).await;
     for a in answers {
         refresh(*a).await;
     }
@@ -166,6 +168,7 @@ async fn row_of(id: ObjectId, post: &Document) -> Option<Document> {
     };
     let file_id = file["id"].as_str()?.to_string();
     let info = info(&file_id).await;
+    let sha = crate::files::by_ids(std::slice::from_ref(&file_id)).await.first().and_then(|f| f.get_str("sha256").ok().map(String::from));
     // The pictures' addresses.
     let pics: Vec<Bson> = ["preview", "minimap"].iter().filter_map(|k| post.get_str(k).ok().map(|s| Bson::String(s.into()))).collect();
     let pics = crate::files::json_of(&pics).await;
@@ -181,6 +184,7 @@ async fn row_of(id: ObjectId, post: &Document) -> Option<Document> {
         "preview": url("preview"),
         "minimap": url("minimap"),
         "file": &file_id,
+        "sha": sha,
         "file_name": s(&file["name"]),
         "size": file["size"].as_i64().unwrap_or(0),
         "version": file["version"].as_str(),

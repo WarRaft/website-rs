@@ -1055,6 +1055,38 @@ Where "Decided" or "Steps" below say otherwise, what's here is meant.
   other is left and said. To be deleted once warraft.org has been through
   it. A post's history keeps its old texts as they were.
 
+**Maps' files** (map_files.rs, map_read.rs)
+
+- **A worker reads each map's newest file once** and knows its models and
+  textures by the same keys, so whatever several maps have, or a post
+  too, is one file on the disk. No post is made of them.
+- **What only maps have** is the site's (`kept`, in nobody's limit; the
+  worker leaves people the last tenth of the server's space), its asset
+  marked `from_map` till it's in a post (the post deleted: again). It's there while a map has
+  it: the last map deleted (or its newer version without it), it goes by
+  the sweep.
+- **Its author isn't known, so it's shown and not given:** `/model/<key>`,
+  `/texture/<key>`, the viewer; its bytes are answered 403. Who has the
+  right `map_files` (any superadmin) has `/found`, all of them, those in
+  the most maps first, and "make a post" of one: files of theirs with
+  its portrait and all it wears there (`POST /api/found/<key>/take`), in
+  nobody's limit.
+- **Published, it's tied to its maps by itself:** nothing is written
+  anywhere, a post's `in_maps` and a map's `GET /api/maps/<post>/files`
+  ask by the keys. A model is one whatever it's dressed in, so another
+  dress of it finds the same maps. One changed by a tool (an optimizer)
+  is another model: only "alike" finds it.
+- **The archive is read in a process of its own** (`warraft read-map`,
+  its time, memory and environment limited): maps are broken on purpose
+  by protectors, and one that hangs or crashes must not take the site
+  along. One that can't be read is kept as `failed`, with why, till the
+  reader's number (`V`) changes. Names a protected map doesn't list are
+  recovered (storm-rs `names`).
+- **Previews** of such models are handed out after all the posts'
+  (previews.rs), their bytes lent to the maker for the while.
+- Measured on 16 maps (2026-12-31): 8,700 files, 321 MB; the biggest
+  (103 MB) takes 14 s and 300 MB of memory to read.
+
 **An interface: `war3skins.txt`** (next)
 
 The game's interface pictures aren't at fixed paths: a frame asks for a

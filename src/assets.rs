@@ -244,6 +244,9 @@ pub async fn serve(key: &str) -> crate::http::Reply {
     if record(key).await.is_none() {
         return none();
     }
+    if crate::map_files::shut(key).await {
+        return crate::map_files::reply();
+    }
     let Ok(file) = tokio::fs::File::open(crate::files::path_of(key)).await else { return none() };
     let len = file.metadata().await.map(|m| m.len()).unwrap_or(0);
     Reply::file("application/octet-stream", file, len)
@@ -266,6 +269,9 @@ pub async fn serve_given(key: &str) -> crate::http::Reply {
     }
     if crate::closed::is(key).await {
         return crate::closed::reply();
+    }
+    if crate::map_files::shut(key).await {
+        return crate::map_files::reply();
     }
     let slots = crate::elements::usual(key).await;
     let at = crate::files::path_of(key);
@@ -578,8 +584,14 @@ pub async fn worn_by(key: &str) -> usize {
 /// deleted one's that may be restored, a model's upload, a map whose
 /// `assets.bni` names it while its bytes are here: files.rs
 /// `map_assets`): its bytes stay though nobody's file has them (files.rs
-/// `drop_empty`). Gone with the last of them.
+/// `drop_empty`). Gone with the last of them. A map that has it in itself
+/// (map_files.rs) holds it too.
 pub async fn used(key: &str) -> bool {
+    crate::map_files::has(key).await || used_by_posts(key).await
+}
+
+/// [`used`], but by what's in maps' archives.
+pub async fn used_by_posts(key: &str) -> bool {
     let Some(db) = crate::db() else { return true };
     for (c, filter) in [
         ("post", doc! { "element_keys": key }),
@@ -622,6 +634,15 @@ pub async fn keep(record: Document) -> bool {
     }
     update.insert("$setOnInsert", record);
     c.update_one(doc! { "_id": id }, update).upsert(true).await.is_ok()
+}
+
+/// The assets `keys` known only from maps (map_files.rs), or in a post now.
+pub async fn from_map(keys: &[String], is: bool) {
+    let Some(c) = assets().filter(|_| !keys.is_empty()) else { return };
+    let (now, set) = if is { (doc! { "$ne": true }, doc! { "$set": { "from_map": true } }) } else { (doc! { "$exists": true }, doc! { "$unset": { "from_map": "" } }) };
+    if let Err(e) = c.update_many(doc! { "_id": { "$in": keys }, "from_map": now }, set).await {
+        eprintln!("[assets] from maps: {e}");
+    }
 }
 
 /// Its blob gone: its record too.
@@ -712,19 +733,24 @@ fn likeness(a: &std::collections::HashSet<&str>, b: &std::collections::HashSet<&
 /// own got a 429.
 pub async fn alike(req: &crate::http::Req, id: &str) -> crate::http::Reply {
     use crate::http::Reply;
-    use futures_util::StreamExt;
     let Ok(oid) = mongodb::bson::oid::ObjectId::parse_str(id) else { return Reply::error(404, "no such post") };
     let Ok(Some(p)) = crate::moved::post(oid).await else { return Reply::error(404, "no such post") };
     let files: Vec<String> = p.get_array("files").into_iter().flatten().filter_map(Bson::as_str).map(String::from).collect();
     let mut keys: Vec<String> = crate::files::by_ids(&files).await.iter().filter(|f| f.get_str("as") == Ok("asset")).filter_map(|f| f.get_str("sha256").ok().map(String::from)).collect();
     keys.sort();
     keys.dedup();
-    let lists: Vec<Vec<serde_json::Value>> = futures_util::stream::iter(keys).map(|k| async move { alike_of(&k).await }).buffered(4).collect().await;
     let own = p.get_object_id("_id").map(|o| o.to_hex()).unwrap_or_default();
-    let mut found = by_post(lists.concat(), &own);
+    Reply::json(200, serde_json::Value::Array(alike_tiles(&keys, &own, &crate::tags::lang(req)).await).to_string())
+}
+
+/// The posts with assets like `keys` ([`alike`]'s), but the post `own`.
+pub async fn alike_tiles(keys: &[String], own: &str, lang: &str) -> Vec<serde_json::Value> {
+    use futures_util::StreamExt;
+    let lists: Vec<Vec<serde_json::Value>> = futures_util::stream::iter(keys.to_vec()).map(|k| async move { alike_of(&k).await }).buffered(4).collect().await;
+    let mut found = by_post(lists.concat(), own);
     found.truncate(ALIKE_POSTS);
     let ids: Vec<_> = found.iter().filter_map(|q| mongodb::bson::oid::ObjectId::parse_str(q["id"].as_str()?).ok()).collect();
-    let mut tiles = crate::posts::tiles(&ids, &crate::tags::lang(req)).await;
+    let mut tiles = crate::posts::tiles(&ids, lang).await;
     for q in &mut found {
         if let Some(serde_json::Value::Object(t)) = q["id"].as_str().and_then(|id| tiles.remove(id))
             && let Some(q) = q.as_object_mut()
@@ -732,7 +758,7 @@ pub async fn alike(req: &crate::http::Req, id: &str) -> crate::http::Reply {
             q.extend(t);
         }
     }
-    Reply::json(200, serde_json::Value::Array(found).to_string())
+    found
 }
 
 /// The posts of the assets `found` ([`alike_of`]'s), but `own`: each once,
@@ -757,7 +783,8 @@ fn by_post(found: Vec<serde_json::Value>, own: &str) -> Vec<serde_json::Value> {
 /// models by the parts they share ([`likeness`], at least
 /// [`MODEL_ALIKE`]), textures by their pictures
 /// ([`textures_alike`]). Each `{key, kind, score, posts}`: `posts` those with an upload
-/// of it (`{id, title}`, newest first; an asset in none left out).
+/// of it (`{id, title}`, newest first; an asset in none left out, those
+/// only maps have not looked at: `from_map`).
 pub async fn alike_of(key: &str) -> Vec<serde_json::Value> {
     use futures_util::TryStreamExt;
     let Some(c) = assets() else { return Vec::new() };
@@ -768,7 +795,7 @@ pub async fn alike_of(key: &str) -> Vec<serde_json::Value> {
             let mine: Vec<String> = me.get_array("parts").map(|a| a.iter().filter_map(Bson::as_str).map(String::from).collect()).unwrap_or_default();
             let telling: Vec<&String> = mine.iter().filter(|p| weight(p) >= TELLING).collect();
             let pipeline = vec![
-                doc! { "$match": { "parts": { "$in": &telling }, "_id": { "$ne": key } } },
+                doc! { "$match": { "parts": { "$in": &telling }, "_id": { "$ne": key }, "from_map": { "$ne": true } } },
                 doc! { "$project": { "parts": 1, "shared": { "$size": { "$setIntersection": ["$parts", &telling] } } } },
                 doc! { "$sort": { "shared": -1 } },
                 doc! { "$limit": 500 },
@@ -786,7 +813,7 @@ pub async fn alike_of(key: &str) -> Vec<serde_json::Value> {
             }
         }
         "texture" => {
-            let list: Vec<Document> = match c.find(doc! { "kind": "texture", "_id": { "$ne": key } }).projection(doc! { "light": 1, "alpha": 1, "small": 1, "width": 1, "height": 1 }).await {
+            let list: Vec<Document> = match c.find(doc! { "kind": "texture", "_id": { "$ne": key }, "from_map": { "$ne": true } }).projection(doc! { "light": 1, "alpha": 1, "small": 1, "width": 1, "height": 1 }).await {
                 Ok(cur) => cur.try_collect().await.unwrap_or_default(),
                 Err(_) => Vec::new(),
             };

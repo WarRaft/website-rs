@@ -260,13 +260,14 @@ pub async fn usual(key: &str) -> Vec<Slot> {
     uploaded(key).await
 }
 
-/// What the model `key` was uploaded in: the game's own first.
+/// What the model `key` was uploaded in: the game's own first; nobody's
+/// upload, as a map has it (map_files.rs).
 pub async fn uploaded(key: &str) -> Vec<Slot> {
     let Some(db) = crate::db() else { return Vec::new() };
-    let uploads = doc! { "sha256": key, "as": "asset", "gone": { "$ne": true }, "uploading": { "$ne": true } };
+    let uploads = doc! { "sha256": key, "as": "asset", "gone": { "$ne": true }, "uploading": { "$ne": true }, "kept": { "$ne": true } };
     match db.collection::<Document>("file").find_one(uploads).sort(doc! { "game": -1, "created": 1 }).await {
         Ok(Some(f)) => crate::assets::slots_of(&f),
-        _ => Vec::new(),
+        _ => crate::map_files::worn(key).await,
     }
 }
 

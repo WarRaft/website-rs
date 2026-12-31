@@ -1,0 +1,192 @@
+//! A map's models and textures read out of its archive (map_files.rs), in
+//! a process of its own: `warraft read-map <map> <folder>`. Archives come
+//! from anyone, many of them broken on purpose by a protector: one that
+//! hangs, eats the memory or crashes takes this process with it, never
+//! the site.
+//!
+//! Files without a name (a protected map's) are found from what the map
+//! itself mentions (storm-rs `names`), and those left are known by what's
+//! in them: a model and a BLP say so in their first bytes. What a model
+//! asks for is looked for as the game does: in the map, then in the game.
+//!
+//! Into the folder go the bytes of each asset once, by its key, and
+//! [`LIST`]: `{files, made, unread, lost}`. `files` each file of the map:
+//! `{path, key, kind, game, slots}` (no `path`: its name isn't known;
+//! `slots` a model's); `made` each asset's record (assets.rs), its size;
+//! `unread` those that aren't what their names say; `lost` how many files
+//! nobody knows what they are.
+
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+
+use mongodb::bson::{Bson, Document, doc};
+use storm_rs::MpqArchive;
+
+use crate::assets::{Made, Slot};
+
+/// What was read, in the folder.
+pub const LIST: &str = "list.bson";
+/// The most files taken of a map, and their bytes.
+const FILES_MAX: usize = 20_000;
+const BYTES_MAX: u64 = 1024 * 1024 * 1024;
+/// The longest path kept, in characters (Storm's own is 260).
+const PATH_MAX: usize = 260;
+/// How many of the unread are said.
+const UNREAD_MAX: usize = 100;
+
+/// What a file is by its first bytes, else by its name's extension (a
+/// .tga has nothing to tell it by): the extension it's read as.
+fn ext_of(path: Option<&str>, bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"MDLX") {
+        return Some("mdx");
+    }
+    if bytes.starts_with(b"BLP") {
+        return Some("blp");
+    }
+    if bytes.starts_with(b"DDS ") {
+        return Some("dds");
+    }
+    match path?.rsplit_once('.')?.1.to_ascii_lowercase().as_str() {
+        "tga" => Some("tga"),
+        "mdl" => Some("mdl"),
+        "mdx" => Some("mdx"),
+        "blp" => Some("blp"),
+        "dds" => Some("dds"),
+        _ => None,
+    }
+}
+
+/// Whether a file called so is looked into (one with no name: always);
+/// not the map's own pictures (`war3mapMap.blp`, `war3mapPreview.tga`).
+fn wanted(path: Option<&str>) -> bool {
+    path.is_none_or(|p| !(p.to_ascii_lowercase().starts_with("war3map") && !p.contains('\\')) && p.rsplit_once('.').is_some_and(|(_, e)| crate::assets::is_asset_ext(&e.to_ascii_lowercase())))
+}
+
+/// A file read as what it is; a panic in a parser is only that file's.
+fn made(bytes: &[u8], ext: &'static str) -> Result<(Made, Vec<Slot>), String> {
+    std::panic::catch_unwind(|| match ext {
+        "mdx" | "mdl" => crate::assets::model(bytes, ext, &HashMap::new()),
+        _ => crate::assets::texture(bytes.to_vec(), ext).map(|m| (m, Vec::new())),
+    })
+    .unwrap_or_else(|_| Err("the reader broke on it".into()))
+}
+
+/// A file of the map.
+struct Found {
+    path: Option<String>,
+    key: String,
+    model: bool,
+    slots: Vec<Slot>,
+}
+
+/// The map's files by the paths the game finds them by: the very path,
+/// then the same with its kind's other extension (`X.tga` for `X.blp`).
+#[derive(Default)]
+struct Paths {
+    exact: HashMap<String, String>,
+    kind: HashMap<String, String>,
+}
+
+impl Paths {
+    fn of(files: &[Found]) -> Paths {
+        let mut p = Paths::default();
+        for f in files {
+            let Some(path) = &f.path else { continue };
+            p.exact.entry(mdx_rs::parts::game_path(path)).or_insert_with(|| f.key.clone());
+            if let Ok(k) = crate::assets::path_key(path) {
+                p.kind.entry(k).or_insert_with(|| f.key.clone());
+            }
+        }
+        p
+    }
+
+    fn at(&self, name: &str) -> Option<&String> {
+        self.exact.get(&mdx_rs::parts::game_path(name)).or_else(|| self.kind.get(&crate::assets::path_key(name).ok()?))
+    }
+}
+
+/// The models and textures of the map at `map`, their bytes put in `out`.
+pub fn read(map: &Path, out: &Path) -> Result<Document, String> {
+    let archive = MpqArchive::open(map).map_err(|e| format!("not opened: {e}"))?;
+    let known: Vec<String> = wc3_build::assets::GAME_FILES.lines().filter_map(|l| Some(l.split_once('\t')?.1.to_string())).collect();
+    let names = storm_rs::archive::names::recover(&archive, &known);
+    let all = names.names.iter().map(|(n, b)| (Some(n.as_str()), *b)).chain(names.unnamed.iter().map(|b| (None, *b)));
+    let (mut files, mut records, mut unread) = (Vec::<Found>::new(), Vec::<Bson>::new(), Vec::<Bson>::new());
+    let (mut seen, mut bytes_all, mut lost) = (HashSet::<String>::new(), 0u64, 0i64);
+    for (path, block) in all {
+        if !wanted(path) || path.is_some_and(|p| p.chars().count() > PATH_MAX) {
+            continue;
+        }
+        let mut not = |why: String| {
+            if unread.len() < UNREAD_MAX {
+                unread.push(Bson::Document(doc! { "path": path.unwrap_or(""), "why": why.chars().take(200).collect::<String>() }));
+            }
+        };
+        let bytes = match archive.read_block(block, path) {
+            // (An empty one: a game's file silenced.)
+            Ok(b) if b.is_empty() => continue,
+            Ok(b) => b,
+            Err(e) => {
+                if path.is_some() { not(format!("{e}")) } else { lost += 1 }
+                continue;
+            }
+        };
+        let Some(ext) = ext_of(path, &bytes) else {
+            lost += 1;
+            continue;
+        };
+        let (m, slots) = match made(&bytes, ext) {
+            Ok(x) => x,
+            Err(e) => {
+                not(e);
+                continue;
+            }
+        };
+        if files.len() == FILES_MAX {
+            return Err(format!("over {FILES_MAX} models and textures"));
+        }
+        let model = matches!(ext, "mdx" | "mdl");
+        if crate::game_files::path(&m.key).is_none() && seen.insert(m.key.clone()) {
+            bytes_all += m.bytes.len() as u64;
+            if bytes_all > BYTES_MAX {
+                return Err("too much in it".into());
+            }
+            std::fs::write(out.join(&m.key), &m.bytes).map_err(|e| format!("the disk: {e}"))?;
+            records.push(Bson::Document(doc! { "size": m.bytes.len() as i64, "record": m.record }));
+        }
+        files.push(Found { path: path.map(String::from), key: m.key, model, slots });
+    }
+    // Dressed as in the game: the map's own file before the game's.
+    let at = Paths::of(&files);
+    let files: Vec<Bson> = files
+        .iter()
+        .map(|f| {
+            let mut d = doc! { "key": &f.key, "kind": if f.model { "model" } else { "texture" } };
+            if let Some(p) = &f.path {
+                d.insert("path", p);
+            }
+            if crate::game_files::path(&f.key).is_some() {
+                d.insert("game", true);
+            }
+            if f.model {
+                let worn = f.slots.iter().map(|s| Slot { key: at.at(&s.name).cloned().or_else(|| s.key.clone()), ..s.clone() });
+                d.insert("slots", worn.map(|s| Bson::Document(s.doc())).collect::<Vec<_>>());
+            }
+            Bson::Document(d)
+        })
+        .collect();
+    Ok(doc! { "files": files, "made": records, "unread": unread, "lost": lost })
+}
+
+/// `warraft read-map <map> <folder>`: [`LIST`] written, or why not said.
+pub fn main(map: &str, out: &str) -> Result<(), String> {
+    // A parser's panic is said in `unread`, not in the site's log.
+    std::panic::set_hook(Box::new(|_| {}));
+    let list = read(Path::new(map), Path::new(out))?;
+    let bytes = mongodb::bson::to_vec(&list).map_err(|e| e.to_string())?;
+    std::fs::write(Path::new(out).join(LIST), bytes).map_err(|e| format!("the disk: {e}"))
+}
+
+#[cfg(test)]
+#[path = "map_read.test.rs"]
+mod tests;

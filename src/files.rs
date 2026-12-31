@@ -983,6 +983,10 @@ pub async fn serve(path: &str) -> Reply {
     if crate::closed::is(sha).await {
         return crate::closed::reply();
     }
+    // Out of a map, its author not known: shown, never given.
+    if f.get_bool("kept").unwrap_or(false) && crate::map_files::shut(sha).await {
+        return crate::map_files::reply();
+    }
     // A model of the store (kept without paths): those of this upload written in.
     let given = if f.contains_key("slots") {
         let (at, slots) = (path_of(sha), crate::assets::slots_of(&f));
@@ -1134,7 +1138,15 @@ pub async fn repair() {
         // Assets kept for what was made of them, nothing is any more: gone.
         for f in found(doc! { "kept": true }).await {
             let (Ok(id), Ok(sha)) = (f.get_str("_id"), f.get_str("sha256")) else { continue };
-            if !crate::assets::used(sha).await && c.delete_one(doc! { "_id": id }).await.is_ok() {
+            if crate::assets::used_by_posts(sha).await {
+                continue;
+            }
+            // Its post gone, a map has it still: the map's alone again.
+            if crate::map_files::has(sha).await {
+                crate::assets::from_map(&[sha.to_string()], true).await;
+                continue;
+            }
+            if c.delete_one(doc! { "_id": id }).await.is_ok() {
                 release(id, sha).await;
                 println!("[files] {id}: an asset nothing is made of any more, gone");
             }
@@ -1203,6 +1215,123 @@ pub async fn indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
 /// A blob's short id (the addresses of what's made of it, derived.rs).
 pub async fn short_of(sha: &str) -> Option<String> {
     blobs()?.find_one(doc! { "_id": sha }).await.ok()??.get_str("short").ok().map(String::from)
+}
+
+/// Whether `new` bytes more leave free `percent` of the server's space
+/// (what the site keeps by itself never takes the last of it).
+pub async fn room_for(new: i64, percent: i64) -> bool {
+    used(None).await + new <= limits().await.total / 100 * (100 - percent)
+}
+
+/// An asset out of a map (map_files.rs): its name, its key, its bytes and
+/// how many they are, its record (assets.rs).
+pub struct OfMap {
+    pub name: String,
+    pub key: String,
+    pub len: i64,
+    pub at: PathBuf,
+    pub record: Document,
+}
+
+/// Files kept at once ([`keep_of_map`]), writes in flight.
+const OF_MAP: usize = 100;
+const WRITES: usize = 16;
+
+/// What each of `all` gives, [`WRITES`] of them going at a time.
+async fn together<F: Future>(all: Vec<F>) -> Vec<F::Output> {
+    use futures_util::StreamExt;
+    futures_util::stream::iter(all).buffer_unordered(WRITES).collect().await
+}
+
+/// What a map has: the site's, nobody's uploads, in no one's limit
+/// (`kept`: there while something's made of them). What the site has
+/// already: only its asset's record looked after. The steps are an
+/// upload's (`insert`, `finish`), many at once: a map has a thousand, and
+/// one by one it took a minute.
+pub async fn keep_of_map(list: Vec<OfMap>) -> Result<(), String> {
+    let (Some(c), Some(b)) = (files(), blobs()) else { return Err("no database".into()) };
+    let said = |e: mongodb::error::Error| e.to_string();
+    let keys: Vec<&str> = list.iter().map(|m| m.key.as_str()).collect();
+    let mut here = std::collections::HashSet::new();
+    for some in keys.chunks(1000) {
+        here.extend(c.distinct("sha256", doc! { "sha256": { "$in": some }, "gone": { "$ne": true } }).await.map_err(said)?.iter().filter_map(Bson::as_str).map(String::from));
+    }
+    let record = |m: &OfMap| {
+        let mut r = m.record.clone();
+        r.insert("from_map", true);
+        r
+    };
+    let (old, new): (Vec<&OfMap>, Vec<&OfMap>) = list.iter().partition(|m| here.contains(&m.key));
+    if together(old.iter().map(|m| crate::assets::keep(record(m))).collect()).await.contains(&false) {
+        return Err("the database".into());
+    }
+    for some in new.chunks(OF_MAP) {
+        let now = mongodb::bson::DateTime::now();
+        let ids: Vec<String> = some.iter().map(|_| new_id()).collect();
+        let records = some.iter().zip(&ids).map(|(m, id)| {
+            doc! {
+                "_id": id, "owner": FILE_BOT, "name": &m.name, "original": &m.name, "size": m.len, "sha256": &m.key, "as": "asset",
+                "type": "application/octet-stream", "image": false, "exempt": true, "charged": 0_i64, "kept": true, "created": now, "uploading": true,
+            }
+        });
+        c.insert_many(records).await.map_err(said)?;
+        {
+            let _lock = disk().lock().await;
+            let blobbed = some.iter().zip(&ids).map(|(m, id)| {
+                let held = doc! { "$addToSet": { "files": id }, "$set": { "size": m.len }, "$setOnInsert": { "short": new_id() } };
+                b.update_one(doc! { "_id": &m.key }, held).upsert(true).into_future()
+            });
+            let blobbed = together(blobbed.collect()).await;
+            for r in blobbed {
+                r.map_err(said)?;
+            }
+            for m in some {
+                let dest = path_of(&m.key);
+                if tokio::fs::metadata(&dest).await.is_ok() {
+                    continue;
+                }
+                let put = async {
+                    tokio::fs::create_dir_all(dest.parent().unwrap_or(&dest)).await?;
+                    tokio::fs::rename(&m.at, &dest).await
+                };
+                put.await.map_err(|e| format!("the disk: {e}"))?;
+            }
+        }
+        if together(some.iter().map(|m| crate::assets::keep(record(m))).collect()).await.contains(&false) {
+            return Err("the database".into());
+        }
+        c.update_many(doc! { "_id": { "$in": &ids } }, doc! { "$unset": { "uploading": "" } }).await.map_err(said)?;
+    }
+    Ok(())
+}
+
+/// A file of `owner`'s made of an asset the site keeps, for a post of
+/// theirs (map_files.rs `take`): in no one's limit, the bytes are here.
+/// One of theirs that's the same already: that one. Its id.
+pub async fn take_kept(owner: &str, name: &str, key: &str, slots: Option<&[crate::assets::Slot]>) -> Option<String> {
+    let c = files()?;
+    let worn = slots.map(|s| s.iter().map(|s| Bson::Document(s.doc())).collect::<Vec<_>>());
+    let mut same = doc! { "owner": owner, "sha256": key, "as": "asset", "gone": { "$ne": true }, "uploading": { "$ne": true } };
+    if let Some(w) = &worn {
+        same.insert("slots", w);
+    }
+    if let Some(f) = c.find_one(same).await.ok()? {
+        return f.get_str("_id").ok().map(String::from);
+    }
+    // (Read, not moved: they stay where they are.)
+    let bytes = tokio::fs::read(path_of(key)).await.ok()?;
+    let len = bytes.len() as i64;
+    let mut f = doc! {
+        "owner": owner, "name": name, "original": name, "size": len, "sha256": key, "as": "asset",
+        "type": "application/octet-stream", "image": false, "exempt": false, "charged": 0_i64,
+        "created": mongodb::bson::DateTime::now(), "uploading": true,
+    };
+    if let Some(w) = worn {
+        f.insert("slots", w);
+    }
+    let id = insert(&c, &mut f).await?;
+    finish(&c, &id, key, len, Bytes::Here(&bytes), None).await.ok()?;
+    Some(id)
 }
 
 /// The bytes a blob's short id names.
