@@ -215,6 +215,30 @@ fn to_redo(keys: Option<&[String]>, before: Option<i64>) -> Document {
     f
 }
 
+/// The previews of `keys` made again (made, or not made that time).
+pub async fn stale(keys: &[String]) {
+    let Some(a) = assets().filter(|_| !keys.is_empty()) else { return };
+    let of = |k: &str| doc! { "_id": { "$in": keys }, "kind": "model", k: { "$exists": true } };
+    for (which, set) in [("preview", doc! { "$set": { "preview_stale": true } }), ("preview_failed", doc! { "$unset": { "preview_failed": "" } })] {
+        if let Err(e) = a.update_many(of(which), set).await {
+            eprintln!("[previews] not marked: {e}");
+        }
+    }
+}
+
+/// POST /api/previews/again (`previews`): those that couldn't be made
+/// (`preview_failed`) handed out once more: `{again}`, how many.
+pub async fn again(req: &Req) -> Reply {
+    if let Err(r) = crate::roles::need(req, Right::Previews).await {
+        return r;
+    }
+    let Some(a) = assets() else { return Reply::error(503, "no database") };
+    match a.update_many(doc! { "kind": "model", "preview_failed": { "$exists": true } }, doc! { "$unset": { "preview_failed": "" } }).await {
+        Ok(r) => Reply::json(200, serde_json::json!({ "again": r.modified_count }).to_string()),
+        Err(e) => Reply::error(500, &e.to_string()),
+    }
+}
+
 /// POST /api/previews/redo?portraits=1&before=<ms> (`previews`): every
 /// model's preview to be made again (`preview_stale`; those not made,
 /// `preview_failed`, tried again too), or portraits' only, or those made

@@ -42,3 +42,15 @@ fn a_post_of_a_model_needs_all_it_wears() {
     assert_eq!(of("skin"), ["skin"]);
     assert!(of("not there").is_empty());
 }
+
+#[test]
+fn a_model_that_found_what_it_lacked() {
+    let model = |key: &str, wears: &[Option<&str>]| {
+        let slot = |(i, k): (usize, &Option<&str>)| crate::assets::Slot { slot: i.to_string(), name: "x.blp".into(), key: k.map(String::from) };
+        Bson::Document(doc! { "key": key, "kind": "model", "slots": wears.iter().enumerate().map(slot).map(|s| Bson::Document(s.doc())).collect::<Vec<_>>() })
+    };
+    let before = [model("found", &[None, Some("a")]), model("whole", &[Some("a")]), model("still", &[None]), model("gone", &[None])];
+    let now = [model("found", &[Some("b"), Some("a")]), model("whole", &[Some("c")]), model("still", &[None]), model("new", &[None])];
+    assert_eq!(dressed_more(&before, &now), ["found"]);
+    assert!(dressed_more(&[], &now).is_empty());
+}

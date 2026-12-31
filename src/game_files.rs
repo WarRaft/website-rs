@@ -21,3 +21,16 @@ static KEYS: LazyLock<HashMap<String, &'static str>> = LazyLock::new(|| FILES.li
 pub fn key_at(path: &str) -> Option<&'static str> {
     KEYS.get(&crate::assets::path_key(path).ok()?).copied()
 }
+
+/// By the name alone, in whatever folder: a name several different files
+/// have is nobody's (`None`).
+static NAMES: LazyLock<HashMap<String, Option<&'static str>>> = LazyLock::new(|| {
+    let all = FILES.lines().filter_map(|l| l.split_once('\t')).filter_map(|(key, path)| Some((crate::assets::name_key(path)?, key)));
+    crate::assets::only_ones(all)
+});
+
+/// The key of the game's only file called as the one at `path`, wherever
+/// it is.
+pub fn key_named(path: &str) -> Option<&'static str> {
+    *NAMES.get(&crate::assets::name_key(path)?)?
+}

@@ -174,6 +174,7 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::GET, "links") => posts::links(req).await,
         (&Method::GET, "previews/claim") => previews::claim(req).await,
         (&Method::POST, "previews/redo") => previews::redo(req).await,
+        (&Method::POST, "previews/again") => previews::again(req).await,
         (&Method::PUT, p) if json && p.starts_with("previews/") => previews::put(req, &p["previews/".len()..]).await,
         (&Method::GET, p) if p.starts_with("assets/") && p.ends_with("/view") => view::view(req, &p["assets/".len()..p.len() - "/view".len()]).await,
         (&Method::GET, p) if p.starts_with("assets/") && p.ends_with("/given") => assets::serve_given(&p["assets/".len()..p.len() - "/given".len()]).await,

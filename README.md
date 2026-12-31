@@ -1082,6 +1082,11 @@ Where "Decided" or "Steps" below say otherwise, what's here is meant.
   along. One that can't be read is kept as `failed`, with why, till the
   reader's number (`V`) changes. Names a protected map doesn't list are
   recovered (storm-rs `names`).
+- **What a model wears** is found as the game finds it: at its path in
+  the map, then in the game. Not there, it's the only file of that name
+  in another folder, the map's or the game's (two different ones:
+  neither). A map read again, its models that found what they lacked get
+  their previews made again.
 - **Previews** of such models are handed out after all the posts'
   (previews.rs), their bytes lent to the maker for the while.
 - Measured on 16 maps (2026-12-31): 8,700 files, 321 MB; the biggest
@@ -1413,7 +1418,9 @@ mended: kept, not shown, proposed).
    till its new one comes, then its files gone. `?portraits=1` only
    `X_Portrait` models', `?before=<ms>` only those made before it (VS
    Code's "Remake portrait previews": those seen whole, their backdrop
-   round them, not through their camera).
+   round them, not through their camera). `POST /api/previews/again`:
+   only those that failed, once more (VS Code's "Make model previews"
+   starts by it).
 
 A post is a model's or a texture's by `<model></model>`,
 `<texture></texture>` (as a map's by `<map></map>`: `kind`, its tag

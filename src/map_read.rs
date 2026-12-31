@@ -8,6 +8,9 @@
 //! itself mentions (storm-rs `names`), and those left are known by what's
 //! in them: a model and a BLP say so in their first bytes. What a model
 //! asks for is looked for as the game does: in the map, then in the game.
+//! Not there (a map's maker put it in another folder, a model came out of
+//! another mod), it's the only file of that name, the map's or the
+//! game's: the game itself wouldn't find it, who draws the model does.
 //!
 //! Into the folder go the bytes of each asset once, by its key, and
 //! [`LIST`]: `{files, made, unread, lost}`. `files` each file of the map:
@@ -85,11 +88,14 @@ struct Found {
 struct Paths {
     exact: HashMap<String, String>,
     kind: HashMap<String, String>,
+    /// By the name alone (none: different files have it).
+    name: HashMap<String, Option<String>>,
 }
 
 impl Paths {
     fn of(files: &[Found]) -> Paths {
-        let mut p = Paths::default();
+        let named = files.iter().filter_map(|f| Some((crate::assets::name_key(f.path.as_deref()?)?, f.key.clone())));
+        let mut p = Paths { name: crate::assets::only_ones(named), ..Paths::default() };
         for f in files {
             let Some(path) = &f.path else { continue };
             p.exact.entry(mdx_rs::parts::game_path(path)).or_insert_with(|| f.key.clone());
@@ -102,6 +108,11 @@ impl Paths {
 
     fn at(&self, name: &str) -> Option<&String> {
         self.exact.get(&mdx_rs::parts::game_path(name)).or_else(|| self.kind.get(&crate::assets::path_key(name).ok()?))
+    }
+
+    /// The only file called so, in whatever folder.
+    fn named(&self, name: &str) -> Option<&String> {
+        self.name.get(&crate::assets::name_key(name)?)?.as_ref()
     }
 }
 
@@ -169,7 +180,7 @@ pub fn read(map: &Path, out: &Path) -> Result<Document, String> {
                 d.insert("game", true);
             }
             if f.model {
-                let worn = f.slots.iter().map(|s| Slot { key: at.at(&s.name).cloned().or_else(|| s.key.clone()), ..s.clone() });
+                let worn = f.slots.iter().map(|s| Slot { key: at.at(&s.name).cloned().or_else(|| s.key.clone()).or_else(|| at.named(&s.name).cloned()).or_else(|| crate::game_files::key_named(&s.name).map(String::from)), ..s.clone() });
                 d.insert("slots", worn.map(|s| Bson::Document(s.doc())).collect::<Vec<_>>());
             }
             Bson::Document(d)

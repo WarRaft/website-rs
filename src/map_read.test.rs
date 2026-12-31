@@ -69,6 +69,25 @@ fn a_maps_models_wear_its_textures_then_the_games() {
 }
 
 #[test]
+fn a_texture_in_another_folder() {
+    let (dir, out) = map("elsewhere", vec![
+        ("war3map.j", b"function main takes nothing returns nothing\nendfunction".to_vec()),
+        ("a.mdx", mdx(&["Skins\\one.blp", "two.blp", "ToonSmokeX.blp", "none.blp"])),
+        ("war3mapImported\\one.tga", tga(1)),
+        ("x\\two.tga", tga(2)),
+        ("y\\two.tga", tga(3)),
+    ]);
+    let list = read(&dir.join("map.w3x"), &out).unwrap();
+    let files: Vec<&Document> = list.get_array("files").unwrap().iter().filter_map(Bson::as_document).collect();
+    let at = |p: &str| *files.iter().find(|f| f.get_str("path").is_ok_and(|x| x.eq_ignore_ascii_case(p))).unwrap();
+    let worn: Vec<_> = crate::assets::slots_of(at("a.mdx")).into_iter().map(|s| s.key).collect();
+    // The only one of its name; two different: neither; the game's own.
+    let smoke = crate::game_files::key_at("Textures\\ToonSmokeX.blp").map(String::from);
+    assert_eq!(worn, [Some(at("war3mapImported\\one.tga").get_str("key").unwrap().to_string()), None, smoke, None]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn what_a_file_is() {
     assert_eq!(ext_of(None, b"MDLX...."), Some("mdx"));
     assert_eq!(ext_of(Some("a.tga"), b"BLP1...."), Some("blp"));

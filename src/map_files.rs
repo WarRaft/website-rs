@@ -30,7 +30,7 @@ use crate::roles::Right;
 
 /// How maps are read ([`crate::map_read`]): another number, and every one
 /// is read again.
-const V: i32 = 1;
+const V: i32 = 2;
 /// The longest a map is read (the biggest takes 15 s), and the most memory.
 const READ_MAX: Duration = Duration::from_secs(300);
 const MEMORY_KB: u64 = 2 * 1024 * 1024;
@@ -182,6 +182,9 @@ async fn one(c: &mongodb::Collection<Document>, sha: &str, tmp: &Path) -> Result
         }
     }
     let n = keys.len();
+    // Read again, and a model found what it lacked: its preview's old.
+    let before = c.find_one(doc! { "_id": sha }).await.map_err(|e| Fail::Later(e.to_string()))?;
+    let dressed = before.map_or_else(Vec::new, |b| dressed_more(b.get_array("files").map_or(&[][..], Vec::as_slice), &files));
     let d = doc! { "_id": sha, "v": V, "state": "keeping", "at": DateTime::now(), "files": files.clone(), "keys": &keys, "unread": unread, "lost": list.get_i64("lost").unwrap_or(0) };
     let later = |e: mongodb::error::Error| Fail::Later(e.to_string());
     c.replace_one(doc! { "_id": sha }, d).upsert(true).await.map_err(|e| match *e.kind {
@@ -191,8 +194,22 @@ async fn one(c: &mongodb::Collection<Document>, sha: &str, tmp: &Path) -> Result
     })?;
     let kept = made.into_iter().map(|(key, len, record)| crate::files::OfMap { name: file_name(names.get(key.as_str()).copied().unwrap_or(""), &key, record.get_str("ext").unwrap_or("blp")), at: tmp.join(&key), key, len, record });
     crate::files::keep_of_map(kept.collect()).await.map_err(Fail::Later)?;
+    crate::previews::stale(&dressed).await;
     c.update_one(doc! { "_id": sha }, doc! { "$set": { "state": "read" } }).await.map_err(later)?;
     Ok(n)
+}
+
+/// The models that wear in `now` (a map's files) what they were without in
+/// `before`: their keys.
+fn dressed_more(before: &[Bson], now: &[Bson]) -> Vec<String> {
+    let lacking = |files: &[Bson]| -> HashMap<String, usize> {
+        let models = files.iter().filter_map(Bson::as_document).filter(|f| f.get_str("kind") == Ok("model"));
+        models.filter_map(|f| Some((f.get_str("key").ok()?.to_string(), crate::assets::slots_of(f).iter().filter(|s| s.key.is_none()).count()))).collect()
+    };
+    let now = lacking(now);
+    let mut out: Vec<String> = lacking(before).into_iter().filter(|(k, n)| now.get(k).is_some_and(|m| m < n)).map(|(k, _)| k).collect();
+    out.sort_unstable();
+    out
 }
 
 /// Paths of the buttons' greyed twins (`DISBTNx.blp` of `BTNx.blp`), made

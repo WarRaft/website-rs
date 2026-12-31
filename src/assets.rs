@@ -867,6 +867,31 @@ pub fn path_key(path: &str) -> Result<String, String> {
     Ok(format!("{kind}:{}", stem.trim_start_matches('\\')))
 }
 
+/// A path's key by its file's name alone (`t:x` for `Units/Orc/X.blp`).
+pub fn name_key(path: &str) -> Option<String> {
+    let k = path_key(path).ok()?;
+    let (kind, stem) = k.split_once(':')?;
+    Some(format!("{kind}:{}", stem.rsplit('\\').next()?))
+}
+
+/// What each name is of, `None` where different ones have it.
+pub fn only_ones<T: PartialEq>(all: impl Iterator<Item = (String, T)>) -> HashMap<String, Option<T>> {
+    let mut out: HashMap<String, Option<T>> = HashMap::new();
+    for (name, of) in all {
+        match out.entry(name) {
+            std::collections::hash_map::Entry::Vacant(e) => {
+                e.insert(Some(of));
+            }
+            std::collections::hash_map::Entry::Occupied(mut e) => {
+                if e.get().as_ref().is_some_and(|x| *x != of) {
+                    e.insert(None);
+                }
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 #[path = "assets.test.rs"]
 mod tests;
