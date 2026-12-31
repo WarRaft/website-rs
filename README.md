@@ -1428,9 +1428,10 @@ mended: kept, not shown, proposed).
    under a model, tiles picked together; these go first; `off` unmarks;
    `?portraits=1`, `?before=<ms>` many at once), the site (a map's model
    found its textures), and the drawer itself: a maker begins by `POST
-   /api/previews/start {model, portrait}`, the versions it draws by
+   /api/previews/start {model, portrait, blank}`, the versions it draws by
    (wc3-rs `extension/previews.js` `DRAWER`), and what lower ones made
-   (`preview_v`) or couldn't (`failed_v`) is marked. So one that can't be
+   (`preview_v`) or couldn't (`failed_v`) is marked; by `blank` only the
+   empty ones (their stills under 600 bytes: nothing to see). So one that can't be
    drawn isn't tried every time, only by a better drawer or when asked.
    `/previews` (`GET /api/previews/queue`) shows what waits and what
    wasn't made, with why.

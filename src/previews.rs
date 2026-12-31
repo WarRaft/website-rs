@@ -44,16 +44,28 @@ fn assets() -> Option<mongodb::Collection<Document>> {
 }
 
 /// The versions of the drawing itself, the maker's: a preview made by a
-/// lower one is made again. One not said was the first.
+/// lower one is made again. One not said was the first. `blank`: how well
+/// it finds what there is to see: only the empty ones a lower one made
+/// ([`BLANK`]) are made again by it.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
 pub struct Drawer {
     model: i32,
     portrait: i32,
+    #[serde(default = "first_blank")]
+    blank: i32,
 }
+
+fn first_blank() -> i32 {
+    1
+}
+
+/// A still smaller than this, in bytes, has nothing to see in it (an empty
+/// one is 142, a speck some 300).
+const BLANK: i64 = 600;
 
 impl Drawer {
     fn doc(self) -> Document {
-        doc! { "model": self.model, "portrait": self.portrait }
+        doc! { "model": self.model, "portrait": self.portrait, "blank": self.blank }
     }
 }
 
@@ -298,7 +310,13 @@ async fn portraits(db: &mongodb::Database) -> mongodb::error::Result<Vec<String>
     Ok(db.collection::<Document>("file").distinct("sha256", named).await?.iter().filter_map(|b| b.as_str().map(String::from)).collect())
 }
 
-/// What a drawer of the version `v` (`of`: `model`, `portrait`) makes again
+/// The previews with nothing to see in them ([`BLANK`]): their stills.
+async fn blanks(db: &mongodb::Database, a: &mongodb::Collection<Document>) -> mongodb::error::Result<Vec<Bson>> {
+    let stills = a.distinct("preview", doc! { "kind": "model", "preview": { "$exists": true } }).await?;
+    db.collection::<Document>("file").distinct("_id", doc! { "_id": { "$in": stills }, "size": { "$lt": BLANK } }).await
+}
+
+/// What a drawer of the version `v` (`of`: `model`, `portrait`, `blank`) makes again
 /// among `ids`, and what it tries again: what a lower one made (one not
 /// said: the first), what a lower one couldn't (one not said: any).
 fn outdated(of: &str, v: i32, ids: &Document) -> (Option<Document>, Document) {
@@ -308,7 +326,7 @@ fn outdated(of: &str, v: i32, ids: &Document) -> (Option<Document>, Document) {
 }
 
 /// POST /api/previews/start `{model, portrait}` (`previews`): a maker
-/// begins, drawing by these versions ([`Drawer`]): what lower ones made is
+/// begins, drawing by these versions ([`Drawer`], `blank` with them): what lower ones made is
 /// marked to be made again, what they couldn't is tried again: how many,
 /// `{outdated, again}`.
 pub async fn start(req: &Req) -> Reply {
@@ -327,6 +345,12 @@ pub async fn start(req: &Req) -> Reply {
             }
             again += a.update_many(failed, doc! { "$unset": { "preview_failed": "", "failed_v": "" } }).await?.modified_count;
         }
+        let (made, failed) = outdated("blank", d.blank, &doc! { "$exists": true });
+        if let Some(mut f) = made {
+            f.insert("preview", doc! { "$in": blanks(db, &a).await? });
+            old += a.update_many(f, doc! { "$set": { "preview_stale": true } }).await?.modified_count;
+        }
+        again += a.update_many(failed, doc! { "$unset": { "preview_failed": "", "failed_v": "" } }).await?.modified_count;
         Ok::<_, mongodb::error::Error>(serde_json::json!({ "outdated": old, "again": again }))
     };
     match done.await {
