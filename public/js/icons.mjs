@@ -37,6 +37,9 @@ const PATHS = {
     // An arrow turning back (Lucide's undo-2).
     undo: 'M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11',
     more: 'M6 9l6 6 6-6',
+    up: 'M6 15l6-6 6 6',
+    // The page to its column's edges.
+    wide: 'M7 8l-4 4 4 4M17 8l4 4-4 4M3 12h18',
     // A callout's (md-dom.mjs): a note, a tip, important, a warning, caution.
     bug: 'M8 2l1.5 1.5M16 2l-1.5 1.5M9 7.1V6a3 3 0 0 1 6 0v1.1M12 20v-9M6 13H2M22 13h-4M6.5 9 3 7M17.5 9 21 7M6.5 17 3 19M17.5 17 21 19M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6z',
     search: 'M21 21l-4.35-4.35M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0z',

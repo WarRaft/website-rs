@@ -650,7 +650,8 @@ pub fn moved_out(text: &str, lang: &str) -> String {
     let spans: Vec<_> = crate::meta::spans(text).into_iter().filter(|e| e.name.contains(' ')).collect();
     let Some(first) = spans.first().copied() else { return text.to_string() };
     let line = match lang {
-        "ru" | "uk" | "be" => "-# Правки к посту предлагаются отдельным ответом.",
+        "uk" => "-# Правки до поста пропонуються окремою відповіддю.",
+        "ru" | "be" => "-# Правки к посту предлагаются отдельным ответом.",
         "zh" => "-# 对帖子的修改请在单独的回复中提出。",
         _ => "-# Changes to a post are proposed in an answer of their own.",
     };

@@ -14,6 +14,8 @@
     const PALETTE = ['background', 'block', 'text', 'link', 'border']
     const defaults = {light: '#cccccc', dark: '#18191a', 'accent-light': '#2563eb', 'accent-dark': '#60a5fa'}
     const root = document.documentElement
+    // The page over all its room (main.mjs's button), before it's drawn too.
+    root.classList.toggle('wide-page', localStorage.getItem('page-wide') === '1')
     const system = matchMedia('(prefers-color-scheme: dark)')
 
     const read = (key, check, fallback) => {

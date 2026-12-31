@@ -75,6 +75,11 @@ a:hover {
     text-decoration: underline;
 }
 
+/* What folds is pressed. */
+summary {
+    cursor: pointer;
+}
+
 .block {
     background-color: var(--blockBackground);
     border-radius: var(--radius);
@@ -244,10 +249,8 @@ button,
     background-color: var(--background);
 }
 
-/* The theme's and the language's switches: three buttons together, the
-   one in use pressed. */
-theme-switch,
-lang-switch {
+/* The theme's switch: three buttons together, the one in use pressed. */
+theme-switch {
     display: inline-flex;
     justify-self: start;
     padding: 2px;
@@ -257,8 +260,7 @@ lang-switch {
     background-color: var(--background);
 }
 
-theme-switch button,
-lang-switch button {
+theme-switch button {
     width: 30px;
     height: 28px;
     padding: 0;
@@ -268,16 +270,80 @@ lang-switch button {
     color: var(--muted);
 }
 
-theme-switch button:hover,
-lang-switch button:hover {
+theme-switch button:hover {
     color: var(--color);
 }
 
-theme-switch button[aria-pressed="true"],
-lang-switch button[aria-pressed="true"] {
+theme-switch button[aria-pressed="true"] {
     color: var(--color);
     background-color: var(--blockBackground);
     box-shadow: 0 1px 2px oklch(0 0 0 / 0.25);
+}
+
+/* The language's: the one in use, the list of them all over the page. */
+lang-switch {
+    display: inline-flex;
+    justify-self: start;
+}
+
+.lang-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    height: 34px;
+    padding: 0 6px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.lang-button .icon {
+    width: 14px;
+    height: 14px;
+    color: var(--muted);
+}
+
+.lang-menu {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    padding: 4px;
+    max-height: calc(100dvh - 8px);
+    overflow-y: auto;
+    color: var(--color);
+    background-color: var(--blockBackground);
+    border: 1px solid var(--muted);
+    border-radius: var(--radius);
+    box-shadow: 0 4px 16px oklch(0 0 0 / 0.3);
+}
+
+.lang-menu button {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px;
+    width: 100%;
+    padding: 6px 14px 6px 8px;
+    border: none;
+    border-radius: 4px;
+    background: none;
+    text-align: left;
+}
+
+.lang-menu button:is(:hover, :focus-visible) {
+    background-color: var(--background);
+}
+
+.lang-menu button[aria-checked="true"] {
+    color: var(--link);
+    font-weight: 600;
+}
+
+.lang-short {
+    width: 24px;
+    font-size: 12px;
+    font-weight: 600;
+    text-align: center;
+    color: var(--muted);
 }
 
 /* The tooltip (icons.mjs). */
@@ -462,7 +528,29 @@ body.has-book {
 .switches {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
+}
+
+/* The page over all its room: there only where it isn't already (the menu,
+   the chat and --width; a book's tree). */
+.page-wide[aria-pressed="true"] {
+    color: var(--link);
+}
+
+.wide-page #page {
+    max-width: none;
+}
+
+@media (max-width: 1532px) {
+    .page-wide {
+        display: none;
+    }
+}
+
+@media (max-width: 1796px) {
+    .has-book .page-wide {
+        display: none;
+    }
 }
 
 /* The chat: its rooms' tabs, its lines, what's said. */
@@ -789,6 +877,10 @@ body:not(.has-book) .book {
         display: flex;
         flex-direction: column;
         align-items: center;
+    }
+
+    .has-book .side theme-switch {
+        flex-direction: column;
     }
 }
 
@@ -1134,6 +1226,11 @@ a.mention:hover {
     flex-wrap: wrap;
     align-items: baseline;
     gap: 4px 10px;
+}
+
+/* (The post's own padding is above it.) */
+.post-head > h1 {
+    margin: 0;
 }
 
 .version {
@@ -2416,10 +2513,6 @@ button.post-element:hover {
     color: var(--link);
 }
 
-.post-elements-fold summary {
-    cursor: pointer;
-}
-
 .post-elements-fold .post-elements section {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
@@ -2438,11 +2531,6 @@ button.post-element:hover {
         border-left: none;
         padding-left: 0;
     }
-}
-
-lang-switch button {
-    font-size: 12px;
-    font-weight: 600;
 }
 
 /* A reply ends with its text: no margin under its last paragraph. */
@@ -3040,11 +3128,6 @@ a.credit {
     margin: 0;
 }
 
-/* An answer translating its post: its text folded. */
-.translation-text > summary {
-    cursor: pointer;
-}
-
 /* A button that reads as a link (an action in a line of text). */
 .link-button {
     background: none;
@@ -3089,8 +3172,12 @@ a.declaration-row pre { margin: 4px 0; }
 .md .callout-param { margin: 0.2em 0; padding: 4px 12px; }
 
 /* The menu's switches narrower (its column's width). */
-.side :is(theme-switch, lang-switch) button {
+.side theme-switch button {
     width: 24px;
+}
+
+.side .switches .icon-button {
+    width: 28px;
 }
 
 /* Games: the maps as tiles over all the page's width (a video site's
@@ -3649,6 +3736,8 @@ button.chip {
 
 .viewer-stage {
     position: relative;
+    /* (All its column's, however low: max-height would narrow it.) */
+    width: 100%;
     aspect-ratio: 4 / 3;
     max-height: 70vh;
     overflow: hidden;
@@ -3823,10 +3912,26 @@ button.chip {
     }
 }
 
-/* What can be made of the look shown, over the looks. */
-.look-made.kept {
-    min-height: 2.6em;
-    align-items: center;
+/* The looks, folded; what can be made of the one shown at their line's end. */
+.looks-under {
+    position: relative;
+    margin-top: 8px;
+}
+
+.looks-under > .looks {
+    margin-top: 0;
+}
+
+.looks-under > .looks > summary {
+    line-height: 34px;
+}
+
+.looks-under > .look-made {
+    position: absolute;
+    top: 0;
+    right: 0;
+    margin: 0;
+    font-size: 0.9em;
 }
 
 /* A tile that's a button: laid out as one that's a link. */

@@ -699,10 +699,12 @@ none, bytes of no blob, `tmp` a day old.
 
 ## Languages
 
-The site speaks Russian, English and Chinese (`public/js/i18n.mjs`): a
-text is written in Russian where it's shown, `t('Карты')`, and is its
-own key; `STRINGS` gives it in English and Chinese (`{name}` a value put
-in). The menu's switch (RU EN 中, `lang-switch.mjs`) changes it at once,
+The site speaks Russian, Ukrainian, English and Chinese
+(`public/js/i18n.mjs`): a text is written in Russian where it's shown,
+`t('Карты')`, and is its own key; `STRINGS` gives it in English, Chinese
+and Ukrainian (`{name}` a value put in; a language more: `LANGS`,
+`COLUMNS`, a text more in each of `STRINGS`, and embed.rs's `tr`). The
+menu's switch (a list opened above it, `lang-switch.mjs`) changes it at once,
 nothing reloaded: the menu, the account, the chat and the page drawn again. It's
 kept (`localStorage`), else the browser's, else English. What's being
 written isn't lost: a post's form keeps its draft in the tab
@@ -712,6 +714,10 @@ starts from it; a thread's reply forms with a draft open again. The API is told
 it (`X-Lang`) for tags' names (`ru`, `en`, `uk`, `zh`: given on the
 site, `/admin`). What
 users write stays as written.
+
+Beside it at the menu's foot: the page as wide as the room between the
+menu and the chat (`.page-wide`, kept in `localStorage`; not there where
+the page has all of it already).
 
 ## Games
 
@@ -1023,7 +1029,7 @@ Where "Decided" or "Steps" below say otherwise, what's here is meant.
 - **The form** (pack.mjs) shows it under the text; an icon picked there is
   written in the post's `settings.bni`, which is edited there too.
 - **The card** (model-card.mjs): the viewer first, model or portrait with
-  the look kept; under it the looks whole (the post's own, those of its
+  the look kept; under it the looks whole, folded (the post's own, those of its
   `<elements>`, other posts' of the model, `looks`, the textures that
   `<replaces>` one of its); then the textures by places,
   those worn by more than 10 models folded with how many said. All in the

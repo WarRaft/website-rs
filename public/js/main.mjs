@@ -170,6 +170,17 @@ addEventListener('click', e => {
 })
 addEventListener('keydown', e => { if (e.key === 'Escape') drawer(null) })
 
+// The page as wide as its room, between the menu and the chat: kept here
+// (theme.js puts it on before the page is drawn).
+const wide = document.querySelector('.page-wide')
+const wideShown = () => wide.setAttribute('aria-pressed', String(document.documentElement.classList.contains('wide-page')))
+wide.addEventListener('click', () => {
+    if (document.documentElement.classList.toggle('wide-page')) localStorage.setItem('page-wide', '1')
+    else localStorage.removeItem('page-wide')
+    wideShown()
+})
+wideShown()
+
 // The menu's icons (named in its HTML).
 for (const el of document.querySelectorAll('[data-icon]')) el.prepend(icon(el.dataset.icon))
 translateStatic()

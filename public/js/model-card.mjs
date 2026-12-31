@@ -1,7 +1,8 @@
 // A model's card in its post (README "Asset store", "Elements"): the
-// model or its portrait in the viewer, under it the looks whole (its own elements, the skins of others' posts: a
-// post's element of this model, a texture that `<replaces>` one of its),
-// then the textures, picked one by one. What's shown is in the address (`?look=`, the
+// model or its portrait in the viewer, under it the looks whole, folded
+// (its own elements, the skins of others' posts: a post's element of this
+// model, a texture that `<replaces>` one of its), then the textures,
+// picked one by one. What's shown is in the address (`?look=`, the
 // viewer's `?skin=`); a look put together by hand may be made a post.
 
 import {h} from './dom.mjs'
@@ -68,10 +69,13 @@ export function modelCard(p) {
     // Its files' access closed (src/closed.rs): not drawn, its preview only.
     const shut = new Set((p.files ?? []).filter(f => f.closed && f.asset).map(f => f.asset))
     const tiles = h('div.tiles.small')
-    // (Its place kept where a look may be another post's: the tiles under
-    // it don't move from under the pointer as they're tried.)
-    const made = h(`div.buttons.look-made${looks.some(l => l.post && l.post !== p.id) ? '.kept' : ''}`)
-    const under = h('div', {}, made, looks.length > 1 ? h('section.asset-links.looks', {}, h('h3.text-muted', {}, tr('Образы')), tiles) : null)
+    const made = h('div.buttons.look-made')
+    // Folded, till opened by hand: then so on every post (kept).
+    const fold = looks.length > 1 ? h('details.asset-links.looks', localStorage.getItem('looks-open') ? {open: true} : {}, h('summary.text-muted', {}, tr('Образы ({n})', {n: looks.length})), tiles) : null
+    fold?.addEventListener('toggle', () => fold.open ? localStorage.setItem('looks-open', '1') : localStorage.removeItem('looks-open'))
+    // (What can be made of a look is at the end of the fold's own line:
+    // the tiles don't move from under the pointer as they're tried.)
+    const under = h(`div${fold ? '.looks-under' : ''}`, {}, fold, made)
     /** What's marked, what can be made of it: as the textures are now. */
     const said = picked => {
         tiles.replaceChildren(...looks.map(l => {

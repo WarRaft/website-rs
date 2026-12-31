@@ -35,40 +35,41 @@ pub struct Embed {
     pub body: String,
 }
 
-/// The text in the page's language (ru, en, zh: the site's).
+/// The text in the page's language (ru, en, zh, uk: the site's).
 fn tr(lang: &str, ru: &'static str) -> &'static str {
-    let [en, zh] = match ru {
-        "Игры, карты, модели и текстуры Warcraft III." => ["Warcraft III games, maps, models and textures.", "魔兽争霸 III 的游戏、地图、模型和贴图。"],
-        "Карты" => ["Maps", "地图"],
-        "Игры" => ["Games", "游戏"],
-        "Во что поиграть: карты Warcraft III и игры, что хостятся сейчас." => ["What to play: Warcraft III maps and the games hosted now.", "玩什么：魔兽争霸 III 地图和正在开的游戏。"],
-        "Модели" => ["Models", "模型"],
-        "Текстуры" => ["Textures", "贴图"],
-        "Теги" => ["Tags", "标签"],
-        "Авторы" => ["Authors", "作者"],
-        "Пользователи" => ["Users", "用户"],
-        "Уведомления" => ["Notifications", "通知"],
-        "Правки" => ["Edits", "修改"],
-        "Объявления" => ["Declarations", "声明"],
-        "Нативы, функции, типы и глобальные переменные JASS для Warcraft III." => ["JASS natives, functions, types and globals for Warcraft III.", "Warcraft III 的 JASS 原生函数、函数、类型和全局变量。"],
-        "Новый пост" => ["New post", "新帖子"],
-        "Настройки" => ["Settings", "设置"],
-        "Жалобы" => ["Complaints", "投诉"],
-        "Написать нам" => ["Contact us", "联系我们"],
-        "Претензия, вопрос или сообщение об ошибке: без регистрации." => ["A claim, a question or a bug: no account needed.", "投诉、问题或错误报告：无需注册。"],
-        "Карты Warcraft III: скачать, обсудить, выложить свою." => ["Warcraft III maps: download, discuss, publish your own.", "魔兽争霸 III 地图：下载、讨论、发布你自己的。"],
-        "Модели Warcraft III." => ["Warcraft III models.", "魔兽争霸 III 模型。"],
-        "Текстуры Warcraft III." => ["Warcraft III textures.", "魔兽争霸 III 贴图。"],
-        "Посты с тегами {tags}." => ["Posts tagged {tags}.", "带有标签 {tags} 的帖子。"],
-        "Посты и файлы {name} на WarRaft." => ["{name}'s posts and files on WarRaft.", "{name} 在 WarRaft 上的帖子和文件。"],
-        "Версия {v}" => ["Version {v}", "版本 {v}"],
-        "МБ" => ["MB", "MB"],
-        "КБ" => ["KB", "KB"],
+    let [en, zh, uk] = match ru {
+        "Игры, карты, модели и текстуры Warcraft III." => ["Warcraft III games, maps, models and textures.", "魔兽争霸 III 的游戏、地图、模型和贴图。", "Ігри, карти, моделі й текстури Warcraft III."],
+        "Карты" => ["Maps", "地图", "Карти"],
+        "Игры" => ["Games", "游戏", "Ігри"],
+        "Во что поиграть: карты Warcraft III и игры, что хостятся сейчас." => ["What to play: Warcraft III maps and the games hosted now.", "玩什么：魔兽争霸 III 地图和正在开的游戏。", "У що пограти: карти Warcraft III та ігри, що хостяться зараз."],
+        "Модели" => ["Models", "模型", "Моделі"],
+        "Текстуры" => ["Textures", "贴图", "Текстури"],
+        "Теги" => ["Tags", "标签", "Теги"],
+        "Авторы" => ["Authors", "作者", "Автори"],
+        "Пользователи" => ["Users", "用户", "Користувачі"],
+        "Уведомления" => ["Notifications", "通知", "Сповіщення"],
+        "Правки" => ["Edits", "修改", "Правки"],
+        "Объявления" => ["Declarations", "声明", "Оголошення"],
+        "Нативы, функции, типы и глобальные переменные JASS для Warcraft III." => ["JASS natives, functions, types and globals for Warcraft III.", "Warcraft III 的 JASS 原生函数、函数、类型和全局变量。", "Нативи, функції, типи й глобальні змінні JASS для Warcraft III."],
+        "Новый пост" => ["New post", "新帖子", "Новий пост"],
+        "Настройки" => ["Settings", "设置", "Налаштування"],
+        "Жалобы" => ["Complaints", "投诉", "Скарги"],
+        "Написать нам" => ["Contact us", "联系我们", "Написати нам"],
+        "Претензия, вопрос или сообщение об ошибке: без регистрации." => ["A claim, a question or a bug: no account needed.", "投诉、问题或错误报告：无需注册。", "Претензія, запитання чи повідомлення про помилку: без реєстрації."],
+        "Карты Warcraft III: скачать, обсудить, выложить свою." => ["Warcraft III maps: download, discuss, publish your own.", "魔兽争霸 III 地图：下载、讨论、发布你自己的。", "Карти Warcraft III: завантажити, обговорити, викласти свою."],
+        "Модели Warcraft III." => ["Warcraft III models.", "魔兽争霸 III 模型。", "Моделі Warcraft III."],
+        "Текстуры Warcraft III." => ["Warcraft III textures.", "魔兽争霸 III 贴图。", "Текстури Warcraft III."],
+        "Посты с тегами {tags}." => ["Posts tagged {tags}.", "带有标签 {tags} 的帖子。", "Пости з тегами {tags}."],
+        "Посты и файлы {name} на WarRaft." => ["{name}'s posts and files on WarRaft.", "{name} 在 WarRaft 上的帖子和文件。", "Пости й файли {name} на WarRaft."],
+        "Версия {v}" => ["Version {v}", "版本 {v}", "Версія {v}"],
+        "МБ" => ["MB", "MB", "МБ"],
+        "КБ" => ["KB", "KB", "КБ"],
         _ => return ru,
     };
     match lang {
         "en" => en,
         "zh" => zh,
+        "uk" => uk,
         _ => ru,
     }
 }
@@ -80,6 +81,7 @@ fn lang(req: &Req) -> &'static str {
     match l.get(..2).map(str::to_ascii_lowercase).as_deref() {
         Some("en") => "en",
         Some("zh") => "zh",
+        Some("uk") => "uk",
         _ => "ru",
     }
 }
