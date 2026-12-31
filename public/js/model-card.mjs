@@ -101,7 +101,9 @@ export function modelCard(p) {
         // Portrait animation, as the game shows it.
         const asked = is => worn.worn + (is && worn.portrait && worn.worn.startsWith('post=') ? '&portrait=1' : '')
         const key = is => is && worn.portrait ? worn.portrait : worn.model
-        const seq = is => is && !worn.portrait ? 'portrait' : ''
+        // (One of its own too: its file may have a Stand before it, not to
+        // be looked at from its camera. With no Portrait: the Stand.)
+        const seq = is => is ? 'portrait' : ''
         // The other part (the portrait; it shown large, the model) drawn in
         // the corner over the animations: pressed, they change places.
         let other = null
