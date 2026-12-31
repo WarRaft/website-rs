@@ -2252,6 +2252,14 @@ dialog.code-full > pre {
     background-color: var(--background);
 }
 
+/* The paths a texture is asked for by (texture.mjs): a line each. */
+.texture-paths {
+    display: grid;
+    gap: 2px;
+    font-size: 0.9em;
+    overflow-wrap: anywhere;
+}
+
 .map-picture figcaption {
     font-size: 0.85em;
     text-align: center;

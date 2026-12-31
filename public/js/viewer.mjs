@@ -189,10 +189,12 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
                     await put(i, whole(x))
                 },
             }, h('span.tile-pic', {}, h('img', {src: x.picture, alt: '', loading: 'lazy'})), h('span.tile-title', {}, original ? (named(t) ?? placed(t, i).split(/[\\/]/).pop()) : x.title || '…'))
-            // The post of the one drawn.
-            const to = chosen === t.key ? t.post : t.variants?.find(v => v.key === chosen)
+            // The page of the one drawn: where else it's worn, what's like it.
+            // Its post, if it has one of its own; else its key's (texture.mjs).
+            const its = chosen === t.key ? t.post : t.variants?.find(v => v.key === chosen)
+            const to = its?.id && (chosen === t.key ? its.kind === 'texture' : its.kind !== 'model') ? `/post/${its.id}` : `/texture/${chosen}`
             return h('div.viewer-slot', {},
-                h('div.text-muted.viewer-slot-head', {}, placed(t, i), ...(t.models > COMMON ? [` · ${tr('в моделях: {n}', {n: t.models})}`] : []), ...(to?.id && !location.pathname.endsWith(`/${to.id}`) ? [' · ', h('a', {href: `/post/${to.id}`}, tr('пост'))] : [])),
+                h('div.text-muted.viewer-slot-head', {}, placed(t, i), ...(t.models > COMMON ? [` · ${tr('в моделях: {n}', {n: t.models})}`] : []), ...(location.pathname !== to ? [' · ', h('a', {href: to}, tr('где используется'))] : [])),
                 h('div.tiles.small', {}, tile(t, true), ...(t.variants ?? []).map(v => tile(v, false))))
         })
         // Its own first; the common ones after, folded (unless one is changed, or they're all it has).

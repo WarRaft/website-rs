@@ -758,7 +758,7 @@ fn by_post(found: Vec<serde_json::Value>, own: &str) -> Vec<serde_json::Value> {
 /// [`MODEL_ALIKE`]), textures by their pictures
 /// ([`textures_alike`]). Each `{key, kind, score, posts}`: `posts` those with an upload
 /// of it (`{id, title}`, newest first; an asset in none left out).
-async fn alike_of(key: &str) -> Vec<serde_json::Value> {
+pub async fn alike_of(key: &str) -> Vec<serde_json::Value> {
     use futures_util::TryStreamExt;
     let Some(c) = assets() else { return Vec::new() };
     let Ok(Some(me)) = c.find_one(doc! { "_id": key }).await else { return Vec::new() };

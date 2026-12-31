@@ -57,7 +57,7 @@ const fileIcon = name => {
  * it (`notes`, the empty left out); with `url` the whole card downloads
  * it, else (the game's own file) it's only shown.
  */
-function fileCard(name, notes, url) {
+export function fileCard(name, notes, url) {
     const body = [
         h('span.file-icon', {}, icon(fileIcon(name))),
         h('span.file-text', {}, h('span.file-name', {}, name), h('span.file-meta', {}, notes.filter(Boolean).join(' · '))),
@@ -415,7 +415,7 @@ function texturesOf(p) {
 }
 
 /** A texture's models (assets.rs): where it's used, each a small tile. */
-function usedBy(p) {
+export function usedBy(p) {
     if (!p.used_by) return null
     return h('section.asset-links', {}, h('h3.text-muted', {}, tr('Где используется')),
         p.used_by.length
@@ -436,7 +436,7 @@ const textureTiles = list => h('div.tiles.small', {}, ...list.map(x => h('a.tile
  * A texture's `<replaces>` both ways: the textures it can stand for, and
  * those that can stand for it (wherever a model uses it).
  */
-function replacing(p) {
+export function replacing(p) {
     return [
         p.replaces?.length ? h('section.asset-links', {}, h('h3.text-muted', {}, tr('Может заменить')), textureTiles(p.replaces)) : null,
         p.replaced_by?.length ? h('section.asset-links', {}, h('h3.text-muted', {}, tr('Чем можно заменить')), textureTiles(p.replaced_by)) : null,
@@ -489,7 +489,7 @@ function usedIn(p) {
 }
 
 /** Who made it (`<author>`, as written): to the author's page. */
-const credits = p => [tr(p.credits.length > 1 ? 'Авторы: ' : 'Автор: '), ...p.credits.flatMap((c, i) => [i ? ', ' : '', h('a.credit', {href: `/authors/${encodeURIComponent(c)}`}, c)])]
+export const credits = p => [tr(p.credits.length > 1 ? 'Авторы: ' : 'Автор: '), ...p.credits.flatMap((c, i) => [i ? ', ' : '', h('a.credit', {href: `/authors/${encodeURIComponent(c)}`}, c)])]
 
 /**
  * An edit proposed (edits.rs): what it changes, as a diff, kept for

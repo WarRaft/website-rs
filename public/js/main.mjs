@@ -22,6 +22,7 @@ import {files, link, authorize} from './pages/files.mjs'
 import {postHistory} from './pages/history.mjs'
 import {user} from './pages/user.mjs'
 import {authorsPage, author} from './pages/authors.mjs'
+import {texture} from './pages/texture.mjs'
 import {usersPage} from './pages/users.mjs'
 import {notificationsPage} from './pages/notifications.mjs'
 import {proposalsPage} from './pages/proposals.mjs'
@@ -54,12 +55,13 @@ const routes = {
     '/oauth/authorize': authorize,
 }
 
-/** Paths with a part: /t/<tags>, /post/<id>, /u/<user>. */
+/** Paths with a part: /t/<tags>, /post/<id>, /u/<user>, /texture/<key>. */
 const prefixed = {
     '/t/': byTags,
     '/post/': (main, rest) => rest.endsWith('/history') ? postHistory(main, rest.slice(0, -'/history'.length)) : post(main, rest),
     '/u/': user,
     '/authors/': author,
+    '/texture/': texture,
 }
 
 /** The page shown: its element its own (`show`). */

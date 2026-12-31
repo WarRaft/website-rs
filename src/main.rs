@@ -40,6 +40,7 @@ mod search;
 mod seo;
 mod series;
 mod tags;
+mod texture;
 mod translations;
 mod unbundle;
 mod units;
@@ -172,6 +173,7 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::GET, p) if p.starts_with("assets/") && p.ends_with("/given") => assets::serve_given(&p["assets/".len()..p.len() - "/given".len()]).await,
         (&Method::GET, p) if p.starts_with("assets/") && p.ends_with("/look") => packs::look(req, &p["assets/".len()..p.len() - "/look".len()]).await,
         (&Method::GET, p) if p.strip_prefix("assets/").is_some_and(files::is_sha) => assets::serve(&p["assets/".len()..]).await,
+        (&Method::GET, p) if p.starts_with("textures/") => texture::one(req, &p["textures/".len()..]).await,
         (&Method::POST, "elements") if json => packs::pack(req).await,
         (&Method::GET, "declarations") => declarations::list(req).await,
         (&Method::GET, "declarations/all") => declarations::all().await,

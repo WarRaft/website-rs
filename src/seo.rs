@@ -36,7 +36,8 @@ pub fn index_tags(origin: &str, path: &str, page: bool) -> String {
     if !page {
         return String::new();
     }
-    if OWN.contains(&path) {
+    // (A texture's page: its picture and links, no words of its own.)
+    if OWN.contains(&path) || path.starts_with("/texture/") {
         return "\n    <meta name=\"robots\" content=\"noindex\">".into();
     }
     let path = if path.starts_with("/post/") { path.strip_suffix("/history").unwrap_or(path) } else { path };

@@ -1036,6 +1036,12 @@ Where "Decided" or "Steps" below say otherwise, what's here is meant.
   address: `?look=<n>` an own element, `<post>.<n>` another post's,
   `?skin=` textures replaced, `?part=portrait`. Trying a look makes
   nothing.
+- **A texture's page** (`/texture/<key>`, texture.mjs; `GET
+  /api/textures/<key>`, src/texture.rs): one that came with a model has no
+  post, so it's shown by its key as if it had: its picture, paths and
+  file, the models wearing it, what can stand for it, textures alike,
+  the posts it's in. Nothing is kept for it; one with a post of its own
+  leads there. The card's textures link to it; not for search engines.
 - **"Post this look"**: `/new?look=<model>…` asks `GET
   /api/assets/<model>/look?skin=…` for the `settings.bni` of it.
 - **The viewer** takes what the model wears: `view?file=<id>`,

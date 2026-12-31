@@ -133,6 +133,8 @@ pub async fn of(path: &str, req: &Req) -> (Embed, bool) {
             } else if let Some(name) = path.strip_prefix("/authors/") {
                 let name = decode(name);
                 Some(page(&name, &tr(lang, "Посты и файлы {name} на WarRaft.").replace("{name}", &name)))
+            } else if let Some(key) = path.strip_prefix("/texture/") {
+                crate::texture::shown(key).await.map(|(name, image)| Embed { image, ..page(&name, tr(lang, "Текстуры Warcraft III.")) })
             } else {
                 None
             }

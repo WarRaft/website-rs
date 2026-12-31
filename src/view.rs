@@ -188,7 +188,7 @@ async fn textures(paths: &[String], named: &HashMap<String, String>, skin: &Hash
             && let Some(picture) = crate::assets::texture_url(by).await
         {
             let of = crate::assets::posts_of(std::slice::from_ref(by)).await.remove(by);
-            list.push(json!({ "key": by, "picture": picture, "id": of.as_ref().map(|p| &p.0), "title": of.as_ref().map(|p| &p.1) }));
+            list.push(json!({ "key": by, "picture": picture, "id": of.as_ref().map(|p| &p.0), "title": of.as_ref().map(|p| &p.1), "kind": of.as_ref().map(|p| &p.2) }));
         }
         // As the model wears them: whole (`picture`: the tile's).
         v["drawn"] = json!(crate::assets::skin_url(&k).await);
