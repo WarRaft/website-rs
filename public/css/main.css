@@ -3823,6 +3823,12 @@ button.chip {
     }
 }
 
+/* What can be made of the look shown, over the looks. */
+.look-made.kept {
+    min-height: 2.6em;
+    align-items: center;
+}
+
 /* A tile that's a button: laid out as one that's a link. */
 button.tile {
     align-items: stretch;

@@ -1,8 +1,7 @@
 // A model's card in its post (README "Asset store", "Elements"): the
-// looks whole first (its own elements, the skins of others' posts: a
-// post's element of this model, a texture that `<replaces>` one of its), the
-// model or its portrait with the look kept, the viewer, whose textures
-// are picked one by one. What's shown is in the address (`?look=`, the
+// model or its portrait in the viewer, under it the looks whole (its own elements, the skins of others' posts: a
+// post's element of this model, a texture that `<replaces>` one of its),
+// then the textures, picked one by one. What's shown is in the address (`?look=`, the
 // viewer's `?skin=`); a look put together by hand may be made a post.
 
 import {h} from './dom.mjs'
@@ -69,7 +68,10 @@ export function modelCard(p) {
     // Its files' access closed (src/closed.rs): not drawn, its preview only.
     const shut = new Set((p.files ?? []).filter(f => f.closed && f.asset).map(f => f.asset))
     const tiles = h('div.tiles.small')
-    const made = h('div.buttons')
+    // (Its place kept where a look may be another post's: the tiles under
+    // it don't move from under the pointer as they're tried.)
+    const made = h(`div.buttons.look-made${looks.some(l => l.post && l.post !== p.id) ? '.kept' : ''}`)
+    const under = h('div', {}, made, looks.length > 1 ? h('section.asset-links.looks', {}, h('h3.text-muted', {}, tr('Образы')), tiles) : null)
     /** What's marked, what can be made of it: as the textures are now. */
     const said = picked => {
         tiles.replaceChildren(...looks.map(l => {
@@ -92,7 +94,7 @@ export function modelCard(p) {
             const still = worn.post ? worn.still : (p.animation ?? p.preview)?.url
             place.replaceChildren(h('div.map-pictures', {},
                 still ? h('figure.map-picture', {}, h('img', {src: still, alt: tr('Превью'), width: 256, height: 256, loading: 'lazy'})) : null,
-                h('p.text-muted', {}, tr('Доступ к файлам закрыт: модель не показывается.'))))
+                h('p.text-muted', {}, tr('Доступ к файлам закрыт: модель не показывается.'))), under)
             return said(skins())
         }
         // A model with no portrait of its own is shown as one by its own
@@ -119,7 +121,7 @@ export function modelCard(p) {
             if (has && has < info.sequences.length) corner.prepend(swap())
         }
         const poster = worn === whole[0] && !worn.post && !portrait && !skins().size ? (p.animation ?? p.preview)?.url : null
-        place.replaceChildren(modelViewer(key(portrait), poster, asked(portrait), {corner, onInfo, seq: seq(portrait), onSkin: picked => {
+        place.replaceChildren(modelViewer(key(portrait), poster, asked(portrait), {corner, under, onInfo, seq: seq(portrait), onSkin: picked => {
             said(picked)
             other?.wear()
         }}))
@@ -130,9 +132,10 @@ export function modelCard(p) {
         keepSkins(new Map(l.swaps))
         keep()
         show()
+        // Picked far down a long list: the model brought back in view.
+        const stage = place.querySelector('.viewer-stage, .map-pictures')?.getBoundingClientRect()
+        if (stage && stage.top + stage.height / 2 < 0) place.scrollIntoView({block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'})
     }
     show()
-    return h('div.model-card', {},
-        looks.length > 1 ? h('section.asset-links.looks', {}, h('h3.text-muted', {}, tr('Образы')), tiles) : null,
-        place, made)
+    return h('div.model-card', {}, place)
 }

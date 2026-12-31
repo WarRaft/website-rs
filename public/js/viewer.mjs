@@ -92,9 +92,10 @@ const named = t => t.post?.kind === 'texture' ? t.post.title : null
  * `small` one drawn there is the model alone, no list, not turned.
  * `seq`: the animation shown first (`portrait`: its Portrait; none: its
  * Stand); `onInfo` told what it is (src/view.rs) once it's known.
+ * `under` (an element) between the model and its textures: a card's looks.
  * `el.wear()`: the variants picked elsewhere (the address') worn.
  */
-export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = null, corner = null, small = false, seq: at = ''} = {}) {
+export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = null, corner = null, under = null, small = false, seq: at = ''} = {}) {
     const canvas = h('canvas.viewer-canvas')
     const stage = h('div.viewer-stage', {}, poster ? h('img.viewer-poster', {src: poster, alt: '', width: 256, height: 256}) : null, canvas)
     const status = h('span.text-muted.viewer-status')
@@ -102,7 +103,7 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
     const sequence = h('div.viewer-sequences', {role: 'listbox', 'aria-label': tr('Анимация')})
     const play = h('button.icon-button.small', {type: 'button', 'aria-label': tr('Пауза'), 'data-tip': tr('Пауза')}, icon('pause'))
     const slots = h('div.viewer-slots')
-    const el = small ? stage : h('section.viewer', {}, h('div.viewer-main', {}, stage, h('div.viewer-side', {}, corner, h('div.viewer-bar', {}, play, status), sequence)), slots)
+    const el = small ? stage : h('section.viewer', {}, h('div.viewer-main', {}, stage, h('div.viewer-side', {}, corner, h('div.viewer-bar', {}, play, status), sequence)), under, slots)
     const gl = canvas.getContext('webgl2', {antialias: true, premultipliedAlpha: false, alpha: false})
     if (!gl) {
         status.textContent = tr('Браузер не рисует WebGL 2: только превью.')

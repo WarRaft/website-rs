@@ -1022,9 +1022,10 @@ Where "Decided" or "Steps" below say otherwise, what's here is meant.
   `icons` (a model → a texture: said in `settings`).
 - **The form** (pack.mjs) shows it under the text; an icon picked there is
   written in the post's `settings.bni`, which is edited there too.
-- **The card** (model-card.mjs): the looks whole first (the post's own,
-  other posts' of the model, `looks`, the textures that `<replaces>` one of
-  its); model or portrait with the look kept; then the textures by places,
+- **The card** (model-card.mjs): the viewer first, model or portrait with
+  the look kept; under it the looks whole (the post's own, those of its
+  `<elements>`, other posts' of the model, `looks`, the textures that
+  `<replaces>` one of its); then the textures by places,
   those worn by more than 10 models folded with how many said. All in the
   address: `?look=<n>` an own element, `<post>.<n>` another post's,
   `?skin=` textures replaced, `?part=portrait`. Trying a look makes
