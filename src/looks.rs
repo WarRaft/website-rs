@@ -8,8 +8,10 @@
 //! (`name`) and the posts that have it (`posts`).
 //!
 //! No blob is its own: it goes with the last of its posts ([`sync`],
-//! [`forget`]), its preview's files too. Of the game's models none is
-//! kept: their makers draw them from the game, as they are in it.
+//! [`forget`]), its preview's files too. One of a game's model in the
+//! game's textures is marked `game`: its maker dresses the model of their
+//! own game ([`dress`]); in another's texture it has none (the game's
+//! files aren't given out to be drawn beside it).
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -52,7 +54,7 @@ async fn of(p: &Document) -> Vec<(String, String, Option<String>, Vec<Slot>)> {
         }
         if let Some(key) = other(&model, &slots, &usual[&model])
             && !out.iter().any(|o| o.0 == key)
-            && !crate::files::is_game(&model).await
+            && (crate::game_files::path(&model).is_some() || !crate::files::is_game(&model).await)
         {
             out.push((key, model, e.name, slots));
         }
@@ -61,9 +63,43 @@ async fn of(p: &Document) -> Vec<(String, String, Option<String>, Vec<Slot>)> {
 }
 
 /// The key of the look, when it's one: not what the model usually wears
-/// (`usual`: its own preview shows that), not a game's model.
+/// (`usual`: its own preview shows that), nor a game's model in what the
+/// game hasn't.
 pub fn other(model: &str, slots: &[Slot], usual: &[Slot]) -> Option<String> {
-    (worn(slots) != worn(usual) && crate::game_files::path(model).is_none()).then(|| key_of(model, slots))
+    let drawable = || crate::game_files::path(model).is_none() || slots.iter().filter_map(|s| s.key.as_deref()).all(|k| crate::game_files::path(k).is_some());
+    (worn(slots) != worn(usual) && drawable()).then(|| key_of(model, slots))
+}
+
+/// What a game's model is dressed in to wear `slots`, its file wearing
+/// `plain`: (place, the game's path), only what's otherwise; a replaceable
+/// texture (`r31`) always, its file names none.
+pub fn dress(slots: &[Slot], plain: &[Slot]) -> Vec<(String, String)> {
+    let plain = worn(plain);
+    slots
+        .iter()
+        .filter(|s| !s.slot.starts_with('e') && plain.get(s.slot.as_str()) != Some(&s.key.as_deref()))
+        .filter_map(|s| Some((s.slot.clone(), crate::game_files::path(s.key.as_deref()?)?.to_string())))
+        .collect()
+}
+
+/// The game's models usually worn otherwise than their files say
+/// ([`dress`]): a tree's in its tileset's texture.
+pub async fn game_dressed() -> Vec<String> {
+    use futures_util::{StreamExt, TryStreamExt};
+    let Some(db) = crate::db() else { return Vec::new() };
+    let may = doc! { "deleted": { "$exists": false }, "$or": [{ "elements.swaps.0": { "$exists": true } }, { "elements.slots.slot": { "$regex": "^r[0-9]" } }] };
+    let Ok(cur) = db.collection::<Document>("post").find(may).projection(doc! { "elements": 1 }).await else { return Vec::new() };
+    let posts: Vec<Document> = cur.try_collect().await.unwrap_or_default();
+    let models: std::collections::BTreeSet<String> = posts.iter().flat_map(crate::elements::of_post).filter_map(|e| e.model).filter(|m| crate::game_files::path(m).is_some()).collect();
+    futures_util::stream::iter(models)
+        .map(|m| async move {
+            let d = dress(&crate::elements::usual(&m).await, &crate::elements::uploaded(&m).await);
+            (!d.is_empty()).then_some(m)
+        })
+        .buffer_unordered(8)
+        .filter_map(|m| async { m })
+        .collect()
+        .await
 }
 
 /// The looks of the post `id` as it's written now kept, those it had and
@@ -80,6 +116,9 @@ pub async fn sync(id: ObjectId) -> Vec<String> {
         let mut first = doc! { "kind": KIND, "ext": "mdx", "model": model, "slots": slots.iter().map(|s| Bson::Document(s.doc())).collect::<Vec<_>>() };
         if let Some(n) = name {
             first.insert("name", n);
+        }
+        if crate::game_files::path(first.get_str("model").unwrap_or("")).is_some() {
+            first.insert("game", true);
         }
         if let Err(e) = a.update_one(doc! { "_id": &key }, doc! { "$setOnInsert": first, "$addToSet": { "posts": id } }).upsert(true).await {
             eprintln!("[looks] {key}: {e}");

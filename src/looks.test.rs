@@ -28,3 +28,19 @@ fn as_usual_is_no_look() {
     let worn = [slot("0", "x.blp", Some(&blue))];
     assert_eq!(other(&model, &worn, &usual), Some(key_of(&model, &worn)));
 }
+
+#[test]
+fn a_games_model_in_the_games_textures() {
+    let key = |p: &str| crate::game_files::key_at(p).unwrap().to_string();
+    let (fall, summer) = (key(r"ReplaceableTextures\LordaeronTree\LordaeronFallTree.blp"), key(r"ReplaceableTextures\LordaeronTree\LordaeronSummerTree.blp"));
+    let tree = key(r"Doodads\Terrain\LordaeronTree\LordaeronTree0.mdx");
+    let usual = [slot("r31", "", Some(&fall))];
+    let worn = [slot("r31", "", Some(&summer))];
+    assert_eq!(other(&tree, &worn, &usual), Some(key_of(&tree, &worn)));
+    // In a texture the game hasn't: none to draw.
+    assert_eq!(other(&tree, &[slot("r31", "", Some(&"a".repeat(64)))], &usual), None);
+    // Dressed in what its file hasn't, the rest left.
+    let d = dress(&[slot("0", "x.blp", Some(&fall)), slot("1", "y.blp", Some(&summer)), slot("r31", "", Some(&summer)), slot("e0", "", Some(&tree))], &[slot("0", "x.blp", Some(&fall)), slot("1", "y.blp", Some(&fall))]);
+    let path = crate::game_files::path(&summer).unwrap().to_string();
+    assert_eq!(d, [("1".to_string(), path.clone()), ("r31".to_string(), path)]);
+}

@@ -1179,8 +1179,8 @@ is left as it is, and said.
 
 - **A preview is a look's** (the looks are the textures'). The right is
   `previews`. A model's own is as it's usually worn; a post's recolour of
-  it has one of its own (looks.rs). Not yet: a recolour of one of the
-  game's models (only the maker's game has its file).
+  it has one of its own (looks.rs); a game's model in the game's textures
+  too: its maker dresses the model of their own game (`dress`).
 - **The sanity test's report is a model's**, a table of its own by the
   model's key: the test's version (a newer test: to be made again),
   counts (errors, severe, warnings, unused), the list, who made it and
@@ -1476,7 +1476,11 @@ mended: kept, not shown, proposed).
    /api/previews/start {model, portrait, blank}`, the versions it draws by
    (wc3-rs `extension/previews.js` `DRAWER`), and what lower ones made
    (`preview_v`) or couldn't (`failed_v`) is marked; by `blank` only the
-   empty ones (their stills under 600 bytes: nothing to see). So one that can't be
+   empty ones (their stills under 600 bytes: nothing to see), by `dress`
+   only the game's models usually worn otherwise than their files say (a
+   tree in its tileset's texture). Such a model is handed out with its
+   `dress` (`[{slot, path}]`: the game's textures put in it first), the
+   game's models' looks only to a maker asking with `?dress=1`. So one that can't be
    drawn isn't tried every time, only by a better drawer or when asked.
    `/previews` (`GET /api/previews/queue`) shows what waits and what
    wasn't made, with why.

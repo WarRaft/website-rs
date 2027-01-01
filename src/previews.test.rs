@@ -28,7 +28,7 @@ fn what_a_better_drawer_makes_again() {
 #[test]
 fn the_versions_a_drawer_says() {
     let of = |s: &str| serde_json::from_str::<Drawer>(s).unwrap().doc();
-    assert_eq!(of(r#"{"model":2,"portrait":3,"blank":4}"#), doc! { "model": 2, "portrait": 3, "blank": 4 });
+    assert_eq!(of(r#"{"model":2,"portrait":3,"blank":4}"#), doc! { "model": 2, "portrait": 3, "blank": 4, "dress": 1 });
     // One that knows of no empty ones: the first.
     assert_eq!(of(r#"{"model":2,"portrait":2}"#).get_i32("blank"), Ok(1));
 }

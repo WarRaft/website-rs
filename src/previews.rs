@@ -50,16 +50,20 @@ fn assets() -> Option<mongodb::Collection<Document>> {
 /// The versions of the drawing itself, the maker's: a preview made by a
 /// lower one is made again. One not said was the first. `blank`: how well
 /// it finds what there is to see: only the empty ones a lower one made
-/// ([`BLANK`]) are made again by it.
+/// ([`BLANK`]) are made again by it. `dress`: whether it dresses the
+/// game's models in what they're usually worn in (looks.rs `dress`): only
+/// those are made again by it.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
 pub struct Drawer {
     model: i32,
     portrait: i32,
-    #[serde(default = "first_blank")]
+    #[serde(default = "first")]
     blank: i32,
+    #[serde(default = "first")]
+    dress: i32,
 }
 
-fn first_blank() -> i32 {
+fn first() -> i32 {
     1
 }
 
@@ -69,7 +73,7 @@ const BLANK: i64 = 600;
 
 impl Drawer {
     fn doc(self) -> Document {
-        doc! { "model": self.model, "portrait": self.portrait, "blank": self.blank }
+        doc! { "model": self.model, "portrait": self.portrait, "blank": self.blank, "dress": self.dress }
     }
 }
 
@@ -89,7 +93,7 @@ const NO_POST: &str = "no post";
 
 /// The order they're handed out in: asked for by hand, then the posts',
 /// then what only maps have.
-fn first() -> Document {
+fn order() -> Document {
     doc! { "preview_asked": -1, "from_map": 1 }
 }
 
@@ -114,7 +118,10 @@ fn taken_since() -> DateTime {
 /// each marked taken by the asker, and how many are left without one
 /// (those taken too): `{models: [{key, post, name, gamepath} | {key,
 /// post, name, model, textures: [{path, key, game}]}], left}` (none
-/// left: no models).
+/// left: no models). One of the game's may have `dress`, `[{slot, path}]`:
+/// the game's textures put in it first (`0` its first, `r31` in place of
+/// its replaceable one). The looks of the game's models only to who says
+/// `?dress=1`: a maker that knows nothing of it would draw them undressed.
 pub async fn claim(req: &Req) -> Reply {
     let Some(me) = crate::roles::user(req).await else { return Reply::error(401, "sign in") };
     let n: usize = req.query("n").and_then(|s| s.parse().ok()).unwrap_or(1).clamp(1, 8);
@@ -138,7 +145,11 @@ pub async fn claim(req: &Req) -> Reply {
     }
     // Closed (closed.rs): none of them.
     let shut = closed(db).await;
-    let free = doc! { "$and": [waiting(), { "$or": [{ "claimed": { "$exists": false } }, { "claimed.at": { "$lt": taken_since() } }] }] };
+    let mut waiting = waiting();
+    if req.query("dress").as_deref() != Some("1") {
+        waiting.insert("game", doc! { "$ne": true });
+    }
+    let free = doc! { "$and": [waiting.clone(), { "$or": [{ "claimed": { "$exists": false } }, { "claimed.at": { "$lt": taken_since() } }] }] };
     let mut out = Vec::new();
     // (Those nothing has any more are passed by, however many.)
     while out.len() < n {
@@ -146,7 +157,7 @@ pub async fn claim(req: &Req) -> Reply {
         if let Some(keys) = &only {
             f.insert("_id", doc! { "$in": keys, "$nin": &shut });
         }
-        let got = a.find_one_and_update(f, doc! { "$set": { "claimed": { "by": &me.id, "at": DateTime::now() } } }).sort(first()).await;
+        let got = a.find_one_and_update(f, doc! { "$set": { "claimed": { "by": &me.id, "at": DateTime::now() } } }).sort(order()).await;
         let Ok(Some(asset)) = got else { break };
         let Ok(key) = asset.get_str("_id") else { continue };
         let made = if asset.get_str("kind") == Ok(crate::looks::KIND) { look_of(key, &asset).await } else { post_of(key).await };
@@ -157,7 +168,7 @@ pub async fn claim(req: &Req) -> Reply {
             }
         }
     }
-    let mut all = open(waiting(), &shut);
+    let mut all = open(waiting, &shut);
     if let Some(keys) = &only {
         all.insert("_id", doc! { "$in": keys, "$nin": &shut });
     }
@@ -186,13 +197,24 @@ async fn post_of(key: &str) -> Option<serde_json::Value> {
     }
     let name = file_of(key).await;
     if let Some(path) = crate::game_files::path(key) {
-        return Some(serde_json::json!({ "key": key, "post": post, "name": name, "gamepath": path }));
+        let m = serde_json::json!({ "key": key, "post": post, "name": name, "gamepath": path });
+        return Some(game(key, m, &crate::elements::usual(key).await).await);
     }
     let worn = crate::elements::usual(key).await;
     if post.is_none() {
         crate::map_files::lend(std::iter::once(key.to_string()).chain(worn.iter().filter_map(|s| s.key.clone())));
     }
     Some(serde_json::json!({ "key": key, "post": post, "name": name, "model": format!("/api/assets/{key}/given"), "textures": textures(&worn) }))
+}
+
+/// The game's model `model` handed out as `m`, with what it's dressed in
+/// to wear `worn` (`dress`; none: as its file is).
+async fn game(model: &str, mut m: serde_json::Value, worn: &[crate::assets::Slot]) -> serde_json::Value {
+    let dress = crate::looks::dress(worn, &crate::elements::uploaded(model).await);
+    if !dress.is_empty() {
+        m["dress"] = dress.into_iter().map(|(slot, path)| serde_json::json!({ "slot": slot, "path": path })).collect();
+    }
+    m
 }
 
 /// A model's file's name.
@@ -206,6 +228,10 @@ async fn look_of(key: &str, r: &Document) -> Option<serde_json::Value> {
     let (post, _) = crate::looks::post_of(r).await?;
     let model = r.get_str("model").ok()?;
     let worn = crate::assets::slots_of(r);
+    if let Some(path) = crate::game_files::path(model) {
+        let m = serde_json::json!({ "key": key, "post": post, "name": file_of(model).await, "look": r.get_str("name").ok(), "gamepath": path });
+        return Some(game(model, m, &worn).await);
+    }
     // (A model only maps have, dressed by a post.)
     if crate::assets::posts_of(&[model.to_string()]).await.is_empty() {
         crate::map_files::lend(std::iter::once(model.to_string()).chain(worn.iter().filter_map(|s| s.key.clone())));
@@ -375,7 +401,7 @@ fn outdated(of: &str, v: i32, ids: &Document) -> (Option<Document>, Document) {
 }
 
 /// POST /api/previews/start `{model, portrait}` (`previews`): a maker
-/// begins, drawing by these versions ([`Drawer`], `blank` with them): what lower ones made is
+/// begins, drawing by these versions ([`Drawer`], `blank` and `dress` with them): what lower ones made is
 /// marked to be made again, what they couldn't is tried again: how many,
 /// `{outdated, again}`.
 pub async fn start(req: &Req) -> Reply {
@@ -389,7 +415,8 @@ pub async fn start(req: &Req) -> Reply {
         crate::looks::all().await;
         let faces = portraits(db).await?;
         let (mut old, mut again) = (0, 0);
-        for (of, v, ids) in [("model", d.model, doc! { "$nin": &faces }), ("portrait", d.portrait, doc! { "$in": &faces })] {
+        let dressed = crate::looks::game_dressed().await;
+        for (of, v, ids) in [("model", d.model, doc! { "$nin": &faces }), ("portrait", d.portrait, doc! { "$in": &faces }), ("dress", d.dress, doc! { "$in": &dressed })] {
             let (made, failed) = outdated(of, v, &ids);
             if let Some(f) = made {
                 old += a.update_many(f, doc! { "$set": { "preview_stale": true } }).await?.modified_count;
@@ -468,7 +495,7 @@ pub async fn queue(req: &Req) -> Reply {
     let made = open(doc! { "kind": drawn(), "preview": { "$exists": true }, "preview_failed": { "$exists": false }, "preview_stale": { "$ne": true } });
     let failed = req.query("state").as_deref() == Some("failed");
     let offset = req.query("offset").and_then(|o| o.parse::<u64>().ok()).unwrap_or(0);
-    let mut order = first();
+    let mut order = order();
     order.insert("_id", 1);
     let page = async {
         use futures_util::TryStreamExt;
