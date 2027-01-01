@@ -75,6 +75,13 @@ fn map_is_an_empty_pair() {
 }
 
 #[test]
+fn one_carrier() {
+    let m = parse("<carrier>?at=hand left&seq=3</carrier>\nText.").unwrap();
+    assert_eq!((m.carrier.as_deref(), m.body.trim()), (Some("?at=hand left&seq=3"), "Text."));
+    assert_eq!(parse("<carrier></carrier>\n<carrier></carrier>"), Err("one <carrier>".into()));
+}
+
+#[test]
 fn others_elements_by_lines() {
     let m = parse("<model></model>\n<elements>\nhttps://warraft.org/post/a\nhttps://warraft.org/post/b?look=2\n</elements>\nText.").unwrap();
     assert_eq!(m.elements, ["https://warraft.org/post/a", "https://warraft.org/post/b?look=2"]);

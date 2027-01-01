@@ -1993,6 +1993,12 @@ dialog.code-full > pre {
     white-space: pre;
 }
 
+/* A post's markup: words, so its lines wrap. */
+dialog.code-full > pre.source {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
 /* A <table> (md.mjs tableAt): its own scroll when it's wider. */
 .md table {
     display: block;
@@ -4006,6 +4012,33 @@ button.chip {
     .viewer-corner {
         flex: 0 0 120px;
     }
+}
+
+/* What an attachment is shown on: a model's link, back to its author's. */
+.carrier {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin: 8px 0;
+}
+
+.carrier[hidden] {
+    display: none;
+}
+
+.carrier > input {
+    flex: 1 1 220px;
+    min-width: 0;
+}
+
+.carrier > select {
+    font: inherit;
+}
+
+.carrier > p {
+    flex-basis: 100%;
+    margin: 0;
 }
 
 /* The recolours of the model shown: a small picture each, the name of the

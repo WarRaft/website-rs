@@ -1014,6 +1014,17 @@ Where "Decided" or "Steps" below say otherwise, what's here is meant.
   closed, it's so here too; its own `<elements>` aren't followed. A post
   gone is no error for an edit of the one naming it. The page gives
   `others` (each with its `author`) and, at the source, `shown_in`.
+- **`<carrier>`**: an attachment's (a weapon, a shield): the model it's
+  shown on, a link to one of the site (or a path in the game), with the
+  point it's at and the animation shown first:
+  `<carrier>https://warraft.org/post/<id>?at=hand left&seq=3</carrier>`
+  (`seq` from 0). No model named (`?at=hand left`): the site's villager
+  (carrier.rs `VILLAGER`), his right hand if no point is either; so is a
+  post tagged `attachment` with no `<carrier>`. Who looks gives another by
+  its link and picks the point and the animation: they go into the page's
+  address (`?on=&at=&seq=`), and that address is a `<carrier>` too. The
+  view (`/api/assets/<key>/view?at=`) gives the point's place at each
+  frame, the page moves the other model by it. Previews: it alone.
 - **`<replaces>`** stays: "all the same, this texture instead of that
   one". A skin of several textures is a post whose `settings.bni` names
   the model and them.

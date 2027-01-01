@@ -88,6 +88,7 @@ pub fn all() -> Vec<(&'static str, &'static str, Document)> {
             ("elements", list(&["object"], "what its files are for, worked out of them (elements.rs): {name, model, portrait, icon, slots: [{slot, name, key}], swaps: [{from, to}], paths: [{path, key}]}")),
             ("element_keys", list(&["string"], "every asset its elements name")),
             ("others", list(&["object"], "other posts' models shown with its own (<elements>, elements.rs Other): {post, n: one of its elements; none: all}")),
+            ("carrier", f(&["string"], "an attachment's: what it's shown on (<carrier>, carrier.rs): `<post>`, `<post>.<n>`, a model's key or nothing (the site's villager), `?at=<point>&seq=<n>`")),
             ("preview", f(&["string"], "a map's preview: a file's id")),
             ("minimap", f(&["string"], "a map's minimap: a file's id")),
             ("rev", f(&NUM, "its version (post_rev), 0 the first")),

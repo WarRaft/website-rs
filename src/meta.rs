@@ -60,12 +60,15 @@ pub struct Meta {
     /// `<elements>`: the posts (ids, addresses) whose models are shown with
     /// its own (elements.rs `Other`).
     pub elements: Vec<String>,
+    /// `<carrier>`: an attachment's: the model it's shown on, a link with
+    /// the point and the animation (carrier.rs).
+    pub carrier: Option<String>,
     /// The text without them (whether there's any is what counts).
     pub body: String,
 }
 
 /// The elements: each as it opens (`<tags add>`) and the name it closes with (`</tags>`).
-const NAMES: [(&str, &str); 22] = [
+const NAMES: [(&str, &str); 23] = [
     ("title", "title"),
     ("tags", "tags"),
     ("tags add", "tags"),
@@ -86,6 +89,7 @@ const NAMES: [(&str, &str); 22] = [
     ("gamepath", "gamepath"),
     ("replaces", "replaces"),
     ("elements", "elements"),
+    ("carrier", "carrier"),
     ("model", "model"),
     ("texture", "texture"),
 ];
@@ -173,6 +177,7 @@ pub fn parse(src: &str) -> Result<Meta, String> {
             }
             "author add" => one(&mut m.author_add)?,
             "author rm" => one(&mut m.author_rm)?,
+            "carrier" => one(&mut m.carrier)?,
             "lang" => one(&mut m.lang)?,
             "translation" => one(&mut m.translation)?,
             "declaration" => one(&mut m.declaration)?,

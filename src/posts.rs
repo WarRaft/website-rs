@@ -418,12 +418,14 @@ pub async fn one(req: &Req, id: &str) -> Reply {
     let contents: Vec<String> = crate::series::items(&post).await.into_iter().flatten().map(|i| i.to_hex()).collect();
     let shown = shown(&post, req).await;
     let replaces_keys: Vec<String> = post.get_array("replaces").into_iter().flatten().filter_map(Bson::as_str).map(String::from).collect();
+    let carrier = post.get_str("carrier").ok().map(String::from);
     let (elements, others, shown_in) = tokio::join!(crate::elements::json(&post), crate::elements::others_json(&post), crate::elements::shown_in(id));
     let own = post.get("_id").cloned().unwrap_or(Bson::Null);
     let mut post = to_json(vec![post], &lang).await[0].clone();
     post["elements"] = elements;
     // Other posts' models shown with them, and the posts showing its own.
     post["others"] = others;
+    post["carrier"] = json!(carrier);
     post["shown_in"] = shown_in;
     // Its models (its elements', else its files'): the looks others' posts give them.
     let mut models: Vec<String> = post["elements"].as_array().into_iter().flatten().filter_map(|b| b["model"].as_str().map(String::from)).collect();
@@ -1001,6 +1003,10 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
     post.insert("element_keys", element_keys);
     // Others' models shown with them (`<elements>`).
     post.insert("others", crate::elements::others(&m.elements, was).await.map_err(|e| Reply::error(400, &e))?);
+    // What an attachment's shown on (`<carrier>`).
+    if let Some(c) = &m.carrier {
+        post.insert("carrier", crate::carrier::said(c, was).await.map_err(|e| Reply::error(400, &e))?);
+    }
     post.insert("replaces", replaces);
     post.insert("replaces_posts", replaces_posts);
     post.extend(pictures);

@@ -4,7 +4,7 @@
 //! as usual) a model of the store as
 //! the page draws it, mdx-rs `view`'s (the extension's viewer's form:
 //! its animation baked, its particles), and what the page needs beside:
-//! its animations, and each texture it draws with: its picture (the
+//! its animations, its attachment points, and each texture it draws with: its picture (the
 //! site's, the first mip), its post, what can stand for it
 //! (`<replaces>`). The textures aren't in it: the page loads their
 //! pictures, so a variant picked is drawn at once.
@@ -53,7 +53,12 @@ pub async fn view(req: &Req, key: &str) -> Reply {
         None => crate::elements::usual(key).await,
     };
     let kept_as = (worn.iter().map(|s| format!("{key} {}={}:{}", s.slot, s.name, s.key.as_deref().unwrap_or(""))).collect::<Vec<_>>().join("\n"), seq);
-    let kept_as = if kept_as.0.is_empty() { (key.to_string(), seq) } else { kept_as };
+    let mut kept_as = if kept_as.0.is_empty() { (key.to_string(), seq) } else { kept_as };
+    // What's attached to it where (`at`: a point's name).
+    let at = req.query("at").filter(|a| a.len() <= 80);
+    if let Some(a) = &at {
+        kept_as.0.push_str(&format!("\nat {a}"));
+    }
     let paths_of: HashMap<String, String> = worn.iter().filter_map(|s| Some((s.key.clone()?, s.path()))).collect();
     let kept = KEPT.lock().unwrap().iter().find(|(k, _)| *k == kept_as).map(|(_, m)| m.clone());
     let m = match kept {
@@ -66,7 +71,7 @@ pub async fn view(req: &Req, key: &str) -> Reply {
             let Ok(bytes) = tokio::fs::read(crate::files::path_of(key)).await else { return Reply::error(404, "the model's file is gone") };
             // Each place its asset's key, so the textures drawn say which they are.
             let names: HashMap<String, String> = worn.iter().map(|s| (s.slot.clone(), s.key.as_ref().map_or(s.name.clone(), |k| format!("{k}.{}", if s.slot.starts_with('e') { "mdx" } else { "blp" })))).collect();
-            let made = tokio::task::spawn_blocking(move || made(&crate::assets::dressed(&bytes, |at| names.get(at).cloned()).ok_or("not read")?, seq)).await;
+            let made = tokio::task::spawn_blocking(move || made(&crate::assets::dressed(&bytes, |at| names.get(at).cloned()).ok_or("not read")?, seq, at.as_deref())).await;
             let Ok(Ok(m)) = made else { return Reply::error(422, "not a model the viewer reads") };
             let m = std::sync::Arc::new(m);
             let mut kept = KEPT.lock().unwrap();
@@ -101,8 +106,10 @@ const PORTRAIT: i64 = -2;
 
 /// The model drawn at its animation `seq` (-1: its Stand, else its
 /// first; [`PORTRAIT`], if it has one): the JSON's start (its animations, which is shown), the
-/// textures' paths in their order, the `OBJECTS` body.
-fn made(bytes: &[u8], seq: i64) -> Result<Made, String> {
+/// textures' paths in their order, the `OBJECTS` body. Its attachment
+/// points (`points`, their names); where the one asked for (`at`) is at
+/// each frame baked: `{point, fps, rows}` (mdx-rs `attached`).
+fn made(bytes: &[u8], seq: i64, at: Option<&str>) -> Result<Made, String> {
     use mdx_rs::view;
     let m = mdx_rs::parse_file(bytes).map_err(|e| e.to_string())?;
     let seqs = m.sequences();
@@ -136,7 +143,15 @@ fn made(bytes: &[u8], seq: i64) -> Result<Made, String> {
     // A portrait's own camera: what the game shows it by.
     let portrait = named("portrait").is_some();
     let camera = m.cameras().into_iter().next().filter(|_| portrait).map(|c| json!({ "position": c.position, "target": c.target, "fov": c.field_of_view }));
-    Ok((json!({ "sequences": sequences, "sequence": chosen, "camera": camera }), paths, objects))
+    let attachments = m.attachments();
+    let points: Vec<String> = attachments.iter().map(|a| a.node.name.text().trim().to_string()).collect();
+    let at = at.and_then(|a| crate::carrier::point(&points, a)).map(|i| {
+        let (fps, rows) = view::anim::attached(&shown, RATE, attachments[i].node.object_id);
+        // (A thousandth is enough, and shorter.)
+        let rows: Vec<f64> = rows.iter().flatten().map(|v| (f64::from(*v) * 1000.0).round() / 1000.0).collect();
+        json!({ "point": points[i], "fps": fps, "rows": rows })
+    });
+    Ok((json!({ "sequences": sequences, "sequence": chosen, "camera": camera, "points": points, "at": at }), paths, objects))
 }
 
 /// What the model is asked dressed in: `file=<id>` an upload of it,

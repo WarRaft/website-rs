@@ -4,9 +4,11 @@
 // a model's recolours one tile of them (its own elements, the
 // skins of others' posts: a post's element of this model, a texture that
 // `<replaces>` one of its), then the textures, picked one by one. What's shown is in the address (`?look=`, the
-// viewer's `?skin=`); a look put together by hand may be made a post.
+// viewer's `?skin=`, the animation's `?seq=`); an attachment (`<carrier>` in its
+// text, or the tag) is shown on a model, its author's or any of
+// the site's by a link (`?on=`, `?at=` the point; src/carrier.rs); a look put together by hand may be made a post.
 
-import {h} from './dom.mjs'
+import {api, h} from './dom.mjs'
 import {icon} from './icons.mjs'
 import {t as tr} from './i18n.mjs'
 import {modelViewer, skins, keepSkins} from './viewer.mjs'
@@ -79,6 +81,21 @@ export function shared(names) {
     return first.slice(0, n).join(' ').replace(/[\s,;:.(–—-]+$/, '') || names[0]
 }
 
+/** Where an attachment is when nobody says. */
+const HAND = 'hand right'
+/** Of an attachment by itself (`?on=`). */
+const ALONE = 'none'
+
+/** What `of` (a link; '': the site's villager) is: src/carrier.rs; asked once. */
+const found = new Map()
+const carrier = of => {
+    if (!found.has(of)) found.set(of, api(`carrier?of=${encodeURIComponent(of)}`, {page: false}).catch(e => {
+        found.delete(of)
+        throw e
+    }))
+    return found.get(of)
+}
+
 /** The card of the post `p`'s model; null: it has none. */
 export function modelCard(p) {
     const looks = looksOf(p)
@@ -89,11 +106,19 @@ export function modelCard(p) {
     const q = new URLSearchParams(location.search)
     let worn = whole.find(l => l.id === q.get('look')) ?? whole[0]
     let portrait = q.get('part') === 'portrait'
+    let seq = q.get('seq') ?? ''
+    // What an attachment's shown on: none said, its author's.
+    const attachment = (p.tags ?? []).some(t => (t.id ?? t) === 'attachment')
+    let [on, point] = [q.get('on') ?? '', q.get('at') ?? '']
+    const attached = p.carrier != null || attachment
     const keep = () => {
         const u = new URL(location.href)
         const set = (k, v) => v ? u.searchParams.set(k, v) : u.searchParams.delete(k)
         set('look', worn === whole[0] ? '' : worn.id)
         set('part', portrait ? 'portrait' : '')
+        set('seq', seq)
+        set('on', on)
+        set('at', point)
         history.replaceState(history.state, '', u)
     }
     const place = h('div')
@@ -110,7 +135,57 @@ export function modelCard(p) {
     // The model's shown now (its portrait's, that): its preview made again.
     const remake = h('div')
     let remakes = null
-    const under = h('div', {}, colors, remake, h(`div${all ? '.looks-under' : ''}`, {}, all, made))
+    const carried = h('form.carrier', {hidden: true})
+    /** The line of what an attachment's on: a model's link, back to its author's, the point, it alone. */
+    const carry = () => {
+        carried.hidden = !attached
+        if (carried.hidden) return
+        const again = () => {
+            keep()
+            show()
+        }
+        const link = h('input', {type: 'text', 'aria-label': tr('Ссылка на модель'), placeholder: tr('Ссылка на модель с сайта'), autocomplete: 'off'})
+        const back = h('button.icon-button.small', {type: 'button', disabled: !on && !point && !seq, 'aria-label': tr('Как указал автор'), 'data-tip': tr('Как указал автор'), onclick: () => {
+            on = point = seq = ''
+            again()
+        }}, icon('undo'))
+        const where = h('select', {'aria-label': tr('Точка крепления'), 'data-tip': tr('Точка крепления'), hidden: true, onchange: () => {
+            point = where.value
+            again()
+        }})
+        const alone = h('button.small', {type: 'button', 'aria-pressed': String(on === ALONE), onclick: () => {
+            on = on === ALONE ? '' : ALONE
+            point = seq = ''
+            again()
+        }}, tr('Без модели'))
+        const said = h('p.text-muted', {role: 'status', hidden: true})
+        const say = text => {
+            said.hidden = !text
+            said.textContent = text
+        }
+        carried.onsubmit = async e => {
+            e.preventDefault()
+            const asked = link.value.trim()
+            try {
+                // (Its own point and animation, if the link says them.)
+                const c = await carrier(asked)
+                ;[on, point, seq] = [asked ? c.of : '', c.at ?? '', String(c.seq ?? '')]
+                again()
+            } catch (err) {
+                say(tr('Не получилось: {e}', {e: err.message}))
+            }
+        }
+        link.onchange = () => carried.requestSubmit()
+        carried.replaceChildren(h('span.text-muted', {}, tr('На модели')), link, back, where, alone, said)
+        if (on !== ALONE) carrier(on || p.carrier || '').then(c => { link.value = new URL(c.link, location.href).href }, e => say(tr('Не получилось: {e}', {e: e.message})))
+        return (points, at) => {
+            where.hidden = !points.length
+            const clean = s => s.replace(/\bref\b/i, '').replace(/[\s-]+/g, ' ').trim()
+            where.replaceChildren(...at ? [] : [h('option', {value: '', selected: true}, '—')], ...points.map(n => h('option', {value: clean(n).toLowerCase(), selected: n === at}, clean(n))))
+            say(at ? '' : tr('У этой модели нет такой точки крепления'))
+        }
+    }
+    const under = h('div', {}, colors, carried, remake, h(`div${all ? '.looks-under' : ''}`, {}, all, made))
     // Both made and moved anew as one is picked: what was in hand (the
     // keyboard's) is the one picked after.
     const holding = change => {
@@ -162,16 +237,16 @@ export function modelCard(p) {
         const key = is => is && worn.portrait ? worn.portrait : worn.model
         // (One of its own too: its file may have a Stand before it, not to
         // be looked at from its camera. With no Portrait: the Stand.)
-        const seq = is => is ? 'portrait' : ''
         // The other part (the portrait; it shown large, the model) drawn in
         // the corner over the animations: pressed, they change places.
         let other = null
         const name = portrait ? tr('Показать модель') : tr('Показать портрет')
         const swap = () => h('button.viewer-corner', {type: 'button', 'aria-label': name, 'data-tip': name, onclick: () => {
             portrait = !portrait
+            seq = ''
             keep()
             show()
-        }}, other = modelViewer(key(!portrait), null, asked(!portrait), {small: true, seq: seq(!portrait)}))
+        }}, other = modelViewer(key(!portrait), null, asked(!portrait), {small: true, seq: portrait ? '' : 'portrait'}))
         // Its button in the game beside it.
         const icon = worn.icon && h('img.element-icon', {src: worn.icon, alt: tr('Иконка'), 'data-tip': tr('Иконка'), width: 32, height: 32})
         const corner = h('div.viewer-corners', {}, worn.portrait ? swap() : null, icon)
@@ -183,15 +258,25 @@ export function modelCard(p) {
         }
         const drawn = !portrait && worn.look || key(portrait)
         if (remakes !== drawn) remake.replaceChildren(remakeButton(remakes = drawn))
-        const poster = worn === whole[0] && !worn.post && !portrait && !skins().size ? (p.animation ?? p.preview)?.url : null
-        place.replaceChildren(modelViewer(key(portrait), poster, asked(portrait), {corner, under, onInfo, seq: seq(portrait), onSkin: picked => {
+        const onPoints = carry()
+        const to = attached && on !== ALONE && !portrait ? carrier(on || p.carrier || '').then(c => ({...c, at: point || (on ? '' : c.at) || HAND, seq: seq || (on ? null : c.seq)}), () => null) : null
+        const poster = !to && worn === whole[0] && !worn.post && !portrait && !skins().size ? (p.animation ?? p.preview)?.url : null
+        place.replaceChildren(modelViewer(key(portrait), poster, asked(portrait), {corner, under, onInfo, on: to, onPoints, seq: to ? '' : portrait ? 'portrait' : seq, onSeq: n => {
+            seq = String(n)
+            keep()
+            const back = carried.querySelector('.icon-button')
+            if (back) back.disabled = false
+        }, onSkin: picked => {
             said(picked)
             other?.wear()
         }}))
         said(skins())
     }
     const wear = l => {
+        const was = worn
         worn = whole.find(w => w.worn === l.worn) ?? worn
+        // (Another model's animations are others; of what both are on, the same.)
+        if (worn.model !== was.model && (!attached || on === ALONE)) seq = ''
         keepSkins(new Map(l.swaps))
         keep()
         holding(show)

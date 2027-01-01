@@ -10,6 +10,7 @@ import {h, api, me, moreButton, pageSignal} from '../dom.mjs'
 import {size} from './files.mjs'
 import {t as tr, locale} from '../i18n.mjs'
 import {render, editor} from '../md-dom.mjs'
+import {source} from '../code.mjs'
 import {parse, plain} from '../md.mjs'
 import {diffView} from './history.mjs'
 import {bookShown, bookHidden} from '../book.mjs'
@@ -334,7 +335,7 @@ const hasDraft = reply => sessionStorage.getItem(draftKey({reply})) !== null
 /** How deep a thread nests on its page; deeper: "continue" to its own. */
 const NEST = 8
 
-/** A post's actions: reply (a form under it), edit (its author's), delete (its author's, or by the right). */
+/** A post's actions: reply (a form under it), edit (its author's; others see its markup, an edit proposed from there), delete (its author's, or by the right). */
 function actions(p, user, {onReply, onEdit, onPropose, onDeleted, onAccess}) {
     const button = (name, tip, onclick) => h('button.icon-button.small', {type: 'button', 'aria-label': tip, 'data-tip': tip, onclick}, icon(name))
     const del = button('trash', tr('Удалить'), () => {
@@ -379,7 +380,7 @@ function actions(p, user, {onReply, onEdit, onPropose, onDeleted, onAccess}) {
     const files = (p.files ?? []).some(f => !f.game)
     return h('div.actions', {},
         user ? button('reply', tr('Ответить'), onReply) : null,
-        p.writers?.includes(user?.id) ? button('edit', tr('Изменить'), onEdit) : user ? button('edit', tr('Предложить правку'), onPropose) : null,
+        p.writers?.includes(user?.id) ? button('edit', tr('Изменить'), onEdit) : button('markup', tr('Показать разметку'), () => source(p.text, tr('Разметка поста'), ...user ? [{icon: 'edit', tip: tr('Предложить правку'), act: onPropose}] : [])),
         user?.id === p.author.id || user?.rights?.includes('delete_posts') ? del : null,
         user?.rights?.includes('reports') && files ? access : null,
         user ? report : h('a.icon-button', {href: `/contact?post=${p.id}`, 'data-tip': tr('Пожаловаться'), 'aria-label': tr('Пожаловаться')}, icon('flag')))

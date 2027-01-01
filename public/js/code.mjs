@@ -227,7 +227,7 @@ function copier(pre) {
 }
 
 /** The block on the whole screen (a modal dialog: Esc or ✕ closes it), coloured and linked as it is. */
-function fullscreen(pre, lang) {
+function fullscreen(pre, lang, ...tools) {
     const dialog = document.createElement('dialog')
     dialog.className = 'code-full'
     const head = document.createElement('div')
@@ -236,13 +236,25 @@ function fullscreen(pre, lang) {
     name.className = 'code-lang'
     name.textContent = lang ?? ''
     const big = pre.cloneNode(true)
-    head.append(name, copier(big), tool('close', tr('Закрыть'), () => dialog.close()))
+    head.append(name, ...tools.map(t => tool(t.icon, t.tip, () => {
+        dialog.close()
+        t.act()
+    })), copier(big), tool('close', tr('Закрыть'), () => dialog.close()))
     dialog.append(head, big)
     dialog.addEventListener('close', () => dialog.remove())
     // A click on the dim around it closes it, and a link followed (a declaration's post).
     dialog.addEventListener('click', e => (e.target === dialog || e.target.closest('a')) && dialog.close())
     document.body.append(dialog)
     dialog.showModal()
+}
+
+/** A text as it's written (a post's markup) on the whole screen, to read and copy; `tools` beside: `{icon, tip, act}` each. */
+export function source(text, name, ...tools) {
+    const [pre, code] = [document.createElement('pre'), document.createElement('code')]
+    code.textContent = text
+    pre.className = 'source'
+    pre.append(code)
+    fullscreen(pre, name, ...tools)
 }
 
 /** A code block with its tools: copy, the whole screen (shown over its corner). */

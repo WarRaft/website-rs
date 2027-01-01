@@ -3,6 +3,7 @@ mod auth;
 mod authors;
 mod bot;
 mod bots;
+mod carrier;
 mod chat;
 mod closed;
 mod hidden;
@@ -153,6 +154,7 @@ async fn api_reply(path: &str, req: &Req) -> Reply {
         (&Method::GET, "maps") => maps::list(req).await,
         (&Method::GET, p) if p.starts_with("maps/") && p.ends_with("/files") => map_files::of_map(req, &p["maps/".len()..p.len() - "/files".len()]).await,
         (&Method::GET, p) if p.starts_with("models/") => map_files::model(req, &p["models/".len()..]).await,
+        (&Method::GET, "carrier") => carrier::serve(req).await,
         (&Method::GET, "found") => map_files::found(req).await,
         (&Method::POST, p) if p.starts_with("found/") && p.ends_with("/take") && json => map_files::take(req, &p["found/".len()..p.len() - "/take".len()]).await,
         (&Method::GET, "chat") => chat::lines(req).await,
