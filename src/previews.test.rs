@@ -2,7 +2,8 @@ use super::*;
 
 #[test]
 fn what_is_made_again() {
-    assert_eq!(to_redo(None, None), doc! { "kind": "model", "preview": { "$exists": true } });
+    // Models and looks.
+    assert_eq!(to_redo(None, None), doc! { "kind": { "$in": ["model", "look"] }, "preview": { "$exists": true } });
     let keys = ["a".to_string()];
     let f = to_redo(Some(&keys), Some(5));
     assert_eq!(f.get_document("_id").unwrap(), &doc! { "$in": ["a"] });
@@ -36,4 +37,11 @@ fn the_versions_a_drawer_says() {
 fn what_waits() {
     assert!(waits(&doc! {}) && waits(&doc! { "preview": "a", "preview_stale": true }));
     assert!(!waits(&doc! { "preview": "a" }) && !waits(&doc! { "preview_failed": "why" }) && !waits(&doc! { "preview": "a", "preview_stale": true, "preview_failed": "why" }));
+}
+
+#[test]
+fn nothing_of_a_closed_model() {
+    let shut = [Bson::String("a".into())];
+    // Neither it nor a look of it.
+    assert_eq!(open(doc! { "kind": "model" }, &shut), doc! { "kind": "model", "_id": { "$nin": ["a"] }, "model": { "$nin": ["a"] } });
 }

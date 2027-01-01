@@ -30,6 +30,10 @@
 //! that wasn't made with that it failed by (`failed_v`), so it's tried
 //! again when that changes and not every time.
 //!
+//! A look (looks.rs: a post's recolour of a model) has one of its own, all
+//! the same: what's said of models here is of looks too, its key a look's
+//! (`look`: what it's called), its textures what it wears.
+//!
 //! What waits, and why others weren't made: [`queue`] (`/previews`).
 
 use crate::http::{Reply, Req};
@@ -69,9 +73,14 @@ impl Drawer {
     }
 }
 
+/// What a preview is made of: a model (as it's usually worn) and a look.
+fn drawn() -> Document {
+    doc! { "$in": ["model", crate::looks::KIND] }
+}
+
 /// Those waiting for a preview: without one, or to be made again.
 fn waiting() -> Document {
-    doc! { "kind": "model", "preview_failed": { "$exists": false }, "$or": [{ "preview": { "$exists": false } }, { "preview_stale": true }] }
+    doc! { "kind": drawn(), "preview_failed": { "$exists": false }, "$or": [{ "preview": { "$exists": false } }, { "preview_stale": true }] }
 }
 
 /// Why one isn't made that neither a post nor a map has now (one may
@@ -84,9 +93,16 @@ fn first() -> Document {
     doc! { "preview_asked": -1, "from_map": 1 }
 }
 
-/// The closed models: none of them is drawn.
+/// The closed models: none of them is drawn, nor a look of one ([`open`]).
 async fn closed(db: &mongodb::Database) -> Vec<Bson> {
     db.collection::<Document>("closed").distinct("_id", doc! {}).await.unwrap_or_default()
+}
+
+/// `f` of none of the closed (`shut`).
+fn open(mut f: Document, shut: &[Bson]) -> Document {
+    f.insert("_id", doc! { "$nin": shut });
+    f.insert("model", doc! { "$nin": shut });
+    f
 }
 
 /// Since when a mark "taken" holds.
@@ -111,7 +127,9 @@ pub async fn claim(req: &Req) -> Reply {
             if !me.can(Right::Previews) && !crate::authors::writers(&p).await.contains(&me.id) {
                 return Reply::error(403, "the post's writers' or the right previews");
             }
-            Some(models_of(&p).await)
+            // (Its looks as it's written now.)
+            let looks = crate::looks::sync(oid).await;
+            Some(models_of(&p).await.into_iter().chain(looks).collect())
         }
         None => None,
     };
@@ -124,27 +142,25 @@ pub async fn claim(req: &Req) -> Reply {
     let mut out = Vec::new();
     // (Those nothing has any more are passed by, however many.)
     while out.len() < n {
-        let mut f = free.clone();
-        match &only {
-            Some(keys) => f.insert("_id", doc! { "$in": keys, "$nin": &shut }),
-            None => f.insert("_id", doc! { "$nin": &shut }),
-        };
+        let mut f = open(free.clone(), &shut);
+        if let Some(keys) = &only {
+            f.insert("_id", doc! { "$in": keys, "$nin": &shut });
+        }
         let got = a.find_one_and_update(f, doc! { "$set": { "claimed": { "by": &me.id, "at": DateTime::now() } } }).sort(first()).await;
         let Ok(Some(asset)) = got else { break };
         let Ok(key) = asset.get_str("_id") else { continue };
-        match post_of(key).await {
+        let made = if asset.get_str("kind") == Ok(crate::looks::KIND) { look_of(key, &asset).await } else { post_of(key).await };
+        match made {
             Some(m) => out.push(m),
             None => {
                 let _ = a.update_one(doc! { "_id": key }, doc! { "$set": { "preview_failed": NO_POST }, "$unset": { "claimed": "" } }).await;
             }
         }
     }
-    let ids = match &only {
-        Some(keys) => doc! { "$in": keys, "$nin": &shut },
-        None => doc! { "$nin": &shut },
-    };
-    let mut all = waiting();
-    all.insert("_id", ids);
+    let mut all = open(waiting(), &shut);
+    if let Some(keys) = &only {
+        all.insert("_id", doc! { "$in": keys, "$nin": &shut });
+    }
     let left = a.count_documents(all).await.unwrap_or(0);
     Reply::json(200, serde_json::json!({ "models": out, "left": left }).to_string())
 }
@@ -168,7 +184,7 @@ async fn post_of(key: &str) -> Option<serde_json::Value> {
     if post.is_none() && !crate::map_files::has(key).await {
         return None;
     }
-    let name = crate::files::of_shas(&[key.to_string()]).await.first().and_then(|f| f.get_str("name").ok().map(String::from)).unwrap_or_else(|| format!("{key}.mdx"));
+    let name = file_of(key).await;
     if let Some(path) = crate::game_files::path(key) {
         return Some(serde_json::json!({ "key": key, "post": post, "name": name, "gamepath": path }));
     }
@@ -176,14 +192,36 @@ async fn post_of(key: &str) -> Option<serde_json::Value> {
     if post.is_none() {
         crate::map_files::lend(std::iter::once(key.to_string()).chain(worn.iter().filter_map(|s| s.key.clone())));
     }
-    let textures: Vec<serde_json::Value> = worn
-        .iter()
+    Some(serde_json::json!({ "key": key, "post": post, "name": name, "model": format!("/api/assets/{key}/given"), "textures": textures(&worn) }))
+}
+
+/// A model's file's name.
+async fn file_of(key: &str) -> String {
+    crate::files::of_shas(&[key.to_string()]).await.first().and_then(|f| f.get_str("name").ok().map(String::from)).unwrap_or_else(|| format!("{key}.mdx"))
+}
+
+/// The look `key` (its record `r`) as a maker draws it: as [`post_of`], its
+/// model's file's name, what it's called (`look`); none: no post has it.
+async fn look_of(key: &str, r: &Document) -> Option<serde_json::Value> {
+    let (post, _) = crate::looks::post_of(r).await?;
+    let model = r.get_str("model").ok()?;
+    let worn = crate::assets::slots_of(r);
+    // (A model only maps have, dressed by a post.)
+    if crate::assets::posts_of(&[model.to_string()]).await.is_empty() {
+        crate::map_files::lend(std::iter::once(model.to_string()).chain(worn.iter().filter_map(|s| s.key.clone())));
+    }
+    Some(serde_json::json!({ "key": key, "post": post, "name": file_of(model).await, "look": r.get_str("name").ok(), "model": format!("/api/assets/{key}/given"), "textures": textures(&worn) }))
+}
+
+/// What's downloaded beside a model: each texture's path in it, its key,
+/// whether it's the game's.
+fn textures(worn: &[crate::assets::Slot]) -> Vec<serde_json::Value> {
+    worn.iter()
         .filter_map(|s| {
             let k = s.key.as_deref()?;
             Some(serde_json::json!({ "path": s.path(), "key": k, "game": crate::game_files::path(k).is_some() }))
         })
-        .collect();
-    Some(serde_json::json!({ "key": key, "post": post, "name": name, "model": format!("/api/assets/{key}/given"), "textures": textures }))
+        .collect()
 }
 
 /// PUT /api/previews/<key> (`previews`; JSON `{still, animation}`: ids
@@ -215,7 +253,7 @@ pub async fn put(req: &Req, key: &str) -> Reply {
             Some(d) => set.insert("failed_v", d.doc()),
             None => unset.insert("failed_v", ""),
         };
-        return match a.update_one(doc! { "_id": key, "kind": "model" }, doc! { "$set": set, "$unset": unset }).await {
+        return match a.update_one(doc! { "_id": key, "kind": drawn() }, doc! { "$set": set, "$unset": unset }).await {
             Ok(r) if r.matched_count == 1 => Reply::json(200, "null".into()),
             _ => Reply::error(404, "no such model"),
         };
@@ -230,7 +268,7 @@ pub async fn put(req: &Req, key: &str) -> Reply {
         }
     }
     // The one it replaces (made again): its files gone after.
-    let old = a.find_one(doc! { "_id": key, "kind": "model" }).await.ok().flatten();
+    let old = a.find_one(doc! { "_id": key, "kind": drawn() }).await.ok().flatten();
     let mut set = doc! { "preview": &still, "preview_by": &me.id, "preview_at": DateTime::now() };
     match &ask.animation {
         Some(an) => set.insert("animation", an),
@@ -244,7 +282,7 @@ pub async fn put(req: &Req, key: &str) -> Reply {
     if ask.animation.is_none() {
         unset.insert("animation", "");
     }
-    match a.update_one(doc! { "_id": key, "kind": "model" }, doc! { "$set": set, "$unset": unset }).await {
+    match a.update_one(doc! { "_id": key, "kind": drawn() }, doc! { "$set": set, "$unset": unset }).await {
         Ok(r) if r.matched_count == 1 => {}
         _ => return Reply::error(404, "no such model"),
     }
@@ -252,15 +290,24 @@ pub async fn put(req: &Req, key: &str) -> Reply {
     // `preview_by`): no one's room, and not content (`technical`).
     let _ = files.update_many(doc! { "_id": { "$in": &ids } }, doc! { "$set": { "owner": crate::files::FILE_BOT, "exempt": true, "charged": 0_i64, "technical": "model preview" } }).await;
     // The old preview's files, not the new ones: gone.
+    if let Some(old) = &old {
+        files_gone(old, &ids).await;
+    }
+    Reply::json(200, "null".into())
+}
+
+/// The files of the preview the record `r` has, but `kept`: gone.
+pub async fn files_gone(r: &Document, kept: &[&String]) {
+    let Some(db) = crate::db() else { return };
+    let files = db.collection::<Document>("file");
     for k in ["preview", "animation"] {
-        let Some(id) = old.as_ref().and_then(|o| o.get_str(k).ok()).filter(|id| !ids.iter().any(|n| n.as_str() == *id)) else { continue };
+        let Some(id) = r.get_str(k).ok().filter(|id| !kept.iter().any(|n| n.as_str() == *id)) else { continue };
         if let Ok(Some(f)) = files.find_one_and_delete(doc! { "_id": id, "technical": "model preview" }).await
             && let Ok(sha) = f.get_str("sha256")
         {
             crate::files::release(id, sha).await;
         }
     }
-    Reply::json(200, "null".into())
 }
 
 /// Names of portraits' files (`X_Portrait.mdx`), as a regex.
@@ -269,7 +316,7 @@ const PORTRAIT: &str = r"_portrait\.(mdx|mdl)$";
 /// Which of `kind`'s previews are made again: those there, or with
 /// `before` (ms) only those made before it (when isn't known: too).
 fn to_redo(keys: Option<&[String]>, before: Option<i64>) -> Document {
-    let mut f = doc! { "kind": "model", "preview": { "$exists": true } };
+    let mut f = doc! { "kind": drawn(), "preview": { "$exists": true } };
     if let Some(k) = keys {
         f.insert("_id", doc! { "$in": k });
     }
@@ -282,7 +329,7 @@ fn to_redo(keys: Option<&[String]>, before: Option<i64>) -> Document {
 /// The previews of `keys` made again (made, or not made that time).
 pub async fn stale(keys: &[String]) {
     let Some(a) = assets().filter(|_| !keys.is_empty()) else { return };
-    let of = |k: &str| doc! { "_id": { "$in": keys }, "kind": "model", k: { "$exists": true } };
+    let of = |k: &str| doc! { "_id": { "$in": keys }, "kind": drawn(), k: { "$exists": true } };
     for (which, set) in [("preview", doc! { "$set": { "preview_stale": true } }), ("preview_failed", doc! { "$unset": { "preview_failed": "", "failed_v": "" } })] {
         if let Err(e) = a.update_many(of(which), set).await {
             eprintln!("[previews] not marked: {e}");
@@ -298,21 +345,23 @@ pub async fn again(req: &Req) -> Reply {
         return r;
     }
     let Some(a) = assets() else { return Reply::error(503, "no database") };
-    match a.update_many(doc! { "kind": "model", "preview_failed": { "$exists": true } }, doc! { "$unset": { "preview_failed": "", "failed_v": "" } }).await {
+    match a.update_many(doc! { "kind": drawn(), "preview_failed": { "$exists": true } }, doc! { "$unset": { "preview_failed": "", "failed_v": "" } }).await {
         Ok(r) => Reply::json(200, serde_json::json!({ "again": r.modified_count }).to_string()),
         Err(e) => Reply::error(500, &e.to_string()),
     }
 }
 
-/// The models that are portraits, by any of their files' names.
+/// The models that are portraits, by any of their files' names, and their looks.
 async fn portraits(db: &mongodb::Database) -> mongodb::error::Result<Vec<String>> {
     let named = doc! { "name": { "$regex": PORTRAIT, "$options": "i" }, "gone": { "$ne": true }, "sha256": { "$exists": true } };
-    Ok(db.collection::<Document>("file").distinct("sha256", named).await?.iter().filter_map(|b| b.as_str().map(String::from)).collect())
+    let mut keys = db.collection::<Document>("file").distinct("sha256", named).await?;
+    keys.extend(db.collection::<Document>("asset").distinct("_id", doc! { "kind": crate::looks::KIND, "model": { "$in": &keys } }).await?);
+    Ok(keys.iter().filter_map(|b| b.as_str().map(String::from)).collect())
 }
 
 /// The previews with nothing to see in them ([`BLANK`]): their stills.
 async fn blanks(db: &mongodb::Database, a: &mongodb::Collection<Document>) -> mongodb::error::Result<Vec<Bson>> {
-    let stills = a.distinct("preview", doc! { "kind": "model", "preview": { "$exists": true } }).await?;
+    let stills = a.distinct("preview", doc! { "kind": drawn(), "preview": { "$exists": true } }).await?;
     db.collection::<Document>("file").distinct("_id", doc! { "_id": { "$in": stills }, "size": { "$lt": BLANK } }).await
 }
 
@@ -321,8 +370,8 @@ async fn blanks(db: &mongodb::Database, a: &mongodb::Collection<Document>) -> mo
 /// said: the first), what a lower one couldn't (one not said: any).
 fn outdated(of: &str, v: i32, ids: &Document) -> (Option<Document>, Document) {
     let lower = doc! { "$not": { "$gte": v } };
-    let made = (v > 1).then(|| doc! { "_id": ids, "kind": "model", "preview": { "$exists": true }, "preview_stale": { "$ne": true }, format!("preview_v.{of}"): &lower });
-    (made, doc! { "_id": ids, "kind": "model", "preview_failed": { "$exists": true }, format!("failed_v.{of}"): lower })
+    let made = (v > 1).then(|| doc! { "_id": ids, "kind": drawn(), "preview": { "$exists": true }, "preview_stale": { "$ne": true }, format!("preview_v.{of}"): &lower });
+    (made, doc! { "_id": ids, "kind": drawn(), "preview_failed": { "$exists": true }, format!("failed_v.{of}"): lower })
 }
 
 /// POST /api/previews/start `{model, portrait}` (`previews`): a maker
@@ -336,6 +385,8 @@ pub async fn start(req: &Req) -> Reply {
     let Ok(d) = serde_json::from_slice::<Drawer>(&req.body) else { return Reply::error(400, "{model, portrait}: the versions they're drawn by") };
     let (Some(a), Some(db)) = (assets(), crate::db()) else { return Reply::error(503, "no database") };
     let done = async {
+        // The looks there are, all of them (looks.rs).
+        crate::looks::all().await;
         let faces = portraits(db).await?;
         let (mut old, mut again) = (0, 0);
         for (of, v, ids) in [("model", d.model, doc! { "$nin": &faces }), ("portrait", d.portrait, doc! { "$in": &faces })] {
@@ -365,7 +416,7 @@ const ASKED_MAX: usize = 500;
 /// Models marked by hand: made again before all others, or (`off`) not
 /// after all (one without a preview still waits for it): how many.
 async fn asked(a: &mongodb::Collection<Document>, keys: &[String], off: bool) -> mongodb::error::Result<u64> {
-    let of = doc! { "_id": { "$in": keys }, "kind": "model" };
+    let of = doc! { "_id": { "$in": keys }, "kind": drawn() };
     if off {
         return Ok(a.update_many(of, doc! { "$unset": { "preview_stale": "", "preview_asked": "" } }).await?.matched_count);
     }
@@ -381,7 +432,7 @@ pub async fn state(req: &Req, key: &str) -> Reply {
     if let Err(r) = crate::roles::need(req, Right::Previews).await {
         return r;
     }
-    match crate::assets::record(key).await.filter(|r| r.get_str("kind") == Ok("model")) {
+    match crate::assets::record(key).await.filter(|r| matches!(r.get_str("kind"), Ok("model" | crate::looks::KIND))) {
         Some(r) => Reply::json(200, serde_json::json!({ "waiting": waits(&r), "failed": r.get_str("preview_failed").ok() }).to_string()),
         None => Reply::error(404, "no such model"),
     }
@@ -412,19 +463,16 @@ pub async fn queue(req: &Req) -> Reply {
     }
     let (Some(db), Some(a)) = (crate::db(), assets()) else { return Reply::error(503, "no database") };
     let shut = closed(db).await;
-    let open = |mut f: Document| {
-        f.insert("_id", doc! { "$nin": &shut });
-        f
-    };
-    let (wait, fail) = (open(waiting()), open(doc! { "kind": "model", "preview_failed": { "$exists": true, "$ne": NO_POST } }));
-    let made = open(doc! { "kind": "model", "preview": { "$exists": true }, "preview_failed": { "$exists": false }, "preview_stale": { "$ne": true } });
+    let open = |f: Document| open(f, &shut);
+    let (wait, fail) = (open(waiting()), open(doc! { "kind": drawn(), "preview_failed": { "$exists": true, "$ne": NO_POST } }));
+    let made = open(doc! { "kind": drawn(), "preview": { "$exists": true }, "preview_failed": { "$exists": false }, "preview_stale": { "$ne": true } });
     let failed = req.query("state").as_deref() == Some("failed");
     let offset = req.query("offset").and_then(|o| o.parse::<u64>().ok()).unwrap_or(0);
     let mut order = first();
     order.insert("_id", 1);
     let page = async {
         use futures_util::TryStreamExt;
-        let c = a.find(if failed { fail.clone() } else { wait.clone() }).projection(doc! { "preview": 1, "preview_failed": 1, "claimed": 1 }).sort(order).skip(offset).limit(PAGE).await?;
+        let c = a.find(if failed { fail.clone() } else { wait.clone() }).projection(doc! { "kind": 1, "preview": 1, "preview_failed": 1, "claimed": 1 }).sort(order).skip(offset).limit(PAGE).await?;
         let page: Vec<Document> = c.try_collect().await?;
         let (w, f, m) = tokio::try_join!(async { a.count_documents(wait.clone()).await }, async { a.count_documents(fail.clone()).await }, async { a.count_documents(made).await })?;
         Ok::<_, mongodb::error::Error>((page, w, f, m))
@@ -434,7 +482,7 @@ pub async fn queue(req: &Req) -> Reply {
         Err(e) => return Reply::error(500, &e.to_string()),
     };
     let since = taken_since();
-    let keys: Vec<(String, String)> = page.iter().filter_map(|d| Some((d.get_str("_id").ok()?.to_string(), "model".to_string()))).collect();
+    let keys: Vec<(String, String)> = page.iter().filter_map(|d| Some((d.get_str("_id").ok()?.to_string(), d.get_str("kind").unwrap_or("model").to_string()))).collect();
     let mut tiles = crate::map_files::shown(&keys, &Default::default()).await;
     for (t, d) in tiles.iter_mut().zip(&page) {
         t["failed"] = serde_json::json!(d.get_str("preview_failed").ok());
@@ -481,7 +529,7 @@ pub async fn redo(req: &Req) -> Reply {
         None
     };
     let marked = a.update_many(to_redo(keys.as_deref(), before), doc! { "$set": { "preview_stale": true } }).await.map_or(0, |r| r.modified_count);
-    let mut not_made = doc! { "kind": "model", "preview_failed": { "$exists": true } };
+    let mut not_made = doc! { "kind": drawn(), "preview_failed": { "$exists": true } };
     if let Some(k) = &keys {
         not_made.insert("_id", doc! { "$in": k });
     }

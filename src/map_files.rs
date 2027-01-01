@@ -425,6 +425,15 @@ pub async fn shown(keys: &[(String, String)], named: &HashMap<String, String>) -
     let files = crate::files::of_shas(&only).await;
     let mut out = Vec::new();
     for (key, kind) in keys {
+        // A look (looks.rs): a model as one post has it.
+        if kind == crate::looks::KIND {
+            let r = crate::looks::record(key).await.unwrap_or_default();
+            let post = crate::looks::post_of(&r).await;
+            let picture = previews.get(key).and_then(|(s, _)| stills.iter().find(|f| f["id"].as_str() == Some(s))).map(|f| f["url"].clone());
+            let name = r.get_str("name").ok().map(String::from).or_else(|| Some(post.as_ref()?.1.clone())).unwrap_or_default();
+            out.push(json!({ "key": key, "kind": "model", "name": name, "picture": picture, "again": again.contains(key), "post": post.map(|(id, title)| json!({ "id": id, "title": title })) }));
+            continue;
+        }
         let picture = match kind.as_str() {
             "model" => previews.get(key).and_then(|(s, _)| stills.iter().find(|f| f["id"].as_str() == Some(s))).map(|f| f["url"].clone()),
             _ => crate::assets::texture_url(key).await.map(Value::from),

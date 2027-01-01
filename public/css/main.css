@@ -4008,6 +4008,61 @@ button.chip {
     }
 }
 
+/* The recolours of the model shown: a small picture each, the name of the
+   one it wears after them. */
+.recolors {
+    margin-top: 8px;
+}
+
+.recolors[hidden] {
+    display: none;
+}
+
+.recolors-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.recolor {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 56px;
+    height: 56px;
+    padding: 2px;
+    border: 2px solid transparent;
+    border-radius: var(--radius);
+    background: repeating-conic-gradient(#0000 0 25%, #8882 0 50%) 0 0 / 16px 16px;
+    cursor: pointer;
+    color: inherit;
+}
+
+.recolor img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+.recolor .icon {
+    width: 50%;
+    height: 50%;
+    margin: 0;
+    opacity: 0.4;
+}
+
+.recolor.chosen {
+    border-color: var(--link);
+}
+
+.recolors-name {
+    display: block;
+    margin-top: 4px;
+    font-size: 0.85em;
+    color: var(--muted);
+}
+
 /* The looks, folded; what can be made of the one shown at their line's end. */
 .looks-under {
     position: relative;
@@ -4045,6 +4100,12 @@ button.tile {
     padding: 0;
     cursor: pointer;
     color: inherit;
+}
+
+/* (A look's name whole: of several shields they differ at its end.) */
+.looks .tile-title {
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .viewer-slot .tile.chosen,

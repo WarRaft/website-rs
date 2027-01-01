@@ -1029,7 +1029,9 @@ Where "Decided" or "Steps" below say otherwise, what's here is meant.
 - **The form** (pack.mjs) shows it under the text; an icon picked there is
   written in the post's `settings.bni`, which is edited there too.
 - **The card** (model-card.mjs): the viewer first, model or portrait with
-  the look kept; under it the looks whole, folded (the post's own, those of its
+  the look kept; under it the recolours of the one shown (the looks one
+  post has of one model), a small picture each; the looks whole, folded,
+  a model's recolours one tile with how many (the post's own, those of its
   `<elements>`, other posts' of the model, `looks`, the textures that
   `<replaces>` one of its); then the textures by places,
   those worn by more than 10 models folded with how many said. All in the
@@ -1145,8 +1147,9 @@ is left as it is, and said.
 **Previews and reports**
 
 - **A preview is a look's** (the looks are the textures'). The right is
-  `previews`. Now a model has one for all it wears; to be: the queue is
-  the looks without one.
+  `previews`. A model's own is as it's usually worn; a post's recolour of
+  it has one of its own (looks.rs). Not yet: a recolour of one of the
+  game's models (only the maker's game has its file).
 - **The sanity test's report is a model's**, a table of its own by the
   model's key: the test's version (a newer test: to be made again),
   counts (errors, severe, warnings, unused), the list, who made it and
@@ -1164,7 +1167,7 @@ is left as it is, and said.
    (looks of one thing), tags of a section.
 3. `bundle:<hash>` in maps called `asset:<hash>` (the site, wc3-build,
    wc3-run, wc3-rs and the launcher at once; maps made before read too).
-4. Previews by looks; reports and their notes on posts.
+4. Reports and their notes on posts.
 5. A texture's other mips checked on upload: its key sees the first only,
    so the first to send it could leave everyone a file with broken ones.
 
@@ -1415,8 +1418,12 @@ mended: kept, not shown, proposed).
    /api/previews/<key> {still, animation}` or `{failed}`; the files
    `technical`, no one's room) on the asset: every post of the
    model shows them (a card's thumbnail goes round while hovered), each
-   of its looks its own model's (`elements[].preview`; its icon first; none
-   for a look dressed otherwise than its preview). Users'
+   of its looks its own (`elements[].preview`; its icon first). A look
+   dressed otherwise than its model usually is (`settings.bni`: a recolour)
+   is a record of `asset` too, `kind: look` (looks.rs): its key made of the
+   model and all it wears, `model`, `slots`, `posts`; made as a post is
+   written, gone with the last of them, and in the queue, handed out and
+   kept as a model is (`look` what it's called). Users'
    too: `model` (`/api/assets/<key>/given`, its textures' paths written
    in) and `textures` handed out instead of `gamepath`; a post's own
    (`?post=`: its writers claim them without the right and keep what they

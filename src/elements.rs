@@ -412,28 +412,41 @@ pub async fn shown_in(id: ObjectId) -> Value {
 
 /// A post's elements for its page: each as it is, and what its models
 /// wear (`textures`, `portrait_textures`: assets.rs `textures_of`); its
-/// model's `preview` (previews.rs: drawn as it's usually worn, so not of
-/// one that wears it otherwise).
+/// `preview` (previews.rs) as it's worn here, the model's own or its
+/// look's (looks.rs; `look`: whose it is, the model's key or the look's).
 pub async fn json(p: &Document) -> Value {
     let mut out = Vec::new();
     let list = of_post(p);
-    let models: Vec<String> = list.iter().filter_map(|b| b.model.clone()).collect();
-    let made = crate::previews::of(&models).await;
+    // Each one's model as it's worn, by what its preview is kept.
+    let mut usually: std::collections::HashMap<String, Vec<Slot>> = Default::default();
+    let mut worn = Vec::new();
+    for b in &list {
+        let Some((key, slots)) = dressed(b, false).await else {
+            worn.push((None, Vec::new()));
+            continue;
+        };
+        if !usually.contains_key(&key) {
+            usually.insert(key.clone(), usual(&key).await);
+        }
+        worn.push((crate::looks::drawn_as(&key, &slots, &usually[&key]), slots));
+    }
+    let keys: Vec<String> = worn.iter().filter_map(|(k, _)| k.clone()).collect();
+    let made = crate::previews::of(&keys).await;
     let stills: Vec<Bson> = made.values().map(|(still, _)| Bson::String(still.clone())).collect();
     let stills = crate::files::json_of(&stills).await;
-    let worn = |slots: &[Slot]| slots.iter().map(|s| (s.slot.clone(), s.key.clone())).collect::<std::collections::BTreeMap<_, _>>();
-    for b in list {
+    for (b, (look, slots)) in list.into_iter().zip(worn) {
         let mut v = json!({ "name": b.name, "model": b.model, "portrait": b.portrait, "icon": b.icon });
-        for (portrait, to) in [(false, "textures"), (true, "portrait_textures")] {
-            if let Some((_, slots)) = dressed(&b, portrait).await {
-                v[to] = json!(crate::assets::textures_of(&slots).await);
-                if !portrait
-                    && let Some((key, (still, _))) = b.model.as_ref().and_then(|k| made.get_key_value(k))
-                    && worn(&slots) == worn(&usual(key).await)
-                {
-                    v["preview"] = stills.iter().find(|f| f["id"].as_str() == Some(still)).map_or(Value::Null, |f| f["url"].clone());
-                }
+        if b.model.is_some() {
+            v["textures"] = json!(crate::assets::textures_of(&slots).await);
+        }
+        if let Some((_, slots)) = dressed(&b, true).await {
+            v["portrait_textures"] = json!(crate::assets::textures_of(&slots).await);
+        }
+        if let Some(look) = look {
+            if let Some((still, _)) = made.get(&look) {
+                v["preview"] = stills.iter().find(|f| f["id"].as_str() == Some(still)).map_or(Value::Null, |f| f["url"].clone());
             }
+            v["look"] = json!(look);
         }
         if let Some(k) = &b.icon {
             v["icon_picture"] = json!(crate::assets::texture_url(k).await);

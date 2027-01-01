@@ -32,7 +32,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use mongodb::bson::{Bson, Document, doc};
+use mongodb::bson::{Bson, Document, doc, oid::ObjectId};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -492,8 +492,9 @@ pub async fn look(req: &Req, key: &str) -> Reply {
 
 /// The looks other posts give these models (a element of one of them
 /// in a post that isn't `but`), newest first: each `{post, n, name,
-/// author, picture, swaps}`: `swaps` the textures replaced, if that's all
-/// it says (else it dresses the model whole: shown as that element).
+/// author, picture, preview, swaps}`: `preview` its own (looks.rs), `swaps`
+/// the textures replaced, if that's all it says (else it dresses the
+/// model whole: shown as that element).
 pub async fn looks(models: &[String], but: &Bson) -> Vec<Value> {
     use futures_util::TryStreamExt;
     let Some(db) = crate::db() else { return Vec::new() };
@@ -508,6 +509,29 @@ pub async fn looks(models: &[String], but: &Bson) -> Vec<Value> {
         Ok(cur) => cur.try_collect().await.unwrap_or_default(),
         Err(_) => Vec::new(),
     };
+    // Each one's preview, by what it's kept.
+    let mut usual: HashMap<&String, Vec<Slot>> = HashMap::new();
+    for m in models {
+        usual.insert(m, crate::elements::usual(m).await);
+    }
+    let mut drawn: HashMap<(ObjectId, usize), String> = HashMap::new();
+    for p in &posts {
+        let Ok(id) = p.get_object_id("_id") else { continue };
+        for (n, b) in crate::elements::of_post(p).iter().enumerate() {
+            if let Some(usual) = b.model.as_ref().and_then(|m| usual.get(m))
+                && let Some((m, slots)) = crate::elements::dressed(b, false).await
+                && let Some(key) = crate::looks::drawn_as(&m, &slots, usual)
+            {
+                drawn.insert((id, n), key);
+            }
+        }
+    }
+    let made = crate::previews::of(&drawn.values().cloned().collect::<Vec<_>>()).await;
+    let stills = crate::files::json_of(&made.values().map(|(s, _)| Bson::String(s.clone())).collect::<Vec<_>>()).await;
+    let preview = |id: ObjectId, n: usize| {
+        let (still, _) = made.get(drawn.get(&(id, n))?)?;
+        stills.iter().find(|f| f["id"].as_str() == Some(still)).map(|f| f["url"].clone())
+    };
     let mut out = Vec::new();
     for p in &posts {
         let author = users.iter().find(|u| u.get_str("_id").ok() == p.get_str("author").ok()).map(|u| crate::auth::user_json(u.get_str("_id").unwrap_or(""), u)["name"].clone());
@@ -517,7 +541,7 @@ pub async fn looks(models: &[String], but: &Bson) -> Vec<Value> {
                 None => None,
             };
             let swaps = (b.slots.is_empty() && !b.swaps.is_empty()).then_some(&b.swaps);
-            out.push(json!({ "post": p.get_object_id("_id").map(|o| o.to_hex()).unwrap_or_default(), "n": n, "model": b.model, "portrait": b.portrait, "name": b.name.as_deref().or(p.get_str("title").ok()), "author": author, "picture": picture, "swaps": swaps }));
+            out.push(json!({ "post": p.get_object_id("_id").map(|o| o.to_hex()).unwrap_or_default(), "n": n, "model": b.model, "portrait": b.portrait, "name": b.name.as_deref().or(p.get_str("title").ok()), "author": author, "picture": picture, "preview": p.get_object_id("_id").ok().and_then(|id| preview(id, n)), "swaps": swaps }));
         }
     }
     out

@@ -85,8 +85,16 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
         if preview.is_none() && p.get_str("kind") == Ok("model") {
             let keys: Vec<String> = all.iter().filter_map(|f| f["asset"].as_str().map(String::from)).collect();
             let mut made = crate::previews::of(&keys).await;
-            // (The first model's that has one: the model before its portrait.)
-            if let Some((still, anim)) = keys.iter().find_map(|k| made.remove(k)) {
+            // (The first model's that has one: the model before its portrait;
+            // a skin of a model that's elsewhere: its look's.)
+            let first = match keys.iter().find_map(|k| made.remove(k)) {
+                Some(m) => Some(m),
+                None => match p.get_object_id("_id") {
+                    Ok(id) => crate::looks::preview_of(id).await,
+                    Err(_) => None,
+                },
+            };
+            if let Some((still, anim)) = first {
                 let ids: Vec<Bson> = std::iter::once(&still).chain(&anim).cloned().map(Bson::String).collect();
                 let got = crate::files::json_of(&ids).await;
                 let find = |id: &str| got.iter().find(|f| f["id"].as_str() == Some(id)).cloned();
@@ -568,6 +576,7 @@ pub async fn create(req: &Req) -> Reply {
                 crate::notify::post_made(id, &user.id, &body, &answers).await;
                 crate::maps::touched(id, &answers).await;
                 crate::series::sync(id).await;
+                crate::looks::sync(id).await;
                 if native.is_some() {
                     crate::declarations::changed().await;
                 }
@@ -728,6 +737,7 @@ async fn store(c: &mongodb::Collection<Document>, was: &Document, set: Document,
             crate::declarations::sync(id).await;
             crate::maps::refresh(id).await;
             crate::series::sync(id).await;
+            crate::looks::sync(id).await;
             Ok(true)
         }
         Ok(_) => Ok(false),

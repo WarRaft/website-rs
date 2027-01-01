@@ -257,13 +257,17 @@ pub async fn serve(key: &str) -> crate::http::Reply {
 
 /// GET /api/assets/<key>/given: a model as a preview's maker draws it
 /// (previews.rs): its textures' paths written in, as it's usually worn
-/// (elements.rs `usual`). Never the game's or a closed one.
+/// (elements.rs `usual`), or a look (looks.rs) as it is. Never the game's
+/// or a closed one.
 pub async fn serve_given(key: &str) -> crate::http::Reply {
     use crate::http::Reply;
     let none = || Reply::error(404, "no such model");
-    if !crate::files::is_sha(key) || !record(key).await.is_some_and(|r| r.get_str("kind") == Ok("model")) {
-        return none();
-    }
+    let Some(r) = record(key).await.filter(|_| crate::files::is_sha(key)) else { return none() };
+    let (key, slots) = match (r.get_str("kind"), r.get_str("model")) {
+        (Ok("model"), _) => (key, crate::elements::usual(key).await),
+        (Ok(crate::looks::KIND), Ok(model)) => (model, slots_of(&r)),
+        _ => return none(),
+    };
     if crate::game_files::path(key).is_some() || crate::files::is_game(key).await {
         return Reply::error(403, "the game's file: in your own Warcraft III");
     }
@@ -273,7 +277,6 @@ pub async fn serve_given(key: &str) -> crate::http::Reply {
     if crate::map_files::shut(key).await {
         return crate::map_files::reply();
     }
-    let slots = crate::elements::usual(key).await;
     let at = crate::files::path_of(key);
     let Ok(Some(bytes)) = tokio::task::spawn_blocking(move || std::fs::read(at).ok().and_then(|b| given(&b, &slots))).await else { return none() };
     Reply::new(200, "application/octet-stream", bytes).header("Content-Disposition", "attachment".into()).header("Cache-Control", "no-cache".into())
@@ -290,7 +293,7 @@ fn assets() -> Option<mongodb::Collection<Document>> {
 
 pub async fn indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
     let c = db.collection::<Document>("asset");
-    for keys in [doc! { "parts": 1 }, doc! { "kind": 1 }] {
+    for keys in [doc! { "parts": 1 }, doc! { "kind": 1 }, doc! { "posts": 1 }] {
         c.create_index(mongodb::IndexModel::builder().keys(keys).build()).await?;
     }
     db.collection::<Document>("file").create_index(mongodb::IndexModel::builder().keys(doc! { "slots.key": 1 }).build()).await?;
@@ -652,10 +655,11 @@ pub async fn forget(key: &str) {
     }
 }
 
-/// Records of no blob (a reboot between the two): gone.
+/// Records of no blob (a reboot between the two): gone (a look's has none
+/// of its own: looks.rs).
 pub async fn repair() {
     let (Some(c), Some(db)) = (assets(), crate::db()) else { return };
-    let Ok(cur) = c.find(doc! {}).projection(doc! { "_id": 1 }).await else { return };
+    let Ok(cur) = c.find(doc! { "kind": { "$ne": crate::looks::KIND } }).projection(doc! { "_id": 1 }).await else { return };
     let ids: Vec<String> = futures_util::TryStreamExt::try_collect::<Vec<Document>>(cur).await.unwrap_or_default().iter().filter_map(|d| d.get_str("_id").ok().map(String::from)).collect();
     let blobs = db.collection::<Document>("blob");
     for chunk in ids.chunks(500) {

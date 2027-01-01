@@ -443,6 +443,7 @@ pub async fn restore(req: &Req, id: &str) -> Reply {
     crate::moved::back(id).await;
     crate::series::sync(id).await;
     crate::series::linking(id).await;
+    crate::looks::sync(id).await;
     let _ = g.delete_one(doc! { "_id": id }).await;
     let answers: Vec<ObjectId> = p.get_array("answers").map(|a| a.iter().filter_map(mongodb::bson::Bson::as_object_id).collect()).unwrap_or_default();
     crate::maps::touched(id, &answers).await;
@@ -507,6 +508,7 @@ pub async fn sweep() {
             let d = crate::reports::forget(id).await;
             crate::moved::forget(id).await;
             crate::series::linking(id).await;
+            crate::looks::forget(id).await;
             if a.is_err() || b.is_err() || c.is_err() || !d {
                 continue;
             }

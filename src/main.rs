@@ -22,6 +22,7 @@ mod history;
 mod http;
 mod import;
 mod include;
+mod looks;
 mod mcp;
 mod merge;
 mod meta;
