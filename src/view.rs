@@ -108,7 +108,8 @@ const PORTRAIT: i64 = -2;
 /// first; [`PORTRAIT`], if it has one): the JSON's start (its animations, which is shown), the
 /// textures' paths in their order, the `OBJECTS` body. Its attachment
 /// points (`points`, their names); where the one asked for (`at`) is at
-/// each frame baked: `{point, fps, rows}` (mdx-rs `attached`).
+/// each frame baked: `{point, fps, rows, seen}` (mdx-rs `attached`; `seen`
+/// null: always).
 fn made(bytes: &[u8], seq: i64, at: Option<&str>) -> Result<Made, String> {
     use mdx_rs::view;
     let m = mdx_rs::parse_file(bytes).map_err(|e| e.to_string())?;
@@ -146,10 +147,10 @@ fn made(bytes: &[u8], seq: i64, at: Option<&str>) -> Result<Made, String> {
     let attachments = m.attachments();
     let points: Vec<String> = attachments.iter().map(|a| a.node.name.text().trim().to_string()).collect();
     let at = at.and_then(|a| crate::carrier::point(&points, a)).map(|i| {
-        let (fps, rows) = view::anim::attached(&shown, RATE, attachments[i].node.object_id);
+        let view::anim::Attached { fps, rows, seen } = view::anim::attached(&shown, RATE, attachments[i].node.object_id);
         // (A thousandth is enough, and shorter.)
         let rows: Vec<f64> = rows.iter().flatten().map(|v| (f64::from(*v) * 1000.0).round() / 1000.0).collect();
-        json!({ "point": points[i], "fps": fps, "rows": rows })
+        json!({ "point": points[i], "fps": fps, "rows": rows, "seen": seen.contains(&false).then_some(seen) })
     });
     Ok((json!({ "sequences": sequences, "sequence": chosen, "camera": camera, "points": points, "at": at }), paths, objects))
 }

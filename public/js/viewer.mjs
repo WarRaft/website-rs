@@ -83,13 +83,28 @@ const whole = t => t.drawn ?? t.picture
 /** What a texture is called: its own post's title (in its model's post: its file's name, none here). */
 const named = t => t.post?.kind === 'texture' ? t.post.title : null
 
-/** Where a thing attached is between two frames' rows `a` and `b`, as an instance says it: place, angles about z, y and x, size. */
-function posed(a, b, t) {
+/**
+ * What a thing attached is drawn by, as the game does: the matrix of its
+ * point (between two frames' rows `a` and `b`) its whole. The view's
+ * `mvp` with it, and the `camera` as the thing sees it.
+ */
+function attachedView(a, b, t, mvp, camera) {
     const m = a.map((v, i) => v + (b[i] - v) * t)
-    const col = c => [m[c], m[4 + c], m[8 + c]]
-    const sizes = [0, 1, 2].map(c => Math.hypot(...col(c)) || 1)
-    const r = (row, c) => m[row * 4 + c] / sizes[c]
-    return {at: [m[3], m[7], m[11]], z: Math.atan2(r(1, 0), r(0, 0)), y: Math.asin(Math.max(-1, Math.min(1, -r(2, 0)))), x: Math.atan2(r(2, 1), r(2, 2)), size: Math.cbrt(sizes[0] * sizes[1] * sizes[2])}
+    const axis = c => [m[c], m[4 + c], m[8 + c]]
+    const [x, y, z] = [0, 1, 2].map(axis), at = axis(3)
+    const cross = (p, q) => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]]
+    const dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2]
+    const volume = dot(x, cross(y, z))
+    if (Math.abs(volume) < 1e-9) return null // (Of no size: nothing to see.)
+    const back = [cross(y, z), cross(z, x), cross(x, y)].map(r => r.map(v => v / volume))
+    const into = v => back.map(r => dot(r, v))
+    const size = Math.cbrt(Math.abs(volume))
+    const turned = v => into(v).map(k => k * size)
+    const unit = v => v.map(k => k / (Math.hypot(...v) || 1))
+    return {
+        mvp: EditorCamera.mat4.multiply(mvp, new Float32Array([...x, 0, ...y, 0, ...z, 0, ...at, 1])),
+        camera: {right: turned(camera.right), up: turned(camera.up), forward: turned(camera.forward), view: turned(camera.view), eye: into(camera.eye.map((v, i) => v - at[i])), light: unit(into(camera.light))},
+    }
 }
 
 /**
@@ -395,18 +410,15 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
         if (state.under) {
             state.under.draw(mvp, seconds, camera, null, 12)
             if (!state.at) return
-            // What's attached goes with its point, between the same frames.
-            const {rows, fps} = state.at
+            // What's attached goes with its point, between the same frames; not seen when the point isn't.
+            const {rows, fps, seen} = state.at
             const n = rows.length / 12
-            const f = seconds * fps
-            const row = i => rows.slice((i % n) * 12, (i % n) * 12 + 12)
-            const p = posed(row(Math.floor(f)), row(Math.floor(f) + 1), f % 1)
-            state.objects.setInstances(state.objects.instanceData.map(was => {
-                const one = new Float32Array(was)
-                one.set([...p.at, p.z, p.size, p.size, p.size])
-                one.set([p.y, p.x], 16)
-                return one
-            }))
+            const f = seconds * fps, i = Math.floor(f)
+            if (seen && !seen[i % n]) return
+            const row = k => rows.slice((k % n) * 12, (k % n) * 12 + 12)
+            const its = attachedView(row(i), row(i + 1), f % 1, mvp, camera)
+            if (its) state.objects.draw(its.mvp, seconds, its.camera, null, 12)
+            return
         }
         state.objects.draw(mvp, seconds, camera, null, 12)
     }

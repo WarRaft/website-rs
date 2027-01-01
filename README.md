@@ -1033,6 +1033,10 @@ Where "Decided" or "Steps" below say otherwise, what's here is meant.
   address (`?on=&at=&seq=`), and that address is a `<carrier>` too. The
   view (`/api/assets/<key>/view?at=`) gives the point's place at each
   frame, the page moves the other model by it. Previews: it alone.
+  It's drawn as the game does (Game.dll +0x523490, +0x50cd40; checked in
+  it): the point's matrix is the thing's whole, uneven sizes and all, and
+  nothing of it is drawn while the point is hidden (`KATV`: at a unit's
+  death, mostly).
 - **`<replaces>`** stays: "all the same, this texture instead of that
   one". A skin of several textures is a post whose `<model>` names
   the model and them.
