@@ -84,6 +84,7 @@ pub fn all() -> Vec<(&'static str, &'static str, Document)> {
             ("idents", list(&["string"], "the names its code has (declarations.rs)")),
             ("gamepaths", list(&["string"], "the game's paths its asset replaces (<gamepath>), as keys: t:/m: and the path without case or extension (assets.rs)")),
             ("replaces", list(&["string"], "the textures it can stand for (<replaces>): their keys (assets.rs)")),
+            ("variation", f(&["string"], "a model's post (or a game's texture's) with <replaces>: the key of its own texture, a variation of `replaces` (assets.rs Kin)")),
             ("replaces_posts", list(&["objectId"], "those textures' posts")),
             ("elements", list(&["object"], "what its files are for, worked out of them (elements.rs): {name, model, portrait, icon, slots: [{slot, name, key}], swaps: [{from, to}], paths: [{path, key}]}")),
             ("element_keys", list(&["string"], "every asset its elements name")),

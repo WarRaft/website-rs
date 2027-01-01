@@ -71,7 +71,8 @@ pub async fn view(req: &Req, key: &str) -> Reply {
             let Ok(bytes) = tokio::fs::read(crate::files::path_of(key)).await else { return Reply::error(404, "the model's file is gone") };
             // Each place its asset's key, so the textures drawn say which they are.
             let names: HashMap<String, String> = worn.iter().map(|s| (s.slot.clone(), s.key.as_ref().map_or(s.name.clone(), |k| format!("{k}.{}", if s.slot.starts_with('e') { "mdx" } else { "blp" })))).collect();
-            let made = tokio::task::spawn_blocking(move || made(&crate::assets::dressed(&bytes, |at| names.get(at).cloned()).ok_or("not read")?, seq, at.as_deref())).await;
+            let replaceable = replaceables(&names);
+            let made = tokio::task::spawn_blocking(move || made(&crate::assets::dressed(&bytes, |at| names.get(at).cloned()).ok_or("not read")?, seq, at.as_deref(), &replaceable)).await;
             let Ok(Ok(m)) = made else { return Reply::error(422, "not a model the viewer reads") };
             let m = std::sync::Arc::new(m);
             let mut kept = KEPT.lock().unwrap();
@@ -101,6 +102,26 @@ pub async fn view(req: &Req, key: &str) -> Reply {
     Reply::new(200, "application/octet-stream", out).header("ETag", tag).header("Cache-Control", "no-cache".into())
 }
 
+/// What replaceable textures are where nothing says (a cliff's, each kind
+/// of tree's): the first of their kind in `DestructableData.slk`.
+const REPLACEABLE: [(u32, &str); 8] = [
+    (11, r"ReplaceableTextures\Cliff\Cliff0.blp"),
+    (31, r"ReplaceableTextures\LordaeronTree\LordaeronSummerTree.blp"),
+    (32, r"ReplaceableTextures\AshenvaleTree\AshenTree.blp"),
+    (33, r"ReplaceableTextures\BarrensTree\BarrensTree.blp"),
+    (34, r"ReplaceableTextures\NorthrendTree\NorthTree.blp"),
+    (35, r"ReplaceableTextures\Mushroom\MushroomTree.blp"),
+    (36, r"ReplaceableTextures\RuinsTree\RuinsTree.blp"),
+    (37, r"ReplaceableTextures\OutlandMushroomTree\MushroomTree.blp"),
+];
+
+/// The replaceable textures a model is drawn with: those its look gives
+/// (the places `r31`, packs.rs), then the usual.
+fn replaceables(names: &HashMap<String, String>) -> Vec<(u32, String)> {
+    let said = names.iter().filter_map(|(slot, n)| Some((slot.strip_prefix('r')?.parse().ok()?, n.clone())));
+    said.chain(REPLACEABLE.iter().map(|(id, p)| (*id, p.to_string()))).collect()
+}
+
 /// `seq` of a model's first Portrait animation.
 const PORTRAIT: i64 = -2;
 
@@ -110,7 +131,7 @@ const PORTRAIT: i64 = -2;
 /// points (`points`, their names); where the one asked for (`at`) is at
 /// each frame baked: `{point, fps, rows, seen}` (mdx-rs `attached`; `seen`
 /// null: always).
-fn made(bytes: &[u8], seq: i64, at: Option<&str>) -> Result<Made, String> {
+fn made(bytes: &[u8], seq: i64, at: Option<&str>, replaceable: &[(u32, String)]) -> Result<Made, String> {
     use mdx_rs::view;
     let m = mdx_rs::parse_file(bytes).map_err(|e| e.to_string())?;
     let seqs = m.sequences();
@@ -131,7 +152,7 @@ fn made(bytes: &[u8], seq: i64, at: Option<&str>) -> Result<Made, String> {
         index.insert(k, paths.len() as i32 - 1);
         paths.len() as i32 - 1
     };
-    let mut model = view::draw("model", &shown, &[], &mut texture, RATE, &[]);
+    let mut model = view::draw("model", &shown, replaceable, &mut texture, RATE, &[]);
     // One, where the model is: red's team colour.
     let mut one = vec![0.0f32; view::INSTANCE];
     one[4..7].copy_from_slice(&[1.0, 1.0, 1.0]);

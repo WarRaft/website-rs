@@ -252,6 +252,12 @@ pub fn apart(items: &[Item], fill: &HashMap<String, String>, said: &[Section]) -
         for (a, b) in &s.instead {
             let (to, item) = which(items, b, s.model.is_none() && crate::assets::path_key(a).is_ok_and(|k| k.starts_with("m:")))?;
             item.map(|i| dress.taken.insert(&i.id));
+            // A replaceable texture, by its id (the tables' texID): a tree's.
+            if s.model.is_some() && let Ok(id) = a.parse::<u32>() {
+                let name = crate::game_files::path(&to).map_or_else(|| b.replace('/', "\\"), String::from);
+                e.element.slots.push(Slot { slot: format!("r{id}"), name, key: Some(to) });
+                continue;
+            }
             if s.model.is_some() {
                 e.element.swaps.push((which(items, a, false)?.0, to));
                 continue;

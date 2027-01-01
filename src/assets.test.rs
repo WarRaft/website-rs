@@ -105,3 +105,12 @@ fn textures_alike_by_their_pictures() {
     near.remove("small");
     assert_eq!(textures_alike(&skin, &near), None);
 }
+
+#[test]
+fn variations_are_one_group() {
+    let v = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let kin = Kin::of([v(&["man", "man1"]), v(&["orc", "orc1"]), v(&["man", "man2"])].into_iter());
+    assert_eq!(kin.others("man1").cloned().collect::<Vec<_>>(), v(&["man", "man2"]));
+    assert_eq!(kin.all(&v(&["orc", "elf", "orc1"])), v(&["orc", "orc1", "elf"]));
+    assert_eq!(kin.others("elf").count(), 0);
+}

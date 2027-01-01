@@ -266,6 +266,16 @@ fn write_tools() -> Value {
             "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": true },
         },
         {
+            "name": "set_variations",
+            "title": "Say that WarRaft textures are variations of one another",
+            "description": "Textures that are one model's skins (the game's villagers, its trolls of each colour) tied together: a retexture that stands for one then stands for each, and they for one another. `groups`: each a list of textures, a game's path (Units\\Critters\\VillagerMan\\VillagerMale.blp), a texture's key, or a post with one texture of its own (its id or address). Written in the posts as <replaces> of the group's first (the user's own posts, others' by the right edits), 200 textures at most a call. Only for models the same but for the texture: a skin made for one must lie right on the other. `dry_run`: nothing saved, what would be. Gives the linked, those linked already, those refused and why. Undone by taking <replaces> out of the post.",
+            "inputSchema": { "type": "object", "properties": {
+                "groups": { "type": "array", "items": { "type": "array", "items": { "type": "string" } } },
+                "dry_run": { "type": "boolean" }
+            }, "required": ["groups"] },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true },
+        },
+        {
             "name": "edit_tag",
             "title": "Edit a WarRaft tag",
             "description": "A tag's names and spellings, as /admin edits them (the right tags, the site's tags: whoami's rights). `names` by language (two letters: en, ru, uk, zh), over those it has; `also` other spellings, added to those it has. Or `into`: the tag merged into another (its id or a spelling), its posts moved. Gives the tag as kept after.",
@@ -432,6 +442,73 @@ fn with_code(mut out: Value, r: &Value) -> Value {
         out["code_note"] = json!("Saved. Its ```jass blocks' syntax as the plugin reads it (lines of the post's source); names aren't checked. A deliberate mistake (an example of one) may stay.");
     }
     out
+}
+
+/// MCP's set_variations: each group's textures but the first say
+/// `<replaces>` of it in their posts (assets.rs `Kin`).
+async fn set_variations(args: &Value, site: &str, who: As<'_>) -> Result<Value, String> {
+    let groups: Vec<Vec<&str>> = args["groups"].as_array().ok_or("groups: [[texture, its variation, ...]]")?.iter().map(|g| g.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).collect()).collect();
+    if groups.iter().map(Vec::len).sum::<usize>() > 200 {
+        return Err("200 textures at most a call".into());
+    }
+    let dry = args["dry_run"].as_bool() == Some(true);
+    let (mut linked, mut already, mut refused) = (Vec::new(), Vec::new(), Vec::new());
+    for g in &groups {
+        let mut first: Option<String> = None;
+        for &item in g {
+            let (key, post) = match crate::posts::named_textures(item).await {
+                Ok((keys, post)) if keys.len() == 1 => (keys[0].clone(), post),
+                Ok((keys, _)) => {
+                    refused.push(json!({ "texture": item, "why": format!("a post with {} textures: say which", keys.len()) }));
+                    continue;
+                }
+                Err(e) => {
+                    refused.push(json!({ "texture": item, "why": e }));
+                    continue;
+                }
+            };
+            let Some(base) = &first else {
+                first = Some(key);
+                continue;
+            };
+            if key == *base || crate::assets::Kin::read().await.others(base).any(|k| *k == key) {
+                already.push(json!(item));
+                continue;
+            }
+            let Some(post) = post.map(|p| p.to_hex()) else {
+                refused.push(json!({ "texture": item, "why": "in no post" }));
+                continue;
+            };
+            let done = async {
+                let v = ask(&format!("posts/{post}"), &[], who).await?;
+                let was = v["post"]["text"].as_str().unwrap_or("");
+                // By its path, if that's one word.
+                let named = crate::game_files::path(base).filter(|p| !p.contains(char::is_whitespace)).unwrap_or(base);
+                if !dry {
+                    send(hyper::Method::PUT, &format!("posts/{post}"), &json!({ "text": with_replaces(was, named), "rev": v["post"]["rev"].as_i64().unwrap_or(0) }), who).await?;
+                }
+                Ok::<Value, String>(v["post"]["title"].clone())
+            };
+            match done.await {
+                Ok(title) => linked.push(json!({ "texture": item, "of": g[0], "title": title, "url": format!("{site}/post/{post}") })),
+                Err(e) => refused.push(json!({ "texture": item, "url": format!("{site}/post/{post}"), "why": e })),
+            }
+        }
+    }
+    Ok(json!({ "linked": linked, "already": already, "refused": refused, "dry_run": dry }))
+}
+
+/// A post's text with `<replaces>` of `named` too: beside the one it has,
+/// else on a line after its `<model>` or `<texture>`.
+fn with_replaces(text: &str, named: &str) -> String {
+    if let Some(at) = text.find("</replaces>") {
+        return format!("{} {named}{}", &text[..at], &text[at..]);
+    }
+    let line = format!("<replaces>{named}</replaces>");
+    match ["</model>", "</texture>"].iter().filter_map(|t| text.find(t).map(|i| i + t.len())).min() {
+        Some(at) => format!("{}\n{line}{}", &text[..at], &text[at..]),
+        None => format!("{text}\n{line}"),
+    }
 }
 
 /// MCP's import_docs (import.rs makes each file's text a post's).
@@ -934,6 +1011,7 @@ async fn call(name: &str, args: &Value, site: &str, who: As<'_>) -> Result<Value
             let list = |k: &str| if args[k].is_array() { args[k].clone() } else { json!([]) };
             send(hyper::Method::POST, "posts/tags", &json!({ "posts": list("posts"), "names": list("names"), "add": list("add"), "rm": list("rm") }), who).await
         }
+        "set_variations" => set_variations(args, site, who).await,
         "edit_tag" => {
             let urlencoding = |s: &str| form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>().replace('+', "%20");
             let id = args["id"].as_str().map(str::trim).filter(|s| !s.is_empty()).ok_or("id: the tag's")?;
@@ -1157,5 +1235,17 @@ pub async fn handle(req: &Req) -> Reply {
     match out {
         Some(v) => Reply::json(200, v.to_string()),
         None => Reply::new(202, "text/plain", ""),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::with_replaces;
+
+    #[test]
+    fn replaces_goes_after_the_model() {
+        assert_eq!(with_replaces("<title>V</title>\n<model></model>\n\nx", "a.blp"), "<title>V</title>\n<model></model>\n<replaces>a.blp</replaces>\n\nx");
+        assert_eq!(with_replaces("<texture></texture>\n<replaces>b.blp</replaces>\nx", "a.blp"), "<texture></texture>\n<replaces>b.blp a.blp</replaces>\nx");
+        assert_eq!(with_replaces("x", "a.blp"), "x\n<replaces>a.blp</replaces>");
     }
 }

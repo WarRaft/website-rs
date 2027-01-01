@@ -116,9 +116,10 @@ async fn main() {
     let mut models: Vec<elements::Model> = Vec::new();
     for path in &names {
         let Some(mut m) = game.read(path).and_then(|b| mdx_rs::parse(&b).ok()) else { continue };
+        let replaceable = m.textures().iter().map(|t| t.replaceable_id).filter(|id| *id > 2).collect();
         let slots = mdx_rs::parts::undress(&mut m).into_iter().map(|(at, p)| (match at { mdx_rs::parts::Named::Texture(i) => i.to_string(), mdx_rs::parts::Named::EmitterModel(i) => format!("e{i}") }, p.replace('/', "\\"))).collect();
         let Ok(b) = m.to_bytes() else { continue };
-        models.push(elements::Model { path: path.clone(), key: sha(&b), slots });
+        models.push(elements::Model { path: path.clone(), key: sha(&b), twin: sha(&elements::nameless(&b)), replaceable, slots });
     }
     eprintln!("{} of {} models named by the game's tables", names.iter().filter(|n| infos.contains_key(&n.to_ascii_lowercase())).count(), names.len());
     if std::env::var("IMPORT_TAGS").is_ok() {
@@ -140,7 +141,8 @@ async fn main() {
     // Every texture's key by its path (as the game finds it), and the path as the game has it.
     let mut keys: HashMap<String, String> = HashMap::new();
     let mut cased: HashMap<String, String> = listed.into_iter().collect();
-    let wanted = models.iter().flat_map(|m| m.slots.iter().map(|(_, p)| p.clone())).chain(infos.values().filter_map(|i| i.icon.clone()));
+    let looks = game_data::looks(|n| game.read(n));
+    let wanted = models.iter().flat_map(|m| m.slots.iter().map(|(_, p)| p.clone())).chain(infos.values().filter_map(|i| i.icon.clone())).chain(looks.values().flatten().map(|l| l.texture.clone()));
     for p in wanted {
         let l = p.to_lowercase();
         if keys.contains_key(&l) {
@@ -159,7 +161,7 @@ async fn main() {
             cased.entry(l).or_insert(p);
         }
     }
-    let elements = elements::elements(&models, &infos, &game_data::portraits(|n| game.read(n)), &|p| keys.get(p).cloned());
+    let elements = elements::elements(&models, &infos, &looks, &game_data::portraits(|n| game.read(n)), &|p| keys.get(p).cloned());
     if plan {
         print_plan(&elements, &infos, &models, &keys);
         for w in wants(&elements, &infos, &models, &keys, &cased).iter().filter(|w| std::env::var("IMPORT_TEXT").is_ok_and(|t| w.path.contains(&t.to_lowercase()))) {
@@ -167,7 +169,7 @@ async fn main() {
         }
         return;
     }
-    let missed: Vec<&String> = { let all: std::collections::HashSet<&String> = elements.iter().flat_map(|e| &e.variants).flat_map(|v| std::iter::once(&v.model).chain(&v.portrait).chain(&v.same)).collect(); names.iter().filter(|n| !all.contains(&n.to_lowercase())).collect() };
+    let missed: Vec<&String> = { let all: std::collections::HashSet<&String> = elements.iter().flat_map(|e| &e.variants).flat_map(|v| std::iter::once(&v.model).chain(&v.portrait).chain(&v.same).chain(&v.alike)).collect(); names.iter().filter(|n| !all.contains(&n.to_lowercase())).collect() };
     if !missed.is_empty() {
         eprintln!("in no element (not read as a model?): {missed:?}");
     }
@@ -379,11 +381,14 @@ fn wants(elements: &[elements::Element], infos: &HashMap<String, game_data::Info
     let mut tags_of: HashMap<&String, std::collections::BTreeSet<String>> = HashMap::new();
     for e in elements {
         for v in &e.variants {
-            for m in std::iter::once(&v.model).chain(&v.portrait).chain(&v.same) {
+            for m in std::iter::once(&v.model).chain(&v.portrait).chain(&v.same).chain(&v.alike) {
                 let tags = infos.get(m).map(|i| i.tags.clone()).unwrap_or_default();
                 for k in by_path[m].slots.iter().filter_map(|(_, p)| keys.get(&p.to_lowercase())) {
                     tags_of.entry(k).or_default().extend(tags.iter().filter(|t| !matches!(t.as_str(), "portrait" | "campaign")).cloned());
                 }
+            }
+            if let Some(k) = v.replaced.as_ref().and_then(|(_, p)| keys.get(p)) {
+                tags_of.entry(k).or_default().extend(infos.get(&v.model).into_iter().flat_map(|i| i.tags.clone()));
             }
             if let Some(k) = v.icon.as_ref().and_then(|i| keys.get(i)) {
                 tags_of.entry(k).or_default().insert("icon".into());
@@ -417,12 +422,13 @@ fn wants(elements: &[elements::Element], infos: &HashMap<String, game_data::Info
         let mut tags = std::collections::BTreeSet::new();
         let mut also: Vec<String> = Vec::new();
         for v in &e.variants {
-            for m in std::iter::once(&v.model).chain(&v.portrait).chain(&v.same) {
+            for m in std::iter::once(&v.model).chain(&v.portrait).chain(&v.same).chain(&v.alike) {
                 // (Another's own model as a portrait here: in that one's post.)
-                if *m != v.model && !v.same.contains(m) && themselves.contains(m) {
+                if *m != v.model && !v.same.contains(m) && !v.alike.contains(m) && themselves.contains(m) {
                     continue;
                 }
-                if known.insert(&by_path[m].key) {
+                // (A twin's file: the first's is it, in its textures.)
+                if !v.alike.contains(m) && known.insert(&by_path[m].key) {
                     files.push(m.clone());
                 }
                 if placed.insert(m) {
@@ -455,7 +461,9 @@ fn wants(elements: &[elements::Element], infos: &HashMap<String, game_data::Info
         let called = |p: &String| if files.contains(p) { at_name(cased, p).rsplit('\\').next().unwrap_or(p).to_string() } else { at_name(cased, p) };
         let buttons = files.iter().filter(|p| p.rsplit('\\').next().is_some_and(|n| n.starts_with("btn"))).count();
         for v in &e.variants {
-            let name = if names.iter().filter(|n| **n == &v.name).count() > 1 { format!("{} ({})", v.name, elements::stem(&at_name(cased, &v.model))) } else { v.name.clone() };
+            // (By its replaceable texture, by the twin it is, else by its file.)
+            let file = v.replaced.as_ref().map(|(_, p)| p).or(v.alike.first().filter(|_| !v.swaps.is_empty())).unwrap_or(&v.model);
+            let name = if names.iter().filter(|n| **n == &v.name).count() > 1 { format!("{} ({})", v.name, elements::stem(&at_name(cased, file))) } else { v.name.clone() };
             let mut said = format!("[{name}]\nmodel={}\n", called(&v.model));
             let bare = said.len();
             let by_name = format!("{}_portrait.mdx", elements::stem(&v.model));
@@ -465,6 +473,12 @@ fn wants(elements: &[elements::Element], infos: &HashMap<String, game_data::Info
             }
             if let Some(i) = v.icon.as_ref().filter(|i| keys.contains_key(*i) && (e.variants.len() > 1 || buttons != 1 || !files.contains(i))) {
                 said.push_str(&format!("icon={}\n", called(i)));
+            }
+            if let Some((id, p)) = &v.replaced {
+                said.push_str(&format!("{id}={}\n", called(p)));
+            }
+            for (a, b) in &v.swaps {
+                said.push_str(&format!("{}={}\n", called(a), called(b)));
             }
             if e.variants.len() > 1 || said.len() > bare {
                 settings.push(said);
@@ -501,6 +515,9 @@ fn print_plan(elements: &[elements::Element], infos: &HashMap<String, game_data:
         println!("{}  [{}]", infos.get(&e.path).map_or("", |i| &i.title), e.path);
         for v in &e.variants {
             println!("    {}: {} portrait {} icon {} same {:?}", v.name, v.model, v.portrait.as_deref().unwrap_or("-"), v.icon.as_deref().unwrap_or("-"), v.same);
+            if !v.swaps.is_empty() || v.replaced.is_some() {
+                println!("        {:?} {:?} alike {:?}", v.swaps, v.replaced, v.alike);
+            }
         }
         for o in &e.own {
             println!("    own {o}");

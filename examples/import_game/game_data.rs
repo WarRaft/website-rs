@@ -150,21 +150,26 @@ fn category_tag(name: &str) -> Option<&'static str> {
     })
 }
 
-/// The infos of the game's models, read through `read` (a file of the
-/// game's, the archives over each other).
-pub fn infos(read: impl Fn(&str) -> Option<Vec<u8>>) -> HashMap<String, Info> {
-    let text = |n: &str| read(n).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+/// World Editor's strings.
+fn we_strings(text: &dyn Fn(&str) -> String) -> Profile {
     let mut strings = Profile::default();
     for f in ["UI\\WorldEditStrings.txt", "UI\\WorldEditGameStrings.txt"] {
         strings.add(&text(f));
     }
-    let we = |s: &str| -> String {
-        if s.starts_with("WESTRING") {
-            strings.get("WorldEditStrings", &s.to_ascii_lowercase()).map(String::from).unwrap_or_default()
-        } else {
-            s.to_string()
-        }
-    };
+    strings
+}
+
+/// A name as a table has it: itself, or the string it names.
+fn we_name(strings: &Profile, s: &str) -> String {
+    if s.starts_with("WESTRING") { strings.get("WorldEditStrings", &s.to_ascii_lowercase()).map(String::from).unwrap_or_default() } else { s.to_string() }
+}
+
+/// The infos of the game's models, read through `read` (a file of the
+/// game's, the archives over each other).
+pub fn infos(read: impl Fn(&str) -> Option<Vec<u8>>) -> HashMap<String, Info> {
+    let text = |n: &str| read(n).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    let strings = we_strings(&text);
+    let we = |s: &str| we_name(&strings, s);
     let mut data = Profile::default();
     data.add(&text("UI\\WorldEditData.txt"));
     // A section's letters: their names (categories).
@@ -292,6 +297,44 @@ pub fn portraits(read: impl Fn(&str) -> Option<Vec<u8>>) -> BTreeMap<String, Str
         let n: usize = r.get("numVar").parse().unwrap_or(1).max(1);
         for m in std::iter::once(model.clone()).chain((0..n).map(|i| format!("{stem}{i}.mdx"))) {
             out.entry(m).or_insert_with(|| portrait.clone());
+        }
+    }
+    out
+}
+
+/// A look the destructables' table gives a model: its replaceable texture.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Look {
+    pub name: String,
+    /// `texID`.
+    pub id: u32,
+    /// `texFile`, lowercase, as `.blp`.
+    pub texture: String,
+}
+
+/// The looks of each model (each variation's; a dead tree's and a stump's
+/// are their tree's), in the table's order, each texture once.
+pub fn looks(read: impl Fn(&str) -> Option<Vec<u8>>) -> HashMap<String, Vec<Look>> {
+    let text = |n: &str| read(n).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    let strings = we_strings(&text);
+    let mut out: HashMap<String, Vec<Look>> = HashMap::new();
+    for r in Slk::read(&text("Units\\DestructableData.slk")).rows() {
+        let (file, texture, Ok(id)) = (r.get("file"), r.get("texFile"), r.get("texID").parse::<u32>()) else { continue };
+        let name = we_name(&strings, r.get("Name"));
+        if file.is_empty() || texture.is_empty() || name.is_empty() {
+            continue;
+        }
+        let texture = texture.replace('/', "\\").to_ascii_lowercase();
+        let texture = format!("{}.blp", texture.trim_end_matches(".tga").trim_end_matches(".blp"));
+        let base = path_of(file);
+        let stem = base.strip_suffix(".mdx").unwrap_or(&base);
+        let n: usize = r.get("numVar").parse().unwrap_or(1).max(1);
+        let models = std::iter::once(stem.to_string()).chain((0..n).flat_map(|i| ["", "d", "s"].map(|x| format!("{stem}{i}{x}"))));
+        for m in models {
+            let l = out.entry(format!("{m}.mdx")).or_default();
+            if !l.iter().any(|x| x.texture == texture) {
+                l.push(Look { name: name.clone(), id, texture: texture.clone() });
+            }
         }
     }
     out

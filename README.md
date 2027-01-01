@@ -1013,6 +1013,14 @@ Where "Decided" or "Steps" below say otherwise, what's here is meant.
   a path in the game, else an asset's key. The same model in two sections
   is two things. A post's only element is called as its title. What's
   wrong in it is said with its line, and the post isn't written.
+- **A replaceable texture** (a tree's, a cliff's: the model names a number,
+  `DestructableData.slk` the file) is given in a section by that number:
+  `31=ReplaceableTextures\LordaeronTree\LordaeronFallTree.blp`, kept as
+  the place `r31`. None given: the usual one of its kind (view.rs
+  `REPLACEABLE`), else the thing would be drawn without it. The game's
+  posts have a look for each `texFile` the table gives a model, and a model
+  the same but for its name and textures (the two villagers, the rocks of
+  each tileset) is a look of the first one's post (examples/import_game).
 - **`<elements>`**: other posts' models shown with the post's own, their
   addresses (or ids), one with a look picked in it (`…?look=2`) that model
   alone; up to 100. For a set made by several: a post is its author's
@@ -1250,7 +1258,14 @@ mended: kept, not shown, proposed).
   as `<reply>`), the game's (Jaina.blp's post) or a custom model's
   alike; kept as those posts' files' keys (`replaces`, indexed; their
   ids `replaces_posts`), so it stands for that texture in every model
-  using it. `<gamepath>` is for the game's own files only, never a
+  using it. In a model's post it's said of the one texture it has
+  (icons aside): a **variation** of that one (the game's two villagers:
+  one model, two skins). What stands for one variation stands for each,
+  and they for one another (assets.rs `Kin`), so a retexture names any
+  one of them. A game's texture with a post of its own says it
+  there the same. What's replaced is named by a post, a key or its path in
+  the game; many are tied at once by MCP's `set_variations`.
+  `<gamepath>` is for the game's own files only, never a
   retexture's. A texture's page shows both ways ("Может заменить",
   "Чем можно заменить"); a model's textures each their variants
   (`textures[].variants`), the model viewer's choice.
@@ -1622,7 +1637,9 @@ is now and saved with `took`; a conflict saves nothing). Tags (the right
 `tags`): `tag_posts` (`POST /api/posts/tags`: tags put on, taken off up
 to 200 posts at once, by ids or declarations' names; each post's writers'
 or the right `post_tags`; no answers made), `edit_tag` (names by language, spellings, or merged into
-another, as at `/admin`). `whoami` gives
+another, as at `/admin`). `set_variations` (groups of textures that are
+one model's skins: `<replaces>` of the group's first written in the
+others' posts; `dry_run`). `whoami` gives
 the rights the token has and how many proposals are open in each list; any
 other tool's answer says how many wait for the user, if some do
 (`proposals_waiting`).

@@ -167,7 +167,8 @@ impl Element {
         self.slots
             .iter()
             .filter(|s| !part.is_empty() || !s.slot.starts_with("portrait."))
-            .filter_map(|s| Some(Slot { slot: s.slot.strip_prefix(part)?.into(), ..s.clone() }))
+            // (A replaceable texture, `r31`, is the model's and the portrait's.)
+            .filter_map(|s| Some(Slot { slot: s.slot.strip_prefix(part).or(s.slot.starts_with('r').then_some(s.slot.as_str()))?.into(), ..s.clone() }))
             .collect()
     }
 

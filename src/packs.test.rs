@@ -138,3 +138,13 @@ fn one_model_two_things() {
     let got: Vec<_> = a.elements.iter().map(|b| (b.element.name.as_deref().unwrap(), b.element.portrait.as_deref(), b.element.icon.as_deref())).collect();
     assert_eq!(got, [("Blood Mage", Some("p"), Some("1")), ("Kael", Some("p"), Some("2"))]);
 }
+
+/// A tree's look: its replaceable texture by its number, the portrait's too.
+#[test]
+fn a_replaceable_texture() {
+    let items = [model("Tree0.mdx", "t", &[]), texture("Fall.blp", "f"), texture("Snow.blp", "s")];
+    let a = apart(&items, &HashMap::new(), &said("[Fall]\nmodel=Tree0.mdx\n31=Fall.blp\n\n[Snow]\nmodel=Tree0.mdx\n31=Snow.blp")).unwrap();
+    assert_eq!(a.elements.iter().map(|e| places(&e.element)).collect::<Vec<_>>(), [[("r31", Some("f"))], [("r31", Some("s"))]]);
+    assert_eq!(a.elements[1].element.wear("portrait.")[0].slot, "r31");
+    assert!(a.unused.is_empty() && a.elements.iter().all(|e| e.element.swaps.is_empty()));
+}

@@ -516,9 +516,52 @@ pub async fn texture_posts(keys: &[String]) -> Vec<serde_json::Value> {
     out
 }
 
+/// Textures that are variations of one another: a model's post says so of
+/// its own texture, a game's texture's post of it (`<replaces>` there;
+/// the game's two villagers, one model in two skins). What stands for one stands for each of them, and
+/// each for the others, so a retexture needs to name only one.
+#[derive(Default)]
+pub struct Kin(Vec<Vec<String>>);
+
+impl Kin {
+    pub async fn read() -> Kin {
+        use futures_util::TryStreamExt;
+        let Some(db) = crate::db() else { return Kin::default() };
+        let Ok(cur) = db.collection::<Document>("post").find(doc! { "variation": { "$gt": "" }, "deleted": { "$exists": false } }).projection(doc! { "variation": 1, "replaces": 1 }).sort(doc! { "_id": 1 }).await else { return Kin::default() };
+        let posts: Vec<Document> = cur.try_collect().await.unwrap_or_default();
+        Kin::of(posts.iter().map(|p| p.get_array("replaces").into_iter().flatten().filter_map(Bson::as_str).chain(p.get_str("variation").ok()).map(String::from).collect()))
+    }
+
+    /// Groups with a texture in common are one.
+    pub fn of(said: impl Iterator<Item = Vec<String>>) -> Kin {
+        let mut groups: Vec<Vec<String>> = Vec::new();
+        for mut new in said {
+            let (met, rest): (Vec<_>, Vec<_>) = groups.into_iter().partition(|g| g.iter().any(|k| new.contains(k)));
+            groups = rest;
+            let mut one: Vec<String> = met.into_iter().flatten().collect();
+            one.append(&mut new);
+            let mut seen = std::collections::HashSet::new();
+            one.retain(|k| seen.insert(k.clone()));
+            groups.push(one);
+        }
+        Kin(groups)
+    }
+
+    /// The others of `key`'s group.
+    pub fn others<'a>(&'a self, key: &'a str) -> impl Iterator<Item = &'a String> {
+        self.0.iter().filter(move |g| g.iter().any(|k| k == key)).flatten().filter(move |k| *k != key)
+    }
+
+    /// `keys`, each followed by its group's others, once.
+    pub fn all(&self, keys: &[String]) -> Vec<String> {
+        let mut seen = std::collections::HashSet::new();
+        keys.iter().flat_map(|k| std::iter::once(k).chain(self.others(k))).filter(|k| seen.insert(*k)).cloned().collect()
+    }
+}
+
 /// The textures that can stand for each of `keys` (their posts'
-/// `<replaces>`, posts.rs `replaces`), newest first: each `{id, title,
-/// key, picture}`.
+/// `<replaces>`, posts.rs `replaces`), newest first, then its variations
+/// ([`Kin`]): each `{id, title, key, picture}`.
 pub async fn replacements(keys: &[String]) -> HashMap<String, Vec<serde_json::Value>> {
     use futures_util::TryStreamExt;
     let mut out: HashMap<String, Vec<serde_json::Value>> = HashMap::new();
@@ -526,16 +569,29 @@ pub async fn replacements(keys: &[String]) -> HashMap<String, Vec<serde_json::Va
     if keys.is_empty() {
         return out;
     }
-    let Ok(cur) = db.collection::<Document>("post").find(doc! { "replaces": { "$in": keys }, "kind": "texture", "deleted": { "$exists": false } }).sort(doc! { "_id": -1 }).projection(doc! { "title": 1, "files": 1, "replaces": 1 }).limit(500).await else { return out };
+    let kin = Kin::read().await;
+    let asked = kin.all(keys);
+    let Ok(cur) = db.collection::<Document>("post").find(doc! { "replaces": { "$in": &asked }, "kind": "texture", "deleted": { "$exists": false } }).sort(doc! { "_id": -1 }).projection(doc! { "title": 1, "files": 1, "replaces": 1 }).limit(500).await else { return out };
     let posts: Vec<Document> = cur.try_collect().await.unwrap_or_default();
     let files: Vec<String> = posts.iter().flat_map(|p| p.get_array("files").into_iter().flatten().filter_map(Bson::as_str).map(String::from)).collect();
     let by_id: HashMap<String, String> = crate::files::by_ids(&files).await.iter().filter(|f| f.get_str("as") == Ok("asset")).filter_map(|f| Some((f.get_str("_id").ok()?.to_string(), f.get_str("sha256").ok()?.to_string()))).collect();
     for p in &posts {
         let Some(key) = p.get_array("files").into_iter().flatten().filter_map(Bson::as_str).find_map(|f| by_id.get(f)) else { continue };
         let v = serde_json::json!({ "id": p.get_object_id("_id").map(|o| o.to_hex()).unwrap_or_default(), "title": p.get_str("title").unwrap_or(""), "key": key, "picture": texture_url(key).await });
-        for k in p.get_array("replaces").into_iter().flatten().filter_map(Bson::as_str) {
-            if keys.iter().any(|x| x == k) {
-                out.entry(k.to_string()).or_default().push(v.clone());
+        let stands: Vec<String> = p.get_array("replaces").into_iter().flatten().filter_map(Bson::as_str).map(String::from).collect();
+        let stands = kin.all(&stands);
+        for k in keys.iter().filter(|k| *k != key && stands.contains(k)) {
+            out.entry(k.clone()).or_default().push(v.clone());
+        }
+    }
+    for k in keys {
+        let others: Vec<String> = kin.others(k).cloned().collect();
+        if !others.is_empty() {
+            let list = out.entry(k.clone()).or_default();
+            for v in texture_posts(&others).await {
+                if !list.iter().any(|x| x["key"] == v["key"]) {
+                    list.push(v);
+                }
             }
         }
     }

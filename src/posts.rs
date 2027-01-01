@@ -31,7 +31,7 @@ fn posts() -> Option<mongodb::Collection<Document>> {
 /// The indexes the queries use (made once at start).
 pub async fn indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
     let c = db.collection::<Document>("post");
-    for keys in [doc! { "tags": 1, "_id": -1 }, doc! { "answers": 1, "_id": 1 }, doc! { "gamepaths": 1, "_id": -1 }, doc! { "replaces": 1, "_id": -1 }, doc! { "element_keys": 1, "_id": -1 }, doc! { "others.post": 1, "_id": -1 }] {
+    for keys in [doc! { "tags": 1, "_id": -1 }, doc! { "answers": 1, "_id": 1 }, doc! { "gamepaths": 1, "_id": -1 }, doc! { "replaces": 1, "_id": -1 }, doc! { "variation": 1 }, doc! { "element_keys": 1, "_id": -1 }, doc! { "others.post": 1, "_id": -1 }] {
         c.create_index(mongodb::IndexModel::builder().keys(keys).build()).await?;
     }
     Ok(())
@@ -39,6 +39,59 @@ pub async fn indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
 
 fn oid(s: &str) -> Option<ObjectId> {
     ObjectId::parse_str(s).ok()
+}
+
+/// The textures among a post's `files` its models wear: their keys, its
+/// `elements`' icons aside.
+async fn skins(files: &[String], elements: &[crate::elements::Element]) -> Vec<String> {
+    let mut keys: Vec<String> = Vec::new();
+    for f in crate::files::by_ids(files).await {
+        if f.get_str("as") == Ok("asset")
+            && !f.contains_key("slots")
+            && let Ok(k) = f.get_str("sha256")
+            && !elements.iter().any(|e| e.icon.as_deref() == Some(k))
+            && !keys.iter().any(|x| x == k)
+        {
+            keys.push(k.to_string());
+        }
+    }
+    keys
+}
+
+/// The textures `id` names, as `<replaces>` does: a game's path, a key,
+/// or a post (its id or address) of one texture, or with one of its own.
+/// Their keys and the post they're in.
+pub async fn named_textures(id: &str) -> Result<(Vec<String>, Option<ObjectId>), String> {
+    let post_of = |key: String| async move { crate::assets::posts_of(std::slice::from_ref(&key)).await.remove(&key).and_then(|(id, ..)| oid(&id)) };
+    if [".blp", ".tga", ".dds"].iter().any(|x| id.to_ascii_lowercase().ends_with(x)) {
+        let key = crate::game_files::key_at(&id.replace('/', "\\")).ok_or(format!("{id}: no such texture in the game"))?.to_string();
+        return Ok((vec![key.clone()], post_of(key).await));
+    }
+    // Its id, or its address (…/post/<id>).
+    let id = id.split(['#', '?']).next().unwrap_or(id).trim_end_matches('/');
+    let id = id.rsplit('/').next().unwrap_or(id);
+    let key = id.to_ascii_lowercase();
+    if crate::files::is_sha(&key) {
+        if crate::assets::kind(&key).await.as_deref() != Some("texture") {
+            return Err(format!("{id}: no such texture"));
+        }
+        return Ok((vec![key.clone()], post_of(key).await));
+    }
+    let Some(o) = oid(id) else { return Err(format!("{id}: a texture's post (its id), the texture's key, or its path in the game")) };
+    // A texture's post put into its model's: that texture.
+    if let Some((to, keys)) = crate::moved::to(o).await.filter(|(_, keys)| !keys.is_empty()) {
+        return Ok((keys, Some(to)));
+    }
+    let Some(c) = posts() else { return Err("no database".into()) };
+    let Ok(Some(t)) = c.find_one(doc! { "_id": o, "kind": { "$in": ["model", "texture"] }, "deleted": { "$exists": false } }).await else {
+        return Err(format!("{id}: no texture's post with that id"));
+    };
+    let files: Vec<String> = t.get_array("files").into_iter().flatten().filter_map(Bson::as_str).map(String::from).collect();
+    let keys = skins(&files, &crate::elements::of_post(&t)).await;
+    if t.get_str("kind") == Ok("model") && keys.len() != 1 {
+        return Err(format!("{id}: a model's post with {} textures: say which, by the texture's key (its page's `textures`)", keys.len()));
+    }
+    Ok((keys, Some(o)))
 }
 
 /// Posts as JSON, their authors' names and avatars with them.
@@ -456,7 +509,9 @@ pub async fn one(req: &Req, id: &str) -> Reply {
             // What it can stand for, and what can stand for it (`<replaces>`).
             let mut can = crate::assets::replacements(&keys).await;
             post["replaced_by"] = json!(keys.iter().flat_map(|k| can.remove(k).unwrap_or_default()).collect::<Vec<_>>());
-            let replaces = crate::assets::texture_posts(&replaces_keys).await;
+            let kin = crate::assets::Kin::read().await;
+            let others: Vec<String> = kin.all(&replaces_keys).into_iter().filter(|k| !keys.contains(k)).collect();
+            let replaces = crate::assets::texture_posts(&others).await;
             // The models of what it stands for: used so, in its place
             // (`instead`, the viewer's `skin` to show it on them).
             for r in &replaces {
@@ -1056,43 +1111,11 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, files: Option<Vec<S
     // post with one texture, or the texture's key): their keys, a
     // model's texture found by its key (assets.rs).
     let (mut replaces, mut replaces_posts) = (Vec::<String>::new(), Vec::<ObjectId>::new());
-    if !m.replaces.is_empty() && !m.texture {
-        return Err(Reply::error(400, "<replaces>: a texture's post (<texture></texture>) only"));
+    if !m.replaces.is_empty() && !m.texture && !m.model {
+        return Err(Reply::error(400, "<replaces>: a texture's post (<texture></texture>) or a model's only"));
     }
     for id in &m.replaces {
-        // Its id, or its address (…/post/<id>).
-        let id = id.split('#').next().unwrap_or(id).trim_end_matches('/');
-        let id = id.rsplit('/').next().unwrap_or(id);
-        let key = id.to_ascii_lowercase();
-        let (keys, at) = if crate::files::is_sha(&key) {
-            if crate::assets::kind(&key).await.as_deref() != Some("texture") {
-                return Err(Reply::error(400, &format!("<replaces>{id}: no such texture")));
-            }
-            let at = crate::assets::posts_of(std::slice::from_ref(&key)).await.remove(&key).and_then(|(id, ..)| oid(&id));
-            (vec![key], at)
-        } else {
-            let Some(o) = oid(id) else { return Err(Reply::error(400, &format!("<replaces>{id}: a texture's post (its id), or the texture's key"))) };
-            match crate::moved::to(o).await {
-                // A texture's post put into its model's: that texture.
-                Some((to, keys)) if !keys.is_empty() => (keys, Some(to)),
-                _ => {
-                    let Ok(Some(t)) = c.find_one(doc! { "_id": o, "kind": { "$in": ["model", "texture"] }, "deleted": { "$exists": false } }).await else {
-                        return Err(Reply::error(400, &format!("<replaces>{id}: no texture's post with that id")));
-                    };
-                    let files: Vec<String> = t.get_array("files").into_iter().flatten().filter_map(Bson::as_str).map(String::from).collect();
-                    let mut keys = Vec::new();
-                    for f in crate::files::by_ids(&files).await {
-                        if f.get_str("as") == Ok("asset") && let Ok(k) = f.get_str("sha256") && !f.contains_key("slots") {
-                            keys.push(k.to_string());
-                        }
-                    }
-                    if t.get_str("kind") == Ok("model") && keys.len() != 1 {
-                        return Err(Reply::error(400, &format!("<replaces>{id}: a model's post with {} textures: say which, by the texture's key (its page's `textures`)", keys.len())));
-                    }
-                    (keys, Some(o))
-                }
-            }
-        };
+        let (keys, at) = named_textures(id).await.map_err(|e| Reply::error(400, &format!("<replaces>{e}")))?;
         for k in keys {
             if !replaces.contains(&k) {
                 replaces.push(k);
@@ -1104,6 +1127,19 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, files: Option<Vec<S
     }
     // What its files are for (elements.rs), in the order the text has them.
     let (elements, element_keys) = crate::elements::fields(&files, m.said.as_deref()).await.map_err(|e| Reply::error(400, &e))?;
+    // A model's post with `<replaces>`, or a texture's of the game's: its
+    // one texture is a variation of those (assets.rs `Kin`).
+    let own = match replaces.is_empty() {
+        true => Vec::new(),
+        false => skins(&files, &crate::elements::of_post(&doc! { "elements": &elements })).await,
+    };
+    if !replaces.is_empty() && (m.model || own.first().is_some_and(|k| crate::game_files::path(k).is_some())) {
+        let [own] = &own[..] else {
+            return Err(Reply::error(400, &format!("<replaces>: a model's post must have one texture of its own (icons aside), it has {}", own.len())));
+        };
+        replaces.retain(|k| k != own);
+        post.insert("variation", own);
+    }
     post.insert("elements", elements);
     post.insert("element_keys", element_keys);
     // Others' models shown with them (`<elements>`).
