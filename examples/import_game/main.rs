@@ -174,6 +174,7 @@ async fn main() {
         eprintln!("in no element (not read as a model?): {missed:?}");
     }
     let mut wants = wants(&elements, &infos, &models, &keys, &cased);
+    let elements_at: std::collections::HashSet<String> = wants.iter().map(|w| w.path.clone()).collect();
     // (A try: only the elements under these folders and the textures they
     // name, `IMPORT_ONLY=Units\Human,Doodads\Ashenvale`.)
     if let Ok(only) = std::env::var("IMPORT_ONLY") {
@@ -187,6 +188,12 @@ async fn main() {
         wants.extend(mine);
     }
     let mut state: State = std::fs::read(state_path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    // A post whose element is another's look now is no element's: put into that one.
+    state.posts.retain(|p, _| elements_at.contains(p));
+    // The post each first path is in is that one's: no other takes it (a
+    // gate's turned one, whose post has the portrait they share).
+    let models: std::collections::HashSet<String> = state.done.iter().filter(|(p, _)| p.ends_with(".mdx")).map(|(_, (_, id))| id.clone()).collect();
+    let claims: HashMap<String, String> = state.done.iter().filter(|(p, (_, id))| elements_at.contains(*p) && !id.is_empty() && (p.ends_with(".mdx") || !models.contains(id))).map(|(p, (_, id))| (p.clone(), id.clone())).collect();
     let http = reqwest::Client::new();
     let site = site.trim_end_matches('/');
     let save = |s: &State| std::fs::write(state_path, serde_json::to_vec_pretty(s).unwrap()).expect("the state file");
@@ -279,15 +286,19 @@ async fn main() {
         if doing % 100 == 0 {
             eprintln!("{doing} posts: {made} new, {changed} written again, {put_in} put into others, {uploaded} files");
         }
-        let taken: std::collections::HashSet<String> = state.posts.iter().filter(|(p, _)| **p != w.path).map(|(_, id)| id.clone()).collect();
+        let taken: std::collections::HashSet<String> = state.posts.iter().chain(&claims).filter(|(p, _)| **p != w.path).map(|(_, id)| id.clone()).collect();
         // The posts its paths had, one each: the first's stays. All of
         // them read before anything is changed.
-        let post = state.posts.get(&w.path).cloned().or_else(|| state.done.get(&w.path).map(|(_, p)| p.clone()).filter(|p| !p.is_empty() && !taken.contains(p)));
+        // (A model's post is never put into a texture's: what it is goes to its model's.)
+        let model = |p: &str| p.ends_with(".mdx");
+        let free = |p: &String| !p.is_empty() && !taken.contains(p) && (model(&w.path) || !models.contains(p));
+        let of = |path: &String| state.done.get(path).map(|(_, p)| p.clone()).filter(free);
+        let post = state.posts.get(&w.path).cloned().or_else(|| of(&w.path)).or_else(|| w.paths.iter().filter(|p| model(p) == model(&w.path)).find_map(of));
         // (A post that's another element's already: not this one's.)
         let mut others: Vec<String> = Vec::new();
-        for (_, p) in w.paths.iter().filter_map(|p| state.done.get(p)) {
-            if Some(p) != post.as_ref() && !p.is_empty() && !taken.contains(p) && !others.contains(p) {
-                others.push(p.clone());
+        for p in w.paths.iter().filter_map(of) {
+            if Some(&p) != post.as_ref() && !others.contains(&p) {
+                others.push(p);
             }
         }
         let done = async {
@@ -562,7 +573,8 @@ async fn find_state(site: &str, path: &str, whose: &str) {
             for p in &list {
                 read += 1;
                 let (id, text) = (p["id"].as_str().unwrap_or(""), p["text"].as_str().unwrap_or(""));
-                let files: Vec<&Value> = p["files"].as_array().into_iter().flatten().collect();
+                // (`settings.bni`, as it was said once: no file of the game's, nor of the post's.)
+                let files: Vec<&Value> = p["files"].as_array().into_iter().flatten().filter(|f| f["name"] != "settings.bni").collect();
                 let paths: Vec<String> = text.split("<gamepath>").skip(1).filter_map(|t| t.split_once("</gamepath>")).map(|(p, _)| p.trim().replace('/', "\\").to_lowercase()).collect();
                 if paths.is_empty() || files.is_empty() || files.iter().any(|f| f["game"] != true) {
                     other.push(format!("{id} {}", p["title"].as_str().unwrap_or("?")));
