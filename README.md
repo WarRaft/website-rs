@@ -1282,8 +1282,10 @@ mended: kept, not shown, proposed).
   JSON's length, `{sequences, sequence, textures: [{path, key, picture,
   post, variants}]}`, then mdx-rs `view::encode_objects`' body, the
   textures named without pixels; the newest 32 kept in memory);
-  public/js/viewer.mjs on a model's post (in its preview's place, the post's whole width, its animations listed on the right, over them the portrait: its `_Portrait`, else its own Portrait animation by its camera, whose field is the view's diagonal's as in the game; the camera from the front, framing its opaque geosets; drag
-  turns, wheel nears, double click frames it; the choice in
+  public/js/viewer.mjs on a model's post (in its preview's place, the post's whole width, its animations listed on the right, over them the portrait: its `_Portrait`, else its own Portrait animation by its camera, whose field is the view's diagonal's as in the game; the camera from the front, framing what's seen of its opaque geosets (pieces kept aside
+  of it, hidden, left out); drag turns it about its own axis (X and Y 0, always),
+  the right button, Shift or two fingers move it over the view (it still turns
+  about itself), wheel or pinch nears, double click frames it; the choice in
   `?skin=<key>~<variant's key>,…`). The renderer is public/js/viewer/:
   the extension's webview/editor files copied by `viewer-sync.sh`,
   never edited here. A texture the site hasn't is not drawn (a team
@@ -1540,7 +1542,10 @@ hash=5d20…
   shows, by the same `look` and `skin` as its address has, as such
   sections (`{text, name}`): the model with its portrait, its icon as a
   texture, an emitter's model as a section of its own, a set in place of
-  the game's textures (`[texture]` with `ingame=`), a texture alone.
+  the game's textures (`[texture]` with `ingame=`), a texture alone. Its
+  `model` is the same for "Open in VS Code" (`vscode://WarRaft.wc3/open`,
+  with the same `look` and `skin`): every texture worn, by its place, the
+  extension writes them in the model it opens.
 - **`GET /api/assets/<key>`** (assets.rs `serve`): the asset as it's
   kept, a model without paths; the game's 403. Kept by browsers for ever.
 - **"To my map"** on a model's and a texture's post:

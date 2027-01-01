@@ -787,5 +787,70 @@ void main() {
         }
     }
 
-    return {Objects, INSTANCE, headlight}
+    /**
+     * The model's body, `[min, max]`: the box of its geosets drawn opaque
+     * or cut out (a glow, a shadow, a spell's planes left out: wide and
+     * flat, they'd make it small), else of all.
+     */
+    function body(m) {
+        const solid = m.geosets.filter(g => g.layers.some(l => l.filterMode <= 1))
+        const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity]
+        for (const g of solid.length ? solid : m.geosets) {
+            for (let i = 0; i < g.positions.length; i += 3) {
+                for (let k = 0; k < 3; k++) {
+                    min[k] = Math.min(min[k], g.positions[i + k])
+                    max[k] = Math.max(max[k], g.positions[i + k])
+                }
+            }
+        }
+        return min[0] <= max[0] ? [min, max] : [m.min, m.max]
+    }
+
+    /**
+     * As `body`, of what's seen in the first frame of its animation: its
+     * bones' matrices on it, what's hidden then left out (a unit's pieces
+     * it falls to, other weapons: kept aside of it in the file).
+     */
+    function standing(m) {
+        const {bones = 0, frames = 0, matrices} = m.anim ?? {}
+        const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity]
+        for (const g of frames && bones ? m.geosets : []) {
+            if (!g.skin.length || matrices[bones * 16 + g.index * 4 + 3] <= 0.001 || !g.layers.some(l => l.filterMode <= 1)) continue
+            for (let v = 0; v * 3 < g.positions.length; v++) {
+                for (let k = 0; k < 3; k++) {
+                    let sum = 0
+                    for (let b = 0; b < 4; b++) {
+                        const at = g.skin[v * 8 + b] * 16 + k * 4
+                        sum += g.skin[v * 8 + 4 + b] / 255 * (matrices[at] * g.positions[v * 3] + matrices[at + 1] * g.positions[v * 3 + 1] + matrices[at + 2] * g.positions[v * 3 + 2] + matrices[at + 3])
+                    }
+                    min[k] = Math.min(min[k], sum)
+                    max[k] = Math.max(max[k], sum)
+                }
+            }
+        }
+        return min[0] <= max[0] ? [min, max] : body(m)
+    }
+
+    /**
+     * What a view of the box turns about, `{target, min, max}`: always
+     * the model's own axis (X and Y 0: what the game turns it about), at
+     * half its height; the box widened to be as far on each side of it,
+     * so it stays in view turned.
+     */
+    function about([min, max]) {
+        const far = [0, 1].map(k => Math.max(-min[k], max[k]))
+        return {target: [0, 0, (min[2] + max[2]) / 2], min: [-far[0], -far[1], min[2]], max: [...far, max[2]]}
+    }
+
+    /**
+     * Where a view looks: at `about`, moved by `pan` (right and up on the
+     * screen). Moved in the view, not in the world: turned by `yaw` and
+     * `pitch`, the model still goes about `about`, wherever it's seen.
+     */
+    function aim({about, pan: [x, y], yaw, pitch}) {
+        const [s, c, q] = [Math.sin(yaw), Math.cos(yaw), Math.sin(pitch)]
+        return [about[0] - s * x - c * q * y, about[1] + c * x - s * q * y, about[2] + Math.cos(pitch) * y]
+    }
+
+    return {Objects, INSTANCE, headlight, standing, about, aim}
 })()

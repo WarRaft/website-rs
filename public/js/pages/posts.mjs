@@ -456,11 +456,15 @@ function openInCode(p) {
     // Its assets closed (src/closed.rs): nothing to open or put in a map.
     if ((p.files ?? []).some(f => f.asset && f.closed)) return null
     const q = new URLSearchParams({site: location.origin, post: p.id})
-    // Another post's model shown here (`<elements>`): that post is opened.
+    // Another post's model shown here (`<elements>`): that post is opened;
+    // in the look and the textures picked.
     const open = e => {
-        const post = new URLSearchParams(location.search).get('look')?.split('.')[0]
+        const at = new URLSearchParams(location.search)
+        const post = at.get('look')?.split('.')[0]
         const its = p.others?.some(o => o.post === post) ? post : p.elements?.some(b => b.model) || !p.others?.length ? p.id : p.others[0].post
-        e.currentTarget.href = `vscode://WarRaft.wc3/open?${new URLSearchParams({site: location.origin, post: its})}`
+        const look = new URLSearchParams({site: location.origin, post: its})
+        for (const k of ['look', 'skin']) if (at.get(k)) look.set(k, at.get(k))
+        e.currentTarget.href = `vscode://WarRaft.wc3/open?${look}`
     }
     return h('div.open-code', {}, h('a.button', {href: `vscode://WarRaft.wc3/open?${q}`, onclick: open}, icon('code'), h('span.label', {}, tr('Открыть в VS Code'))),
         h('a.button', {href: `vscode://WarRaft.wc3/add?${q}`, 'data-tip': tr('Выбранный здесь образ: в assets.bni проекта'), onclick: e => {

@@ -2,7 +2,9 @@
 //! "`assets.bni`"): `GET /api/posts/<id>/assets?look=&skin=`, what the
 //! post shows (its address's `look` and `skin`, as its card has them) as
 //! sections of a map's `assets.bni` (wc3-build `assets`: its form):
-//! `{text, name}`. Nothing that a post edited later would change.
+//! `{text, name}`, and the model as it's worn, for its viewer in VS Code:
+//! `model` `{key, gamepath, worn: [{slot, key, gamepath}]}` (`gamepath`: the
+//! game's, else null). Nothing that a post edited later would change.
 //!
 //! - A model of the store's says every texture; one of the game's
 //!   (`ingame=`) only those that aren't as the game has them.
@@ -46,11 +48,13 @@ pub async fn of_post(req: &Req, id: &str) -> Reply {
     let skin = crate::packs::skin_of(&q("skin").unwrap_or_default());
     let name = named(b.name.as_deref(), p.get_str("title").unwrap_or("")).unwrap_or_else(|| b.keys().first().map_or("Asset".into(), |k| k[..8].into()));
     let mut out: Vec<Asset> = Vec::new();
+    let mut whole = json!(null);
     if let Some((key, slots)) = crate::elements::dressed(&b, false).await {
         // Its access closed: the map couldn't have its file.
         if crate::closed::is(&key).await {
             return crate::closed::reply();
         }
+        whole = json!({ "key": key, "gamepath": crate::game_files::path(&key), "worn": worn(&slots, &skin) });
         let mut a = model(&key, &slots, &skin, &name, &mut out).await;
         if let Some((key, slots)) = crate::elements::dressed(&b, true).await {
             let of = model(&key, &slots, &skin, &name, &mut out).await;
@@ -77,7 +81,17 @@ pub async fn of_post(req: &Req, id: &str) -> Reply {
         out.push(texture(k, &name));
     }
     let text = out.iter().map(Asset::text).collect::<Vec<_>>().join("\n");
-    Reply::json(200, json!({ "text": text, "name": name }).to_string())
+    Reply::json(200, json!({ "text": text, "name": name, "model": whole }).to_string())
+}
+
+/// The textures of `slots`, those picked in `skin` in their place.
+fn worn(slots: &[Slot], skin: &[(String, String)]) -> Vec<serde_json::Value> {
+    let said = |s: &Slot| {
+        let k = s.key.as_ref()?;
+        let k = skin.iter().find(|(from, _)| from == k).map_or(k, |(_, to)| to);
+        Some(json!({ "slot": s.slot, "key": k, "gamepath": crate::game_files::path(k) }))
+    };
+    slots.iter().filter_map(said).collect()
 }
 
 /// A post with no element: its model as it was uploaded, else its
@@ -161,6 +175,9 @@ mod tests {
         let slots = [slot("0", Some(k("a"))), slot("1", None), slot("2", Some(k("b"))), slot("e0", Some(k("c"))), slot("e0.0", Some(k("d")))];
         let a = model(&k("f"), &slots, &[(k("b"), k("e"))], "N", &mut more).await;
         assert_eq!(a.textures, [k("a"), String::new(), k("e")]);
+        // (For the viewer: what's missing isn't said, each by its place.)
+        let of: Vec<_> = worn(&slots, &[(k("b"), k("e"))]).iter().map(|w| format!("{} {}", w["slot"].as_str().unwrap(), &w["key"].as_str().unwrap()[..1])).collect();
+        assert_eq!(of, ["0 a", "2 e", "e0 c", "e0.0 d"]);
         assert_eq!(a.emitters, [more[0].reference()]);
         assert_eq!(more[0].text(), format!("[model]\nname=N: e0\nhash={}\ntextures={}\n", k("c"), k("d")));
         let text = a.text() + &more[0].text();

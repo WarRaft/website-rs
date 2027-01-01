@@ -8,8 +8,10 @@
 // picked is drawn at once. The variants picked are kept in the address
 // (`?skin=<texture's key>~<variant's key>,…`).
 //
-// The mouse (or a finger): a drag turns about the model, the wheel
-// brings it nearer, a double click looks at all of it again.
+// The mouse (or a finger): a drag turns it about its own axis, one with
+// another button, with Shift or two fingers moves it over the view, the
+// wheel (fingers apart) brings it nearer, a double click looks at all of
+// it again.
 
 import {h, loading, pageSignal, patient} from './dom.mjs'
 import {icon} from './icons.mjs'
@@ -138,57 +140,19 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
         return el
     }
     // From the front (a model faces +X), a little to its left, above.
-    const state = {yaw: 0.35, pitch: 0.25, distance: 300, target: [0, 0, 0], start: performance.now(), paused: 0, playing: true, seq: -1, info: null, objects: null, visible: false, frame: 0, diagonal: 0}
+    const state = {yaw: 0.35, pitch: 0.25, distance: 300, about: [0, 0, 0], pan: [0, 0], start: performance.now(), paused: 0, playing: true, seq: -1, info: null, objects: null, visible: false, frame: 0, diagonal: 0}
     let picked = skins()
 
     /** The box `min`–`max` filling the view (60° high, the canvas' width). */
-    const frame = (min, max) => {
-        state.target = min.map((v, k) => (v + max[k]) / 2)
+    const frame = (...box) => {
+        const {target, min, max} = EditorObjects.about(box)
+        state.about = target
+        state.pan = [0, 0]
         const [w, d, hgt] = [0, 1, 2].map(k => Math.max(max[k] - min[k], 1))
         const across = Math.hypot(w, d)
         const tan = Math.tan(30 * Math.PI / 180)
         const aspect = canvas.clientWidth / Math.max(canvas.clientHeight, 1) || 4 / 3
         state.distance = Math.max(hgt / 2 / tan, across / 2 / (tan * aspect)) * 1.15 + across / 2
-    }
-
-    /**
-     * The model's body: the box of its geosets drawn opaque or cut out
-     * (a glow, a shadow, a spell's planes left out: wide and flat, they'd
-     * make it small), else of all.
-     */
-    const body = m => {
-        const solid = m.geosets.filter(g => g.layers.some(l => l.filterMode <= 1))
-        const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity]
-        for (const g of solid.length ? solid : m.geosets) {
-            for (let i = 0; i < g.positions.length; i += 3) {
-                for (let k = 0; k < 3; k++) {
-                    min[k] = Math.min(min[k], g.positions[i + k])
-                    max[k] = Math.max(max[k], g.positions[i + k])
-                }
-            }
-        }
-        return min[0] <= max[0] ? [min, max] : [m.min, m.max]
-    }
-
-    /** As `body`, of what's seen in the first frame of its animation: its bones' matrices on it, what's hidden then left out. */
-    const standing = m => {
-        const {bones, geosets, frames, matrices} = m.anim
-        const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity]
-        for (const g of frames && bones ? m.geosets : []) {
-            if (!g.skin.length || matrices[bones * 16 + g.index * 4 + 3] <= 0.001 || !g.layers.some(l => l.filterMode <= 1)) continue
-            for (let v = 0; v * 3 < g.positions.length; v++) {
-                for (let k = 0; k < 3; k++) {
-                    let sum = 0
-                    for (let b = 0; b < 4; b++) {
-                        const at = g.skin[v * 8 + b] * 16 + k * 4
-                        sum += g.skin[v * 8 + 4 + b] / 255 * (matrices[at] * g.positions[v * 3] + matrices[at + 1] * g.positions[v * 3 + 1] + matrices[at + 2] * g.positions[v * 3 + 2] + matrices[at + 3])
-                    }
-                    min[k] = Math.min(min[k], sum)
-                    max[k] = Math.max(max[k], sum)
-                }
-            }
-        }
-        return min[0] <= max[0] ? [min, max] : body(m)
     }
 
     /** Where it's looked at from first: a portrait's own camera, else framed. */
@@ -197,7 +161,8 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
         state.diagonal = c ? c.fov || Math.PI / 4 : 0
         if (!c) return state.bounds && frame(...state.bounds)
         const v = c.position.map((p, k) => p - c.target[k])
-        state.target = [...c.target]
+        state.about = [...c.target]
+        state.pan = [0, 0]
         state.distance = Math.max(1, Math.hypot(...v))
         state.yaw = Math.atan2(v[1], v[0])
         state.pitch = Math.asin(v[2] / state.distance)
@@ -289,7 +254,7 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
         if (first || was !== state.portrait) {
             const m = (under ?? {msg}).msg.models[0]
             if (m?.geosets.length) {
-                state.bounds = under ? standing(m) : body(m)
+                state.bounds = EditorObjects.standing(m)
                 home()
             }
         }
@@ -347,22 +312,46 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
         if (state.info) show(state.seq).catch(() => {})
     }
 
-    // Turning about it, nearer and farther.
-    let drag = null
+    // Turning about it, nearer and farther; moved over the view by another
+    // button than the left one, by Shift with it, by two fingers (apart:
+    // nearer). Moved, it still turns about itself (`aim`).
+    const held = new Map()
+    let moving = false
+    const middle = () => {
+        const all = [...held.values()]
+        const at = ['x', 'y'].map(k => all.reduce((n, p) => n + p[k], 0) / all.length)
+        return {at, wide: all.length > 1 ? Math.hypot(all[0].x - all[1].x, all[0].y - all[1].y) : 0}
+    }
+    const move = (dx, dy) => {
+        // (The view is 60° high: as far as the pointer, at the model.)
+        const k = state.distance * 2 * Math.tan(Math.PI / 6) / Math.max(canvas.clientHeight, 1)
+        state.pan = [state.pan[0] - dx * k, state.pan[1] + dy * k]
+    }
     if (!small) canvas.addEventListener('pointerdown', e => {
-        drag = {x: e.clientX, y: e.clientY}
+        if (!held.size) moving = e.button !== 0 || e.shiftKey
+        held.set(e.pointerId, {x: e.clientX, y: e.clientY})
         canvas.setPointerCapture(e.pointerId)
+        // (The middle button's own scrolling.)
+        if (e.button === 1) e.preventDefault()
     })
     canvas.addEventListener('pointermove', e => {
-        if (!drag) return
-        state.yaw -= (e.clientX - drag.x) * 0.01
-        state.pitch = Math.max(-1.5, Math.min(1.5, state.pitch + (e.clientY - drag.y) * 0.01))
-        drag = {x: e.clientX, y: e.clientY}
+        if (!held.has(e.pointerId)) return
+        const was = middle()
+        held.set(e.pointerId, {x: e.clientX, y: e.clientY})
+        const now = middle()
+        const [dx, dy] = [0, 1].map(k => now.at[k] - was.at[k])
+        if (held.size > 1) {
+            move(dx, dy)
+            if (was.wide && now.wide) state.distance = Math.max(1, state.distance * was.wide / now.wide)
+        } else if (moving) move(dx, dy)
+        else {
+            state.yaw -= dx * 0.01
+            state.pitch = Math.max(-1.5, Math.min(1.5, state.pitch + dy * 0.01))
+        }
     })
-    canvas.addEventListener('pointerup', () => { drag = null })
-    // The browser's menu not over the model (a drag with any button turns it).
+    for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, e => { held.delete(e.pointerId) })
+    // The browser's menu not over the model (a drag with the right button moves it).
     canvas.addEventListener('contextmenu', e => e.preventDefault())
-    canvas.addEventListener('pointercancel', () => { drag = null })
     if (!small) canvas.addEventListener('wheel', e => {
         e.preventDefault()
         state.distance = Math.max(1, state.distance * Math.exp(e.deltaY * 0.001))
@@ -390,7 +379,8 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
         const bg = rgb(getComputedStyle(stage).backgroundColor)
         gl.clearColor(bg[0], bg[1], bg[2], 1)
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
-        const {yaw, pitch, distance, target} = state
+        const {yaw, pitch, distance} = state
+        const target = EditorObjects.aim(state)
         const eye = [target[0] + Math.cos(pitch) * Math.cos(yaw) * distance, target[1] + Math.cos(pitch) * Math.sin(yaw) * distance, target[2] + Math.sin(pitch) * distance]
         const view = target.map((v, i) => v - eye[i])
         const l = Math.hypot(...view) || 1
