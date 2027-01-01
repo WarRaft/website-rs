@@ -1,6 +1,7 @@
 //! What an attachment (a weapon, a shield) is shown on: a model of the
 //! site, by a link, with the point it's attached at and the animation
-//! shown: `/post/<id>?look=<n>&at=hand+left&seq=<n>`. Its author says it
+//! shown: `/post/<id>?look=<n>&at=hand+left&seq=<n>`; a wardrobe's with
+//! what's worn at first, `&wear=0,3,7` (`none`: nothing). Its author says it
 //! in the post's text (`<carrier>`), who looks may give another (the
 //! page's `?on=`, `at`, `seq`: model-card.mjs; the page's address so made
 //! can be the author's `<carrier>`). No model in it: the villager of
@@ -24,6 +25,9 @@ pub struct Asked {
     pub at: Option<String>,
     /// The animation's number, from 0 in the model's order.
     pub seq: Option<usize>,
+    /// A wardrobe's (elements.rs `at`, `slot`): what's worn, its looks'
+    /// numbers (`<post>.<n>`: another post's). Empty: nothing; none: unsaid.
+    pub wear: Option<Vec<String>>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -32,6 +36,15 @@ pub enum Which {
     Post(ObjectId, Option<usize>),
     /// A model of the store or the game by its key.
     Key(String),
+}
+
+/// The most things worn at once.
+const WEAR_MAX: usize = 40;
+
+/// A look's number, another post's: `<post>.<n>`.
+fn is_look(w: &str) -> bool {
+    let (post, n) = w.split_once('.').map_or((None, w), |(p, n)| (Some(p), n));
+    n.parse::<u16>().is_ok() && post.is_none_or(|p| ObjectId::parse_str(p).is_ok())
 }
 
 /// What's written read: an address on the site, its end (`<post>.<n>`, a
@@ -46,6 +59,7 @@ pub fn read(s: &str) -> Option<Asked> {
             "look" => look = Some(v.into_owned()),
             "at" => out.at = Some(v.trim().to_lowercase()).filter(|v| !v.is_empty() && v.len() <= 80),
             "seq" => out.seq = v.parse().ok(),
+            "wear" => out.wear = Some(v.split(',').map(str::trim).filter(|w| is_look(w)).take(WEAR_MAX).map(String::from).collect()),
             _ => {}
         }
     }
@@ -116,7 +130,7 @@ pub async fn find(s: &str) -> Result<Value, String> {
             json!({ "key": key, "worn": "", "of": key, "name": null, "link": format!("/model/{key}") })
         }
     };
-    (v["at"], v["seq"]) = (json!(a.at), json!(a.seq));
+    (v["at"], v["seq"], v["wear"]) = (json!(a.at), json!(a.seq), json!(a.wear));
     Ok(v)
 }
 
@@ -142,6 +156,7 @@ impl Asked {
         let mut q = form_urlencoded::Serializer::new(String::new());
         self.at.iter().for_each(|a| _ = q.append_pair("at", a));
         self.seq.iter().for_each(|n| _ = q.append_pair("seq", &n.to_string()));
+        self.wear.iter().for_each(|w| _ = q.append_pair("wear", &if w.is_empty() { "none".into() } else { w.join(",") }));
         let (q, model) = (q.finish(), match &self.model {
             None => String::new(),
             Some(Which::Post(id, None)) => id.to_hex(),

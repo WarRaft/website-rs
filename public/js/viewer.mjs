@@ -122,10 +122,13 @@ function attachedView(a, b, t, mvp, camera) {
  * `el.wear()`: the variants picked elsewhere (the address') worn.
  * `on` (an attachment's: a promise of `{key, worn, at, seq}`): a model
  * it's shown on, at its point `at` (src/carrier.rs); the animations are
- * that one's then. `onSeq` told the animation picked, `onPoints` the
+ * that one's then. `things` (a wardrobe's): what it wears instead of
+ * `key` alone, `[{key, worn, at}]`, each at its own point;
+ * `el.dress(things)`: others, the view and the animation as they are.
+ * `onSeq` told the animation picked, `onPoints` the
  * points the model has and the one it's at (null: it has no such).
  */
-export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = null, corner = null, under = null, small = false, seq: at = '', on = null, onSeq = null, onPoints = null} = {}) {
+export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = null, corner = null, under = null, small = false, seq: at = '', on = null, things = null, onSeq = null, onPoints = null} = {}) {
     const canvas = h('canvas.viewer-canvas')
     const stage = h('div.viewer-stage', {}, poster ? h('img.viewer-poster', {src: poster, alt: '', width: 256, height: 256}) : null, canvas)
     const status = h('span.text-muted.viewer-status')
@@ -140,7 +143,7 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
         return el
     }
     // From the front (a model faces +X), a little to its left, above.
-    const state = {yaw: 0.35, pitch: 0.25, distance: 300, about: [0, 0, 0], pan: [0, 0], start: performance.now(), paused: 0, playing: true, seq: -1, info: null, objects: null, visible: false, frame: 0, diagonal: 0}
+    const state = {yaw: 0.35, pitch: 0.25, distance: 300, about: [0, 0, 0], pan: [0, 0], start: performance.now(), paused: 0, playing: true, seq: -1, info: null, visible: false, frame: 0, diagonal: 0, worn: []}
     let picked = skins()
 
     /** The box `min`–`max` filling the view (60° high, the canvas' width). */
@@ -173,13 +176,15 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
         b.setAttribute('aria-selected', String(i === state.seq))
     })
 
-    /** A slot's texture drawn: the picture `url`'s. */
-    const put = async (i, url) => {
+    /** The texture `key` drawn by the picture `url`'s, in all that's shown with it. */
+    const put = async (key, url) => {
         const t = await pixels(url)
-        const o = state.objects
-        const old = o.textures[i]
-        o.textures[i] = o.texture(t)
-        if (old && old !== o.white) gl.deleteTexture(old)
+        for (const {info, objects: o} of state.worn) info.textures.forEach((x, i) => {
+            if (x.key !== key) return
+            const old = o.textures[i]
+            o.textures[i] = o.texture(t)
+            if (old && old !== o.white) gl.deleteTexture(old)
+        })
     }
 
     /** Each slot: the texture and what can stand for it, the one drawn marked. */
@@ -200,7 +205,7 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
                     keepSkins(picked)
                     onSkin?.(picked)
                     slotsShown()
-                    await put(i, whole(x))
+                    await put(t.key, whole(x))
                 },
             }, h('span.tile-pic', {}, h('img', {src: x.picture, alt: '', loading: 'lazy'})), h('span.tile-title', {}, original ? (named(t) ?? placed(t, i).split(/[\\/]/).pop()) : x.title || '…'))
             // The page of the one drawn: where else it's worn, what's like it.
@@ -220,28 +225,47 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
 
     /** The model at the animation `seq` (a number; `portrait`; none: its Stand). */
     let turn = 0
+    let dressing = false
+    // What's been worn, drawn again as it was (`taken`, its GL).
+    const wardrobe = new Map()
+    /** The thing `t`, as it's dressed with the variants picked. */
+    const thing = (t, seq) => {
+        // (Its variants named too: one picked that nobody posted is drawn all the same.)
+        const skin = [...picked].map(([a, b]) => `${a}~${b}`).join(',')
+        const url = `/api/assets/${t.key}/view?seq=${seq}${t.worn && `&${t.worn}`}${skin && `&skin=${skin}`}`
+        // (By itself it's asked for again: another animation of it, its GL the same.)
+        if (!things) return taken(url, picked).then(({info, msg}) => ({info, msg, objects: state.worn[0]?.objects ?? new EditorObjects.Objects(gl)}))
+        if (!wardrobe.has(url)) wardrobe.set(url, taken(url, picked).then(({info, msg}) => ({info, msg, objects: new EditorObjects.Objects(gl)})).catch(e => {
+            wardrobe.delete(url)
+            throw e
+        }))
+        return wardrobe.get(url)
+    }
     const show = seq => loading(brought(seq, ++turn))
     const brought = async (seq, mine) => {
         const to = await on
-        // (Its variants named too: one picked that nobody posted is drawn all the same.)
-        const skin = [...picked].map(([a, b]) => `${a}~${b}`).join(',')
-        const [{info, msg}, under] = await Promise.all([
-            taken(`/api/assets/${key}/view?seq=${to ? -1 : seq}${worn && `&${worn}`}${skin && `&skin=${skin}`}`, picked),
-            to && taken(`/api/assets/${to.key}/view?seq=${seq === '' ? to.seq ?? -1 : seq}${to.worn && `&${to.worn}`}&at=${encodeURIComponent(to.at)}`, new Map()),
+        const list = to && things ? things : [{key, worn, at: to?.at}]
+        const places = list.map(t => t.at).join(';')
+        const [its, under] = await Promise.all([
+            Promise.all(list.map(t => thing(t, to ? -1 : seq))),
+            to && taken(`/api/assets/${to.key}/view?seq=${seq === '' ? to.seq ?? -1 : seq}${to.worn && `&${to.worn}`}&at=${encodeURIComponent(places)}`, new Map()),
         ])
         // Another animation asked for meanwhile: that one's shown.
         if (mine !== turn) return
-        state.objects ??= new EditorObjects.Objects(gl)
-        state.objects.set(msg)
-        // The one model where it is, in red's colour (the server's instance).
-        state.objects.setInstances(msg.models.map(m => new Float32Array(m.instances)))
+        for (const {objects, msg} of its) {
+            objects.set(msg)
+            // The one model where it is, in red's colour (the server's instance).
+            objects.setInstances(msg.models.map(m => new Float32Array(m.instances)))
+        }
         if (under) {
             state.under ??= new EditorObjects.Objects(gl)
             state.under.set(under.msg)
             state.under.setInstances(under.msg.models.map(m => new Float32Array(m.instances)))
-            state.at = under.info.at
             onPoints?.(under.info.points, under.info.at?.point ?? null)
         }
+        state.worn = its.map((t, i) => ({...t, at: under ? under.info.places ? under.info.places[i] : under.info.at : null}))
+        // Their textures, each once.
+        const info = its.length === 1 ? its[0].info : {...its[0]?.info, textures: [...new Map(its.flatMap(t => t.info.textures).map(t => [t.key ?? t.path, t])).values()]}
         // What's shown (its animations, its camera, its size): what it's on.
         const shown = under?.info ?? info
         const first = !state.info
@@ -252,7 +276,7 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
         state.seq = shown.sequence ?? -1
         // Looked at anew: at first, and from its portrait to the rest and back.
         if (first || was !== state.portrait) {
-            const m = (under ?? {msg}).msg.models[0]
+            const m = (under ?? its[0]).msg.models[0]
             if (m?.geosets.length) {
                 state.bounds = EditorObjects.standing(m)
                 home()
@@ -264,14 +288,18 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
                 onSeq?.(i)
                 show(i).catch(failed)
             }}, s.name)))
-            slotsShown()
         }
+        if (first || things) slotsShown()
         marked()
         // The one shown first in the list's sight (the page isn't moved).
         const one = first && sequence.children[state.seq]
         if (one) sequence.scrollTop = one.offsetTop - sequence.offsetTop - sequence.clientHeight / 2
-        state.start = performance.now()
-        state.paused = 0
+        // (Dressed in something else: the same animation goes on.)
+        if (first || was !== state.portrait || !dressing) {
+            state.start = performance.now()
+            state.paused = 0
+        }
+        dressing = false
         stage.classList.add('drawn')
         status.textContent = ''
     }
@@ -310,6 +338,13 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
     el.wear = () => {
         picked = skins()
         if (state.info) show(state.seq).catch(() => {})
+    }
+    el.dress = list => {
+        things = list
+        picked = skins()
+        if (!state.info) return
+        dressing = true
+        show(state.seq).catch(failed)
     }
 
     // Turning about it, nearer and farther; moved over the view by another
@@ -371,7 +406,7 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
         }
         there ||= el.isConnected
         requestAnimationFrame(draw)
-        if (!state.visible || !state.objects) return
+        if (!state.visible || !state.info) return
         const dpr = devicePixelRatio || 1
         const [w, hgt] = [Math.max(1, Math.round(canvas.clientWidth * dpr)), Math.max(1, Math.round(canvas.clientHeight * dpr))]
         if (canvas.width !== w || canvas.height !== hgt) [canvas.width, canvas.height] = [w, hgt]
@@ -399,18 +434,20 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
         const camera = {right, up, forward, view: forward, eye, light: EditorObjects.headlight({forward, right, up})}
         if (state.under) {
             state.under.draw(mvp, seconds, camera, null, 12)
-            if (!state.at) return
-            // What's attached goes with its point, between the same frames; not seen when the point isn't.
-            const {rows, fps, seen} = state.at
-            const n = rows.length / 12
-            const f = seconds * fps, i = Math.floor(f)
-            if (seen && !seen[i % n]) return
-            const row = k => rows.slice((k % n) * 12, (k % n) * 12 + 12)
-            const its = attachedView(row(i), row(i + 1), f % 1, mvp, camera)
-            if (its) state.objects.draw(its.mvp, seconds, its.camera, null, 12)
+            for (const {at, objects} of state.worn) {
+                if (!at) continue
+                // What's attached goes with its point, between the same frames; not seen when the point isn't.
+                const {rows, fps, seen} = at
+                const n = rows.length / 12
+                const f = seconds * fps, i = Math.floor(f)
+                if (seen && !seen[i % n]) continue
+                const row = k => rows.slice((k % n) * 12, (k % n) * 12 + 12)
+                const its = attachedView(row(i), row(i + 1), f % 1, mvp, camera)
+                if (its) objects.draw(its.mvp, seconds, its.camera, null, 12)
+            }
             return
         }
-        state.objects.draw(mvp, seconds, camera, null, 12)
+        state.worn[0]?.objects.draw(mvp, seconds, camera, null, 12)
     }
     // Drawn only while it's on the screen; loaded when it first is.
     const seen = new IntersectionObserver(es => {

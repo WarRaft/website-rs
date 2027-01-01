@@ -21,6 +21,12 @@ fn links_read() {
     assert_eq!(a.text(), format!("{id}.2?at=hand+left&seq=7"));
     assert_eq!(read(&a.text()), Some(a));
     assert_eq!(read("").unwrap().text(), "");
+    // What's worn: the looks' numbers; nothing; not a number: left out.
+    let a = read(&format!("?seq=3&wear=0,12,{id}.4,x,")).unwrap();
+    assert_eq!(a.wear, Some(vec!["0".into(), "12".into(), format!("{id}.4")]));
+    assert_eq!(read(&a.text()), Some(a));
+    let none = read("?wear=none").unwrap();
+    assert_eq!((none.wear.clone(), none.text().as_str()), (Some(vec![]), "?wear=none"));
     // Another site's: no model of ours.
     assert_eq!(read("https://www.hiveworkshop.com/threads/villager.64141/"), None);
 }

@@ -55,7 +55,7 @@ pub async fn view(req: &Req, key: &str) -> Reply {
     let kept_as = (worn.iter().map(|s| format!("{key} {}={}:{}", s.slot, s.name, s.key.as_deref().unwrap_or(""))).collect::<Vec<_>>().join("\n"), seq);
     let mut kept_as = if kept_as.0.is_empty() { (key.to_string(), seq) } else { kept_as };
     // What's attached to it where (`at`: a point's name).
-    let at = req.query("at").filter(|a| a.len() <= 80);
+    let at = req.query("at").filter(|a| a.len() <= 80 * PLACES_MAX);
     if let Some(a) = &at {
         kept_as.0.push_str(&format!("\nat {a}"));
     }
@@ -122,6 +122,9 @@ fn replaceables(names: &HashMap<String, String>) -> Vec<(u32, String)> {
     said.chain(REPLACEABLE.iter().map(|(id, p)| (*id, p.to_string()))).collect()
 }
 
+/// The most points asked for at once.
+const PLACES_MAX: usize = 16;
+
 /// `seq` of a model's first Portrait animation.
 const PORTRAIT: i64 = -2;
 
@@ -130,7 +133,8 @@ const PORTRAIT: i64 = -2;
 /// textures' paths in their order, the `OBJECTS` body. Its attachment
 /// points (`points`, their names); where the one asked for (`at`) is at
 /// each frame baked: `{point, fps, rows, seen}` (mdx-rs `attached`; `seen`
-/// null: always).
+/// null: always). Several asked for (`;` between them): `places`, each so,
+/// null one it has not.
 fn made(bytes: &[u8], seq: i64, at: Option<&str>, replaceable: &[(u32, String)]) -> Result<Made, String> {
     use mdx_rs::view;
     let m = mdx_rs::parse_file(bytes).map_err(|e| e.to_string())?;
@@ -167,13 +171,15 @@ fn made(bytes: &[u8], seq: i64, at: Option<&str>, replaceable: &[(u32, String)])
     let camera = m.cameras().into_iter().next().filter(|_| portrait).map(|c| json!({ "position": c.position, "target": c.target, "fov": c.field_of_view }));
     let attachments = m.attachments();
     let points: Vec<String> = attachments.iter().map(|a| a.node.name.text().trim().to_string()).collect();
-    let at = at.and_then(|a| crate::carrier::point(&points, a)).map(|i| {
+    let place = |a: &str| crate::carrier::point(&points, a).map(|i| {
         let view::anim::Attached { fps, rows, seen } = view::anim::attached(&shown, RATE, attachments[i].node.object_id);
         // (A thousandth is enough, and shorter.)
         let rows: Vec<f64> = rows.iter().flatten().map(|v| (f64::from(*v) * 1000.0).round() / 1000.0).collect();
         json!({ "point": points[i], "fps": fps, "rows": rows, "seen": seen.contains(&false).then_some(seen) })
     });
-    Ok((json!({ "sequences": sequences, "sequence": chosen, "camera": camera, "points": points, "at": at }), paths, objects))
+    let places = at.filter(|a| a.contains(';')).map(|a| a.split(';').take(PLACES_MAX).map(place).collect::<Vec<_>>());
+    let at = at.filter(|_| places.is_none()).and_then(place);
+    Ok((json!({ "sequences": sequences, "sequence": chosen, "camera": camera, "points": points, "at": at, "places": places }), paths, objects))
 }
 
 /// What the model is asked dressed in: `file=<id>` an upload of it,

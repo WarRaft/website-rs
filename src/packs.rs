@@ -249,6 +249,9 @@ pub fn apart(items: &[Item], fill: &HashMap<String, String>, said: &[Section]) -
     // The textures instead of others, a set's paths, the icons said.
     for e in &mut out.elements {
         let Some(s) = e.said.map(|n| &said[n]) else { continue };
+        // (The point as the game's own fields have it too: `hand,left`.)
+        e.element.at = s.at.as_deref().map(|a| a.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" "));
+        e.element.slot = s.slot.clone();
         for (a, b) in &s.instead {
             let (to, item) = which(items, b, s.model.is_none() && crate::assets::path_key(a).is_ok_and(|k| k.starts_with("m:")))?;
             item.map(|i| dress.taken.insert(&i.id));
@@ -433,7 +436,7 @@ pub async fn pack(req: &Req) -> Reply {
             textures.push(json!({ "key": k, "name": name, "picture": crate::assets::texture_url(k).await, "game": crate::game_files::path(k).is_some() }));
         }
         let file = b.model.as_ref().and_then(|m| items.iter().find(|i| i.key == *m)).map(|i| called(&items, i));
-        elements.push(json!({ "name": title, "file": file, "model": b.model, "portrait": b.portrait, "icon": b.icon, "icon_picture": icon, "textures": textures, "settings": section.map(|n| said[n].text()) }));
+        elements.push(json!({ "name": title, "file": file, "model": b.model, "portrait": b.portrait, "icon": b.icon, "at": b.at, "slot": b.slot, "icon_picture": icon, "textures": textures, "settings": section.map(|n| said[n].text()) }));
     }
     let mut unused = Vec::new();
     for i in items.iter().filter(|i| a.unused.contains(&i.id)) {

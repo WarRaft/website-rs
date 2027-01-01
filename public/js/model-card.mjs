@@ -6,7 +6,9 @@
 // `<replaces>` one of its), then the textures, picked one by one. What's shown is in the address (`?look=`, the
 // viewer's `?skin=`, the animation's `?seq=`); an attachment (`<carrier>` in its
 // text, or the tag) is shown on a model, its author's or any of
-// the site's by a link (`?on=`, `?at=` the point; src/carrier.rs); a look put together by hand may be made a post.
+// the site's by a link (`?on=`, `?at=` the point; src/carrier.rs); things
+// each with a point of its own (`at=` in `<model>`) are a wardrobe: one unit
+// wears them all at once, one of a kind (`slot=`) at a time (`?wear=`); a look put together by hand may be made a post.
 
 import {api, h} from './dom.mjs'
 import {icon} from './icons.mjs'
@@ -26,11 +28,11 @@ const same = (map, swaps) => map.size === swaps.length && swaps.every(([a, b]) =
  */
 function looksOf(p) {
     const own = (p.elements ?? []).map((b, n) => ({...b, n})).filter(b => b.model).map(b => ({
-        id: String(b.n), name: b.name ?? p.title ?? '…', picture: b.icon_picture ?? b.preview, still: b.preview, skin: b.swaps?.[0]?.picture ?? b.textures?.find(x => x.slot?.startsWith('r'))?.picture, look: b.look, icon: b.icon_picture, model: b.model, portrait: b.portrait, worn: `post=${p.id}&n=${b.n}`, swaps: [], textures: [...b.textures ?? [], ...b.portrait_textures ?? []],
+        id: String(b.n), name: b.name ?? p.title ?? '…', at: b.at, slot: b.slot, picture: b.icon_picture ?? b.preview, still: b.preview, skin: b.swaps?.[0]?.picture ?? b.textures?.find(x => x.slot?.startsWith('r'))?.picture, look: b.look, icon: b.icon_picture, model: b.model, portrait: b.portrait, worn: `post=${p.id}&n=${b.n}`, swaps: [], textures: [...b.textures ?? [], ...b.portrait_textures ?? []],
     }))
     // Other posts' (`<elements>`): theirs, each with whose it is.
     const added = (p.others ?? []).map(b => ({
-        id: `${b.post}.${b.n}`, post: b.post, name: b.name ?? b.title ?? '…', author: b.author, picture: b.icon_picture ?? b.preview, still: b.preview, skin: b.swaps?.[0]?.picture, look: b.look, icon: b.icon_picture, model: b.model, portrait: b.portrait, worn: `post=${b.post}&n=${b.n}`, swaps: [], closed: b.closed,
+        id: `${b.post}.${b.n}`, post: b.post, name: b.name ?? b.title ?? '…', author: b.author, at: b.at, slot: b.slot, picture: b.icon_picture ?? b.preview, still: b.preview, skin: b.swaps?.[0]?.picture, look: b.look, icon: b.icon_picture, model: b.model, portrait: b.portrait, worn: `post=${b.post}&n=${b.n}`, swaps: [], closed: b.closed,
     }))
     if (!own.length) {
         const f = p.files?.find(f => f.asset && /\.(mdx|mdl)$/i.test(f.name))
@@ -81,6 +83,27 @@ export function shared(names) {
     return first.slice(0, n).join(' ').replace(/[\s,;:.(–—-]+$/, '') || names[0]
 }
 
+/**
+ * What's worn by the kinds: `[{name, at, looks}]`, those with a point of
+ * their own, a kind what its author calls it (`slot`), else its point.
+ */
+export function kinds(looks) {
+    const out = new Map()
+    for (const l of looks) {
+        if (!l.at) continue
+        const k = l.slot ?? l.at
+        out.get(k)?.looks.push(l) ?? out.set(k, {name: k, at: l.at, looks: [l]})
+    }
+    return [...out.values()]
+}
+
+/** Those of `looks` worn: the ids `said` (`none`: nothing), one of a kind; not said: the first of each. */
+export function dressedIn(all, said) {
+    if (said == null) return all.map(k => k.looks[0])
+    const ids = said.split(',')
+    return all.map(k => k.looks.find(l => ids.includes(l.id))).filter(Boolean)
+}
+
 /** Where an attachment is when nobody says. */
 const HAND = 'hand right'
 /** Of an attachment by itself (`?on=`). */
@@ -111,6 +134,12 @@ export function modelCard(p) {
     const attachment = (p.tags ?? []).some(t => (t.id ?? t) === 'attachment')
     let [on, point] = [q.get('on') ?? '', q.get('at') ?? '']
     const attached = p.carrier != null || attachment
+    // A wardrobe: what there is to wear, what's worn (the address', else its author's).
+    const wardrobe = attached ? kinds(whole) : []
+    const kit = wardrobe.length > 1
+    const its = new URLSearchParams((p.carrier ?? '').split('?')[1] ?? '').get('wear')
+    let wearing = kit ? dressedIn(wardrobe, q.get('wear') ?? its) : []
+    const usual = dressedIn(wardrobe, its)
     const keep = () => {
         const u = new URL(location.href)
         const set = (k, v) => v ? u.searchParams.set(k, v) : u.searchParams.delete(k)
@@ -119,6 +148,8 @@ export function modelCard(p) {
         set('seq', seq)
         set('on', on)
         set('at', point)
+        const ids = wearing.map(l => l.id).join(',')
+        set('wear', !kit || ids === usual.map(l => l.id).join(',') ? '' : ids || 'none')
         history.replaceState(history.state, '', u)
     }
     const place = h('div')
@@ -129,7 +160,8 @@ export function modelCard(p) {
     const groups = grouped(looks)
     // The recolours of the one shown, each its picture; its name after them.
     const colors = h('div.recolors', {hidden: true})
-    const all = groups.length > 1 ? h('section.asset-links.looks', {}, h('h3.text-muted', {}, tr('Образы ({n})', {n: groups.length})), tiles) : null
+    // (A wardrobe's are in its rows.)
+    const all = !kit && groups.length > 1 ? h('section.asset-links.looks', {}, h('h3.text-muted', {}, tr('Образы ({n})', {n: groups.length})), tiles) : null
     // (What can be made of a look is at the end of their heading's line:
     // the tiles don't move from under the pointer as they're tried.)
     // The model's shown now (its portrait's, that): its preview made again.
@@ -145,8 +177,9 @@ export function modelCard(p) {
             show()
         }
         const link = h('input', {type: 'text', 'aria-label': tr('Ссылка на модель'), placeholder: tr('Ссылка на модель с сайта'), autocomplete: 'off'})
-        const back = h('button.icon-button.small', {type: 'button', disabled: !on && !point && !seq, 'aria-label': tr('Как указал автор'), 'data-tip': tr('Как указал автор'), onclick: () => {
+        const back = h('button.icon-button.small', {type: 'button', disabled: !on && !point && !seq && !q.has('wear'), 'aria-label': tr('Как указал автор'), 'data-tip': tr('Как указал автор'), onclick: () => {
             on = point = seq = ''
+            wearing = [...usual]
             again()
         }}, icon('undo'))
         const where = h('select', {'aria-label': tr('Точка крепления'), 'data-tip': tr('Точка крепления'), hidden: true, onchange: () => {
@@ -178,6 +211,11 @@ export function modelCard(p) {
         link.onchange = () => carried.requestSubmit()
         carried.replaceChildren(h('span.text-muted', {}, tr('На модели')), link, back, where, alone, said)
         if (on !== ALONE) carrier(on || p.carrier || '').then(c => { link.value = new URL(c.link, location.href).href }, e => say(tr('Не получилось: {e}', {e: e.message})))
+        if (kit && on !== ALONE) return points => {
+            const has = k => points.some(n => k.at.split(' ').every(w => n.toLowerCase().split(/[^\p{L}\p{N}]+/u).includes(w)))
+            const not = wearing.filter(l => !has(l)).map(l => l.name)
+            say(not.length ? tr('У этой модели нет точки для: {names}', {names: not.join(', ')}) : '')
+        }
         return (points, at) => {
             where.hidden = !points.length
             const clean = s => s.replace(/\bref\b/i, '').replace(/[\s-]+/g, ' ').trim()
@@ -185,7 +223,44 @@ export function modelCard(p) {
             say(at ? '' : tr('У этой модели нет такой точки крепления'))
         }
     }
-    const under = h('div', {}, colors, carried, remake, h(`div${all ? '.looks-under' : ''}`, {}, all, made))
+    const rows = h('section.wardrobe', {hidden: !kit, 'aria-label': tr('Что надето')})
+    let viewer = null
+    const things = () => wearing.map(l => ({key: l.model, worn: l.worn, at: l.at}))
+    /** A thing put on (instead of its kind's other), or taken off. */
+    const put = (k, l) => {
+        const off = wearing.includes(l) && on !== ALONE
+        wearing = wardrobe.map(x => x === k ? off ? null : l : x.looks.find(y => wearing.includes(y))).filter(Boolean)
+        if (!off) worn = l
+        keep()
+        dressed()
+        if (on === ALONE) return show()
+        viewer.dress(things())
+        remade()
+        const back = carried.querySelector('.icon-button')
+        if (back) back.disabled = false
+    }
+    /** The rows of what there is to wear: a kind and its point, its things, those worn marked. */
+    const dressed = () => {
+        if (!kit) return
+        const held = rows.contains(document.activeElement) ? document.activeElement.dataset.look : null
+        rows.replaceChildren(...wardrobe.map(k => {
+            const now = k.looks.find(l => on === ALONE ? l === worn : wearing.includes(l))
+            return h('div.wardrobe-row', {role: 'group', 'aria-label': k.name},
+                h('div.wardrobe-kind', {}, h('span', {}, k.name), k.name === k.at ? null : h('span.text-muted', {}, k.at)),
+                h('div.recolors-list', {}, ...k.looks.map(l => {
+                    const pic = l.still ?? l.skin ?? l.picture
+                    return h(`button.recolor${l === now ? '.chosen' : ''}`, {type: 'button', 'data-look': l.id, 'aria-pressed': String(l === now), 'aria-label': l.name, 'data-tip': [l.name, l.author].filter(Boolean).join(' · '), onclick: () => put(k, l)},
+                        pic ? h('img', {src: pic, alt: '', loading: 'lazy'}) : icon('model'))
+                })))
+        }))
+        if (held) rows.querySelector(`[data-look="${held}"]`)?.focus({preventScroll: true})
+    }
+    /** The button that makes its preview again: the one shown's. */
+    const remade = () => {
+        const drawn = !portrait && worn.look || (portrait && worn.portrait ? worn.portrait : worn.model)
+        if (remakes !== drawn) remake.replaceChildren(remakeButton(remakes = drawn))
+    }
+    const under = h('div', {}, colors, carried, rows, remake, h(`div${all ? '.looks-under' : ''}`, {}, all, made))
     // Both made and moved anew as one is picked: what was in hand (the
     // keyboard's) is the one picked after.
     const holding = change => {
@@ -207,7 +282,7 @@ export function modelCard(p) {
         }))
         // (Dressed by hand: still one of its model's.)
         const its = groups.find(g => g.looks.includes(shown ?? worn))
-        colors.hidden = its.looks.length < 2
+        colors.hidden = kit || its.looks.length < 2
         colors.replaceChildren(...colors.hidden ? [] : [
             h('div.recolors-list', {role: 'group', 'aria-label': tr('Расцветки')}, ...its.looks.map(l => {
                 // (Not drawn yet: its texture.)
@@ -256,12 +331,12 @@ export function modelCard(p) {
             // (All of them: it's a portrait itself.)
             if (has && has < info.sequences.length) corner.prepend(swap())
         }
-        const drawn = !portrait && worn.look || key(portrait)
-        if (remakes !== drawn) remake.replaceChildren(remakeButton(remakes = drawn))
+        remade()
+        dressed()
         const onPoints = carry()
         const to = attached && on !== ALONE && !portrait ? carrier(on || p.carrier || '').then(c => ({...c, at: point || (on ? '' : c.at) || HAND, seq: seq || (on ? null : c.seq)}), () => null) : null
         const poster = !to && worn === whole[0] && !worn.post && !portrait && !skins().size ? (p.animation ?? p.preview)?.url : null
-        place.replaceChildren(modelViewer(key(portrait), poster, asked(portrait), {corner, under, onInfo, on: to, onPoints, seq: to ? '' : portrait ? 'portrait' : seq, onSeq: n => {
+        place.replaceChildren(viewer = modelViewer(key(portrait), poster, asked(portrait), {corner: kit && to ? null : corner, under, onInfo: kit && to ? null : onInfo, on: to, things: kit && to ? things() : null, onPoints, seq: to ? '' : portrait ? 'portrait' : seq, onSeq: n => {
             seq = String(n)
             keep()
             const back = carried.querySelector('.icon-button')

@@ -1045,6 +1045,18 @@ Where "Decided" or "Steps" below say otherwise, what's here is meant.
   it): the point's matrix is the thing's whole, uneven sizes and all, and
   nothing of it is drawn while the point is hidden (`KATV`: at a unit's
   death, mostly).
+- **A wardrobe**: an armour pack's things each say where they're worn and
+  what they are, in their section of `<model>`: `at=hand left` (the point;
+  the game's `hand,left` too) and `slot=Shield`. A post of two kinds or more
+  shows one unit wearing them all, each at its own point, and a row of
+  each kind under it: one thing of a kind at a time, pressed again it's
+  off. By the kind, not the point: a breastplate and pauldrons are both at
+  the chest, a gauntlet and a shield both in a hand. What's worn is in the
+  address (`?wear=5,11,19`, the elements' numbers, `none`), so a whole set
+  is a link, and `<carrier>?wear=…</carrier>` is what's worn at first (none:
+  the first of each kind). Elements go in the files' order: that of
+  `files`, not of the sections. The view asks for all the points at once
+  (`/view?at=head;chest;hand left` → `places`).
 - **`<replaces>`** stays: "all the same, this texture instead of that
   one". A skin of several textures is a post whose `<model>` names
   the model and them.

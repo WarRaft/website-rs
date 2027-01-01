@@ -16,6 +16,10 @@
 //!
 //! - the section's name is the thing's;
 //! - `model`, `portrait`, `icon`;
+//! - `at`: an attachment's point (`at=hand left`; the game's `hand,left`
+//!   too); `slot`: what it is of what's worn (`slot=Helm`), one thing of a
+//!   slot at a time (none: by the point). A post of such is a wardrobe: one
+//!   unit wearing them all, each at its own point (model-card.mjs);
 //! - any other key is a texture, its value the one instead of it, wherever
 //!   the model or its portrait has it (a skin of a model that's elsewhere);
 //! - with no `model`: a set, each key a path in the game.
@@ -43,6 +47,10 @@ pub struct Element {
     pub model: Option<String>,
     pub portrait: Option<String>,
     pub icon: Option<String>,
+    /// The attachment point it's worn at, its words lower-cased.
+    pub at: Option<String>,
+    /// What of the worn it is (a helm, a shield), as written.
+    pub slot: Option<String>,
     /// The places filled (assets.rs [`Slot`]): the model's `0`, `e0`, its
     /// emitter's model's `e0.0`, the portrait's `portrait.0`.
     pub slots: Vec<Slot>,
@@ -60,6 +68,9 @@ pub struct Section {
     /// Empty: none, whatever the names say.
     pub portrait: Option<String>,
     pub icon: Option<String>,
+    /// An attachment's: the point's name, what of the worn it is.
+    pub at: Option<String>,
+    pub slot: Option<String>,
     /// The others: a texture (a set's: a path), what's instead of it.
     pub instead: Vec<(String, String)>,
 }
@@ -92,6 +103,9 @@ pub fn settings(text: &str) -> Result<Vec<Section>, String> {
                 "model" => &mut it.model,
                 "portrait" => &mut it.portrait,
                 "icon" => &mut it.icon,
+                "at" | "slot" if value.is_empty() || value.chars().count() > 80 => return bad(i.line, &format!("{key}: a name, up to 80 characters")),
+                "at" => &mut it.at,
+                "slot" => &mut it.slot,
                 k => {
                     if value.is_empty() || it.instead.iter().any(|(a, _)| a.eq_ignore_ascii_case(k)) {
                         return bad(i.line, &format!("{key}: a texture once, and the one instead of it"));
@@ -104,7 +118,7 @@ pub fn settings(text: &str) -> Result<Vec<Section>, String> {
                 return bad(i.line, &format!("{key} twice"));
             }
         }
-        if it.model.as_deref() == Some("") || (it.model.is_none() && (it.instead.is_empty() || it.portrait.is_some() || it.icon.is_some())) {
+        if it.model.as_deref() == Some("") || (it.model.is_none() && (it.instead.is_empty() || it.portrait.is_some() || it.icon.is_some() || it.at.is_some() || it.slot.is_some())) {
             return bad(s.line, &format!("[{}]: `model=`, or a set's paths in the game", it.name));
         }
         out.push(it);
@@ -116,7 +130,7 @@ impl Section {
     /// As it's written.
     pub fn text(&self) -> String {
         let mut out = format!("[{}]\n", named(&self.name));
-        for (k, v) in [("model", &self.model), ("portrait", &self.portrait), ("icon", &self.icon)] {
+        for (k, v) in [("model", &self.model), ("portrait", &self.portrait), ("icon", &self.icon), ("at", &self.at), ("slot", &self.slot)] {
             if let Some(v) = v {
                 out.push_str(&format!("{k}={v}\n"));
             }
@@ -183,7 +197,7 @@ impl Element {
 
     pub fn doc(&self) -> Document {
         let mut d = doc! {};
-        for (k, v) in [("name", &self.name), ("model", &self.model), ("portrait", &self.portrait), ("icon", &self.icon)] {
+        for (k, v) in [("name", &self.name), ("model", &self.model), ("portrait", &self.portrait), ("icon", &self.icon), ("at", &self.at), ("slot", &self.slot)] {
             if let Some(v) = v {
                 d.insert(k, v);
             }
@@ -204,7 +218,7 @@ impl Element {
     fn of(d: &Document) -> Element {
         let s = |k: &str| d.get_str(k).ok().map(String::from);
         let pairs = |k: &str, a: &str, b: &str| -> Vec<(String, String)> { d.get_array(k).into_iter().flatten().filter_map(Bson::as_document).filter_map(|x| Some((x.get_str(a).ok()?.into(), x.get_str(b).ok()?.into()))).collect() };
-        Element { name: s("name"), model: s("model"), portrait: s("portrait"), icon: s("icon"), slots: crate::assets::slots_of(d), swaps: pairs("swaps", "from", "to"), paths: pairs("paths", "path", "key") }
+        Element { name: s("name"), model: s("model"), portrait: s("portrait"), icon: s("icon"), at: s("at"), slot: s("slot"), slots: crate::assets::slots_of(d), swaps: pairs("swaps", "from", "to"), paths: pairs("paths", "path", "key") }
     }
 
 }
@@ -443,7 +457,7 @@ pub async fn json(p: &Document) -> Value {
     let stills: Vec<Bson> = made.values().map(|(still, _)| Bson::String(still.clone())).collect();
     let stills = crate::files::json_of(&stills).await;
     for (b, (look, slots)) in list.into_iter().zip(worn) {
-        let mut v = json!({ "name": b.name, "model": b.model, "portrait": b.portrait, "icon": b.icon });
+        let mut v = json!({ "name": b.name, "model": b.model, "portrait": b.portrait, "icon": b.icon, "at": b.at, "slot": b.slot });
         if b.model.is_some() {
             v["textures"] = json!(crate::assets::textures_of(&slots).await);
         }

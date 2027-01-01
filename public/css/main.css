@@ -4041,6 +4041,40 @@ button.chip {
     margin: 0;
 }
 
+/* A wardrobe: a row a kind (a helm, a shield), its point, its things. */
+.wardrobe {
+    display: grid;
+    gap: 8px;
+    margin: 8px 0;
+}
+
+.wardrobe[hidden] {
+    display: none;
+}
+
+.wardrobe-row {
+    display: grid;
+    grid-template-columns: minmax(110px, 150px) 1fr;
+    align-items: center;
+    gap: 8px;
+}
+
+.wardrobe-kind {
+    display: grid;
+    line-height: 1.25;
+}
+
+.wardrobe-kind > .text-muted {
+    font-size: 0.85em;
+}
+
+@media (max-width: 600px) {
+    .wardrobe-row {
+        grid-template-columns: 1fr;
+        gap: 4px;
+    }
+}
+
 /* The recolours of the model shown: a small picture each, the name of the
    one it wears after them. */
 .recolors {

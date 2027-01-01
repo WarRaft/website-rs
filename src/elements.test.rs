@@ -48,10 +48,24 @@ fn settings_refused() {
         ("[A]\nmodel=a.mdx\nx.blp=", "the one instead"),
         ("[A]\nmodel=a.mdx\nx.blp=y.blp\nX.blp=z.blp", "4: X.blp"),
         ("[]\nmodel=a.mdx", "name is the thing's"),
+        ("[A]\nmodel=a.mdx\nat=", "3: at: a name"),
+        ("[A]\nmodel=a.mdx\nslot=x\nslot=y", "4: slot twice"),
+        ("[A]\nslot=Helm\nA\\b.blp=b.blp", "`model=`, or a set"),
     ] {
         let e = settings(text).unwrap_err();
         assert!(e.contains(why) && e.starts_with("<model>"), "{text}: {e}");
     }
+}
+
+/// A wardrobe's thing: its point and what of the worn it is, kept and written back.
+#[test]
+fn worn_at_a_point() {
+    let text = "[Shield]\nmodel=Shield.mdx\nat=hand,left\nslot=Щит\n";
+    let s = settings(text).unwrap();
+    assert_eq!((s[0].at.as_deref(), s[0].slot.as_deref(), s[0].instead.len()), (Some("hand,left"), Some("Щит"), 0));
+    assert_eq!(s[0].text(), text);
+    let e = Element { model: Some("a".into()), at: Some("hand left".into()), slot: Some("Щит".into()), ..Default::default() };
+    assert_eq!(Element::of(&e.doc()), e);
 }
 
 /// Another post's: its id or address, one of its models by the look in it.
