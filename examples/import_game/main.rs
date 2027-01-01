@@ -3,7 +3,7 @@
 //! unit and doodad models (`Units\`, `Doodads\`), each an element of the
 //! store, one post (elements.rs): the model with its portrait, its icon
 //! and the textures only it has; what their names don't tell in its
-//! `settings.bni` (the same model as another thing: a section more). A
+//! `<model>` (the same model as another thing: a section more). A
 //! texture or an icon several have is a post of its own, outside the
 //! store. Every file uploaded as an asset
 //! marked the game's (`X-As: asset`, `X-Game: 1`: shown, never given) and
@@ -57,9 +57,6 @@ struct State {
     /// the first path: the post.
     #[serde(default)]
     posts: BTreeMap<String, String>,
-    /// A post's `settings.bni`, by its first path: `[text, file id]`.
-    #[serde(default)]
-    settings: BTreeMap<String, (String, String)>,
 }
 
 /// A post to be: the first path it's known by, its files (a path each,
@@ -68,9 +65,9 @@ struct Want {
     path: String,
     files: Vec<String>,
     paths: Vec<String>,
-    /// Its text but for its files' ids.
+    /// Its text.
     text: String,
-    /// Its `settings.bni`; empty: none.
+    /// What its `<model>` says; empty: nothing.
     settings: String,
 }
 
@@ -250,19 +247,20 @@ async fn main() {
         Ok(file)
     }
 
-    // A post as it is: its text, its version; refused if somebody else
+    // A post as it is: its text, its files, its version; refused if somebody else
     // than the token's user has written it since.
-    async fn ours(http: &reqwest::Client, site: &str, token: &str, me: &str, post: &str) -> Result<(String, i64), String> {
+    async fn ours(http: &reqwest::Client, site: &str, token: &str, me: &str, post: &str) -> Result<(String, Vec<String>, i64), String> {
         let v = json_of(send(|| http.get(format!("{site}/api/posts/{post}")).bearer_auth(token)).await).await.map_err(|e| format!("the post {post}: {e}"))?;
         let (Some(text), Some(rev)) = (v["post"]["text"].as_str(), v["post"]["rev"].as_i64()) else { return Err(format!("the post {post}: not read")) };
         if rev > 0 {
             let h = json_of(send(|| http.get(format!("{site}/api/posts/{post}/history")).bearer_auth(token)).await).await.map_err(|e| format!("the history of {post}: {e}"))?;
             let Some(list) = h["revs"].as_array() else { return Err(format!("the history of {post}: not read")) };
-            if let Some(r) = list.iter().find(|r| r["by"]["id"].as_str() != Some(me)) {
+            if let Some(r) = list.iter().find(|r| r["how"] != "site" && r["by"]["id"].as_str() != Some(me)) {
                 return Err(format!("the post {post}: edited by {}: left as it is", r["by"]["name"].as_str().unwrap_or("?")));
             }
         }
-        Ok((text.to_string(), rev))
+        let files = v["post"]["files"].as_array().into_iter().flatten().filter_map(|f| f["id"].as_str().map(String::from)).collect();
+        Ok((text.to_string(), files, rev))
     }
 
     let my_id = me["id"].as_str().unwrap_or("").to_string();
@@ -312,32 +310,18 @@ async fn main() {
                 uploaded += 1;
                 ids.push(id);
             }
-            if !w.settings.is_empty() {
-                let id = match state.settings.get(&w.path).filter(|(t, _)| *t == w.settings) {
-                    Some((_, id)) => id.clone(),
-                    None => {
-                        let v = json_of(send(|| http.post(format!("{site}/api/files")).bearer_auth(token).header("X-Name", "settings.bni").header("Content-Length", w.settings.len()).body(w.settings.clone())).await).await.map_err(|e| format!("settings.bni: {e}"))?;
-                        let id = v["id"].as_str().unwrap_or("").to_string();
-                        state.settings.insert(w.path.clone(), (w.settings.clone(), id.clone()));
-                        save(&state);
-                        id
-                    }
-                };
-                ids.push(id);
-            }
-            let text = w.text.replace(FILES, &ids.join(" "));
             let post = match (post, was) {
-                (Some(p), Some((now, _))) if now == text => {
+                (Some(p), Some((now, has, _))) if now == w.text && has == ids => {
                     same += 1;
                     p
                 }
-                (Some(p), Some((_, rev))) => {
-                    json_of(send(|| http.put(format!("{site}/api/posts/{p}")).bearer_auth(token).json(&json!({"text": &text, "rev": rev}))).await).await?;
+                (Some(p), Some((_, _, rev))) => {
+                    json_of(send(|| http.put(format!("{site}/api/posts/{p}")).bearer_auth(token).json(&json!({"text": &w.text, "files": &ids, "rev": rev}))).await).await?;
                     changed += 1;
                     p
                 }
                 _ => {
-                    let v = json_of(send(|| http.post(format!("{site}/api/posts")).bearer_auth(token).json(&json!({"text": &text}))).await).await?;
+                    let v = json_of(send(|| http.post(format!("{site}/api/posts")).bearer_auth(token).json(&json!({"text": &w.text, "files": &ids}))).await).await?;
                     made += 1;
                     v["id"].as_str().unwrap_or("").to_string()
                 }
@@ -376,7 +360,6 @@ fn pause() -> u64 {
 }
 
 /// Where a post's files' ids go in its text.
-const FILES: &str = "\u{1}files\u{1}";
 
 /// Every post to be: the textures several elements have first (the
 /// settings name them), then the elements.
@@ -413,7 +396,7 @@ fn wants(elements: &[elements::Element], infos: &HashMap<String, game_data::Info
         if !tags.is_empty() {
             t.push_str(&format!("<tags>{}</tags>\n", tags.iter().map(|t| t.replace(' ', "-")).collect::<Vec<_>>().join(" ")));
         }
-        t + &format!("<files>{FILES}</files>")
+        t.trim_end().to_string()
     };
     let mut out = Vec::new();
     for (k, paths) in &at {
@@ -494,7 +477,11 @@ fn wants(elements: &[elements::Element], infos: &HashMap<String, game_data::Info
         if !also.is_empty() {
             text.push_str(&format!("\n\nAlso: {}.", also.join(", ")));
         }
-        out.push(Want { path: e.path.clone(), settings: settings.join("\n"), files, paths, text });
+        let settings = settings.join("\n").trim().to_string();
+        if !settings.is_empty() {
+            text = text.replacen("<model></model>", &format!("<model>\n{settings}\n</model>"), 1);
+        }
+        out.push(Want { path: e.path.clone(), settings, files, paths, text });
     }
     out
 }

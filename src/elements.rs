@@ -30,6 +30,8 @@ use crate::assets::Slot;
 
 /// The file that says what names don't.
 pub const SETTINGS: &str = "settings.bni";
+/// Where that's said now, in what's wrong of it.
+pub const SAID: &str = "<model>";
 /// The most of it read, bytes; the most sections.
 const SETTINGS_MAX: u64 = 256 * 1024;
 const SECTIONS_MAX: usize = 300;
@@ -65,7 +67,7 @@ pub struct Section {
 /// `settings.bni` read; what's wrong in it, with its line.
 pub fn settings(text: &str) -> Result<Vec<Section>, String> {
     let d = bni_rs::parse_text(text);
-    let bad = |line: usize, why: &str| Err(format!("{SETTINGS}:{line}: {why}"));
+    let bad = |line: usize, why: &str| Err(format!("{SAID}, line {line}: {why}"));
     if let Some(e) = d.errors.first() {
         return bad(e.line, &e.message);
     }
@@ -73,7 +75,7 @@ pub fn settings(text: &str) -> Result<Vec<Section>, String> {
         return bad(i.line, "before the first [section]");
     }
     if d.sections.len() > SECTIONS_MAX {
-        return Err(format!("{SETTINGS}: up to {SECTIONS_MAX} sections"));
+        return Err(format!("{SAID}: up to {SECTIONS_MAX} sections"));
     }
     let mut out: Vec<Section> = Vec::new();
     for s in &d.sections {
@@ -206,12 +208,17 @@ impl Element {
 
 }
 
-/// The elements of a post of `files` (their ids, in their order): its
-/// fields `elements` and `element_keys`.
-pub async fn fields(files: &[String]) -> Result<(Vec<Bson>, Vec<String>), String> {
+/// The elements of a post of `files` (their ids, in their order), `said`
+/// in its `<model>`: its fields `elements` and `element_keys`.
+pub async fn fields(files: &[String], said: Option<&str>) -> Result<(Vec<Bson>, Vec<String>), String> {
     let found = crate::files::by_ids(files).await;
     let items = crate::packs::items(files, &found, &Default::default());
-    let said = settings(&settings_of(&found).await?.unwrap_or_default())?;
+    // (A post of no kind has no place for it in its text: its file still.)
+    let said = match said {
+        Some(s) => s.to_string(),
+        None => settings_of(&found).await?.unwrap_or_default(),
+    };
+    let said = settings(&said)?;
     let a = crate::packs::apart(&items, &Default::default(), &said)?;
     let list: Vec<Element> = a.elements.into_iter().map(|b| b.element).collect();
     check(&list).await?;
@@ -232,8 +239,8 @@ async fn check(list: &[Element]) -> Result<(), String> {
         let all = e.model.iter().chain(&e.portrait).map(|k| (k, "model")).chain(e.icon.iter().map(|k| (k, "texture"))).chain(e.swaps.iter().flat_map(|(a, b)| [(a, "texture"), (b, "texture")])).chain(e.paths.iter().map(|(p, k)| (k, if model(p) { "model" } else { "texture" })));
         for (k, want) in all {
             match crate::assets::kind(k).await {
-                None => return Err(format!("{SETTINGS}: {k}: no such asset")),
-                Some(is) if is != want => return Err(format!("{SETTINGS}: {k} is a {is}, a {want} is asked for")),
+                None => return Err(format!("{SAID}: {k}: no such asset")),
+                Some(is) if is != want => return Err(format!("{SAID}: {k} is a {is}, a {want} is asked for")),
                 _ => {}
             }
         }
@@ -339,7 +346,7 @@ pub async fn others(written: &[String], was: Option<&Document>) -> Result<Vec<Bs
             o = Other { post: to, n: None };
         }
         if Some(o.post) == own {
-            return Err(format!("<elements>{s}: this post itself (its own models are in <files>)"));
+            return Err(format!("<elements>{s}: this post itself (its own models are its files)"));
         }
         if out.contains(&o) {
             continue;

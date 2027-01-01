@@ -15,7 +15,7 @@ import {parse, plain} from '../md.mjs'
 import {diffView} from './history.mjs'
 import {bookShown, bookHidden} from '../book.mjs'
 import {modelCard} from '../model-card.mjs'
-import {packPanel, isPacked, SETTINGS} from '../pack.mjs'
+import {packPanel, isPacked, saidIn} from '../pack.mjs'
 import {uploader, dropped} from '../uploader.mjs'
 import {elementsPanel, withElement} from '../elements.mjs'
 
@@ -703,6 +703,7 @@ export async function post(main, id) {
         const open = box.querySelector(':scope > .post-form')
         if (open?.dataset.kind === kind) {
             sessionStorage.removeItem(draftKey(key))
+            sessionStorage.removeItem(`${draftKey(key)}:files`)
             open.remove()
             return false
         }
@@ -880,12 +881,12 @@ export async function newPost(main) {
     }
     const q = new URLSearchParams(location.search)
     // A look of a model put together on its page (model-card.mjs): a post with no files but what says it.
-    let start = null, settings = null
+    let start = null
     if (q.get('look')) {
         const ask = new URLSearchParams([...q].filter(([k]) => ['post', 'n', 'file', 'skin'].includes(k)))
         try {
-            settings = (await api(`assets/${q.get('look')}/look?${ask}`)).settings
-            start = '<title></title>\n<model></model>\n<tags></tags>\n\n'
+            const settings = (await api(`assets/${q.get('look')}/look?${ask}`)).settings
+            start = `<title></title>\n<model>\n${settings.trim()}\n</model>\n<tags></tags>\n\n`
         } catch (e) {
             main.append(h('p.text-muted', {}, tr('Не загрузилось: {e}', {e: e.message})))
         }
@@ -894,12 +895,12 @@ export async function newPost(main) {
     const taken = q.get('files')?.split(',').filter(f => /^[A-Za-z0-9]{11}$/.test(f))
     if (taken?.length) {
         const kind = q.get('kind') === 'texture' ? 'texture' : 'model'
-        start = `<title>${(q.get('title') ?? '').replace(/[<>]/g, '')}</title>\n<${kind}></${kind}>\n<files>${taken.join(' ')}</files>\n<author></author>\n<tags></tags>\n\n`
+        start = `<title>${(q.get('title') ?? '').replace(/[<>]/g, '')}</title>\n<${kind}></${kind}>\n<author></author>\n<tags></tags>\n\n`
     }
     main.append(composer({
         start,
         look: start && location.search,
-        settings,
+        files: taken,
         answers: q.get('answers')?.split(',').filter(Boolean),
         tags: (q.get('tags') ?? '').split(',').filter(Boolean),
         kind: ['map', 'model', 'texture'].includes(q.get('kind')) ? q.get('kind') : null,
@@ -932,6 +933,16 @@ function composer(o) {
     const draft = sessionStorage.getItem(key)
     // An edit: the post's version it's made from (its draft's, if one is kept).
     const baseKey = `${key}:rev`
+    // Its files' ids, in order (the first the post's picture's): beside the
+    // text, kept with its draft.
+    const filesKey = `${key}:files`
+    const had = (o.edit?.files ?? []).map(f => f.id)
+    let files = JSON.parse(sessionStorage.getItem(filesKey) ?? 'null') ?? (o.edit ? had : o.files ?? [])
+    const keepFiles = () => {
+        if (files.join() === (o.edit ? had : o.files ?? []).join()) return sessionStorage.removeItem(filesKey)
+        sessionStorage.setItem(filesKey, JSON.stringify(files))
+        if (o.edit) sessionStorage.setItem(baseKey, String(base)) // (what it was made from)
+    }
     let base = o.edit ? Number(sessionStorage.getItem(baseKey) ?? o.edit.rev ?? 0) : null
     const start = o.start ?? (o.edit ? o.edit.text
         : o.reply ? ''
@@ -953,20 +964,14 @@ function composer(o) {
         // A space before it unless it's the first or one is there.
         text.value = v.slice(0, close) + (inner.trim() && !/\s$/.test(inner) ? ' ' : '') + word + v.slice(close)
     }
-    /** `id` taken out of <files>. */
-    const dropFile = id => {
-        const el = parse(text.value).parts.find(p => p.type === 'meta' && p.name === 'files')
-        if (!el) return
-        const [a, b] = [el.parts[0].mark[1], el.parts.at(-1).mark[0]]
-        text.value = text.value.slice(0, a) + text.value.slice(a, b).split(/\s+/).filter(w => w && w !== id).join(' ') + text.value.slice(b)
-    }
-    // Its files (uploader.mjs): come, named in <files>, the models and
+    // Its files (uploader.mjs): come, the models and
     // textures of them taken apart (pack.mjs).
     const uploads = uploader({
         small: !!o.compact,
         onChange: ({added, removed}) => {
-            if (added?.length) addTo('files', added)
-            if (removed) dropFile(removed)
+            if (added?.length) files = [...new Set([...files, ...added])]
+            if (removed) files = files.filter(f => f !== removed)
+            keepFiles()
             const all = uploads.files()
             if (removed || all.some(f => isPacked(f.path))) pack.refresh(all)
         },
@@ -991,6 +996,7 @@ function composer(o) {
         // Kept as it's typed; nothing new in it: none.
         onInput: v => {
             elements.marked()
+            repack()
             if (v === start || !v.trim()) {
                 sessionStorage.removeItem(key)
                 sessionStorage.removeItem(baseKey)
@@ -1019,26 +1025,27 @@ function composer(o) {
         },
     })
     // Its models and textures taken apart: what's in them.
-    /** The post's settings.bni is `said` (null: none). */
-    const settings = said => {
-        uploads.drop(SETTINGS).forEach(dropFile)
-        if (said) uploads.add([{file: new File([said], SETTINGS), path: SETTINGS}])
-        else pack.refresh(uploads.files())
+    const pack = packPanel(text, () => files)
+    // What's said of them in the text, written by hand: they're shown so.
+    let saidLast = saidIn(text.value), later = 0
+    const repack = () => {
+        const now = saidIn(text.value)
+        if (now === saidLast) return
+        saidLast = now
+        clearTimeout(later)
+        later = setTimeout(() => pack.refresh(uploads.files()), 600)
     }
-    const pack = packPanel(text, settings)
     const elements = elementsPanel(text)
     // The files it has already: an edit's, else a draft's (the user's own).
-    const had = () => parse(text.value).parts.filter(p => p.type === 'meta' && p.name === 'files').flatMap(p => text.value.slice(p.parts[0].mark[1], p.parts.at(-1).mark[0]).split(/\s+/).filter(Boolean))
-    if (had().length) {
+    const kept = async () => {
         const given = new Map((o.edit?.files ?? []).map(f => [f.id, f]))
-        const all = had().every(id => given.has(id)) ? Promise.resolve([]) : api('files').then(v => v.files)
-        all.catch(() => []).then(files => {
-            for (const f of files) given.set(f.id, f)
-            const list = had().map(id => given.get(id)).filter(Boolean)
-            uploads.kept(list)
-            if (list.some(f => f.asset || isPacked(f.name))) pack.refresh(uploads.files())
-        })
-    } else if (o.settings) queueMicrotask(() => settings(o.settings)) // (once the form's whole)
+        if (!files.every(id => given.has(id))) for (const f of (await api('files').catch(() => ({files: []}))).files) given.set(f.id, f)
+        const list = files.map(id => given.get(id)).filter(Boolean)
+        uploads.kept(list)
+        pack.refresh(list.some(f => f.asset || isPacked(f.name)) ? uploads.files() : [])
+    }
+    if (files.length) kept()
+    else if (saidLast) queueMicrotask(() => pack.refresh([])) // (a look of a model that's elsewhere)
     // Known tags: a click adds one to <tags>.
     const suggest = o.compact ? null : h('div.tags.suggest')
     if (suggest) api('tags').then(list => suggest.append(...list.slice(0, 30).map(t => h('button.tag', {type: 'button', onclick: () => addTo('tags', /^[\p{L}\p{N}_-]+$/u.test(t.name) ? t.name : t.id)}, '#' + t.name)))).catch(() => {})
@@ -1095,8 +1102,11 @@ function composer(o) {
         take.addEventListener('click', () => {
             text.value = now.text
             base = now.rev
+            files = now.files ?? files
             sessionStorage.removeItem(key)
             sessionStorage.removeItem(baseKey)
+            sessionStorage.removeItem(filesKey)
+            kept()
             conflict.replaceChildren()
         })
         over.addEventListener('click', () => {
@@ -1140,9 +1150,10 @@ function composer(o) {
                 if (found.length) return codeProblems(found, value)
             }
             problemsBox.replaceChildren()
-            const r = await api(o.edit ? `posts/${o.edit.id}` : 'posts', {method: o.edit ? 'PUT' : 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(o.edit ? {text: value, rev: base, took: form.took} : {text: value})})
+            const r = await api(o.edit ? `posts/${o.edit.id}` : 'posts', {method: o.edit ? 'PUT' : 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(o.edit ? {text: value, files, rev: base, took: form.took} : {text: value, files})})
             sessionStorage.removeItem(key)
             sessionStorage.removeItem(baseKey)
+            sessionStorage.removeItem(filesKey)
             // Sent; its page left meanwhile: the one shown stays.
             if (!form.isConnected) return
             // An edit proposed (<edit>, a declaration described already): the

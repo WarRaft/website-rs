@@ -36,7 +36,7 @@ pub fn is_map(name: &str) -> bool {
 /// already (its first file's bytes may be gone, replaced by its versions).
 pub async fn one_file(files: &[String], none_ok: bool) -> Result<(), String> {
     let n = crate::files::by_ids(files).await.iter().filter(|f| f.get_str("name").is_ok_and(is_map)).count();
-    if n == 1 || n == 0 && none_ok { Ok(()) } else { Err("<map></map>: one map file (.w3x, .w3m) in <files>".into()) }
+    if n == 1 || n == 0 && none_ok { Ok(()) } else { Err("<map></map>: one map file (.w3x, .w3m) among the files".into()) }
 }
 
 /// The pictures of the map file `file` (its id; the game's

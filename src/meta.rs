@@ -50,6 +50,9 @@ pub struct Meta {
     /// texture's (its files'; assets.rs): only those in Models, Textures.
     pub model: bool,
     pub texture: bool,
+    /// What's in that element: what the files' names don't tell of the
+    /// things in them (sections, elements.rs `settings`), as written.
+    pub said: Option<String>,
     /// `<gamepath>`s: the game's paths its asset replaces, one an element
     /// (a path may have spaces), as written (assets.rs).
     pub gamepaths: Vec<String>,
@@ -188,11 +191,14 @@ pub fn parse(src: &str) -> Result<Meta, String> {
             "map" if !value.is_empty() => return Err("<map></map>: nothing in it (what the map is, its file says)".into()),
             "map" if m.map => return Err("one <map>".into()),
             "map" => m.map = true,
-            "model" | "texture" if !value.is_empty() => return Err(format!("<{name}></{name}>: nothing in it (what it is, its files say)")),
             "model" if m.model => return Err("one <model>".into()),
-            "model" => m.model = true,
             "texture" if m.texture => return Err("one <texture>".into()),
-            "texture" => m.texture = true,
+            "model" | "texture" => {
+                *(if name == "model" { &mut m.model } else { &mut m.texture }) = true;
+                if !value.is_empty() {
+                    m.said = Some(value.to_string());
+                }
+            }
             "gamepath" if !value.is_empty() && !m.gamepaths.iter().any(|p| p == value) => m.gamepaths.push(value.to_string()),
             "gamepath" => {}
             "replaces" => list(&mut m.replaces),
@@ -214,6 +220,22 @@ pub fn without(src: &str, e: &Span) -> String {
     let rest = &src[e.after..e.line_end];
     let end = if rest.trim().is_empty() { (e.line_end + 1).min(src.len()) } else { e.after };
     format!("{}{}", &src[..e.start], &src[end..])
+}
+
+/// `src` without its `<files>` (a post's files are kept beside its text,
+/// posts.rs; those who write it in are understood).
+pub fn files_out(src: &str) -> String {
+    let mut out = src.to_string();
+    for e in spans(src).iter().rev().filter(|e| e.name == "files") {
+        out = without(&out, e);
+    }
+    out.trim().to_string()
+}
+
+/// `src` with `said` in its `<model>` or `<texture>` (none of them: None).
+pub fn said_in(src: &str, said: &str) -> Option<String> {
+    let e = spans(src).into_iter().find(|e| e.name == "model" || e.name == "texture")?;
+    Some(format!("{}\n{}\n{}", &src[..e.open], said.trim(), &src[e.close..]))
 }
 
 /// `src` with `word` added to its first `<tags>` (one made if none).

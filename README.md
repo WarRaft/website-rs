@@ -118,13 +118,18 @@ GitHub's markdown takes HTML, say the rest, so any post can be a file
 <title>Last Guards</title>
 <tags>map jass</tags>
 <reply>6b11…</reply>
-<files>6b11… 6b11…</files>
 <preview>6b11…</preview>
 <minimap>6b11…</minimap>
 <lang>ru</lang>
 <declaration>native CreateUnit takes player id, integer unitid, real x, real y, real face returns unit</declaration>
 <map></map>
 ```
+
+A post's files aren't in its text: they're its `files` (ids, in order),
+given beside it (`{text, files, rev}`; an edit without them keeps them),
+kept with each version of its history. A `<files>6b11… 6b11…</files>` in a
+text sent (the extension, an assistant, an older version) is taken out of it
+and read as them.
 
 Each at a line's start, outside code blocks and a `>>> ` quote, across
 lines if it likes; the lists split at whitespace (a tag is one word;
@@ -938,7 +943,7 @@ Where "Decided" or "Steps" below say otherwise, what's here is meant.
 | Model | all of it but the paths it names | a file; its upload knows what it's dressed in |
 | Post | its id | text, author, any files |
 | Element | (worked out) | a model with its portrait, icon and textures, or a set |
-| `settings.bni` | a file of the post, by this name | only what names don't tell |
+| What's said in `<model>` | the post's text | only what names don't tell |
 | `war3skins.txt` | a file of the post, by this name | an interface: which picture is which (next) |
 | `assets.bni` | the map's | the assets it uses, by hashes |
 
@@ -984,8 +989,11 @@ Where "Decided" or "Steps" below say otherwise, what's here is meant.
   called so.
 - **Several models in a post are variants of one thing**, unrelated ones
   are posts of their own.
-- **`settings.bni`**, optional, says the rest: a section a thing, its name
-  the thing's:
+- **The text's `<model>`** (or `<texture>`) says the rest, if there's any:
+  a section a thing, its name the thing's (else it's empty:
+  `<model></model>`). Packs, the extension and assistants may have it in a
+  `settings.bni` among the files: the site puts it in the text, the file
+  isn't the post's then:
 
   ```
   [Runic Witch]
@@ -1026,7 +1034,7 @@ Where "Decided" or "Steps" below say otherwise, what's here is meant.
   view (`/api/assets/<key>/view?at=`) gives the point's place at each
   frame, the page moves the other model by it. Previews: it alone.
 - **`<replaces>`** stays: "all the same, this texture instead of that
-  one". A skin of several textures is a post whose `settings.bni` names
+  one". A skin of several textures is a post whose `<model>` names
   the model and them.
 - **`POST /api/elements {files, paths, fill, icons, settings}`**: files
   uploaded as assets taken apart before they're a post's. `paths`: where
@@ -1034,11 +1042,11 @@ Where "Decided" or "Steps" below say otherwise, what's here is meant.
   a model of the asker's is found to wear is written in its file's
   `slots`, so the post needs none of it. Gives `elements`, `missing` (by
   the name asked for, `maybe` the asker's own of that name), `unused`,
-  `settings` (the text to attach as `settings.bni`; null: nothing to say).
+  `settings` (the text for `<model>`; null: nothing to say).
   The person's choices go back in: `fill` (a missing name → a texture),
   `icons` (a model → a texture: said in `settings`).
 - **The form** (pack.mjs) shows it under the text; an icon picked there is
-  written in the post's `settings.bni`, which is edited there too.
+  written in the text's `<model>`.
 - **The card** (model-card.mjs): the viewer first, model or portrait with
   the look kept; under it the recolours of the one shown (the looks one
   post has of one model), a small picture each; the looks whole,
@@ -1056,7 +1064,7 @@ Where "Decided" or "Steps" below say otherwise, what's here is meant.
   the posts it's in. Nothing is kept for it; one with a post of its own
   leads there. The card's textures link to it; not for search engines.
 - **"Post this look"**: `/new?look=<model>…` asks `GET
-  /api/assets/<model>/look?skin=…` for the `settings.bni` of it.
+  /api/assets/<model>/look?skin=…` for what a post of it says in its `<model>`.
 - **The viewer** takes what the model wears: `view?file=<id>`,
   `view?post=<id>&n=<n>[&portrait=1]`, else as usual (`usual`: the first
   post's that dresses it, else its first upload).
@@ -1146,7 +1154,7 @@ Kael, Warden and Maiev); 376 have an icon; of 1197 textures and icons 648
 are one element's (in its post), the rest have posts of their own,
 outside the store. Portraits by the name, the destructables' by their
 table (`portraitmodel`; one several have: in the first's post), one by
-hand; what names don't tell in the post's `settings.bni` (158 posts). An
+hand; what names don't tell in the post's `<model>` (158 posts). An
 element of more files than a post takes (the Arthas and Illidan
 cinematic: 134 textures) leaves its textures their posts. The old posts'
 addresses lead to the new ones. The importer's state file lost: made
@@ -1174,7 +1182,7 @@ is left as it is, and said.
 1. The interface: `war3skins.txt` read and checked on a post's write, the
    page by keys, "To my map" with the choice of race (the site, then the
    extension and MCP by the same answer).
-2. Things in tiles by what they are: `models=a,b,c` in `settings.bni`
+2. Things in tiles by what they are: `models=a,b,c` in `<model>`
    (looks of one thing), tags of a section.
 3. `bundle:<hash>` in maps called `asset:<hash>` (the site, wc3-build,
    wc3-run, wc3-rs and the launcher at once; maps made before read too).
@@ -1275,7 +1283,7 @@ mended: kept, not shown, proposed).
   does nothing by hand. The launcher, finding it, adds the assets folder
   as a layer of the game's files, reading those models made as it says.
 - **A portrait is a model said to be another's portrait** (by
-  its name, or `settings.bni`: "Elements").
+  its name, or `<model>`: "Elements").
 - **`<gamepath>`: which of the game's paths a texture or model
   replaces**, in its post as a declaration is
   (`<gamepath>Units\Orc\HeroBladeMaster\HeroBladeMaster.blp</gamepath>`;
@@ -1430,7 +1438,7 @@ mended: kept, not shown, proposed).
    `technical`, no one's room) on the asset: every post of the
    model shows them (a card's thumbnail goes round while hovered), each
    of its looks its own (`elements[].preview`; its icon first). A look
-   dressed otherwise than its model usually is (`settings.bni`: a recolour)
+   dressed otherwise than its model usually is (`<model>`: a recolour)
    is a record of `asset` too, `kind: look` (looks.rs): its key made of the
    model and all it wears, `model`, `slots`, `posts`; made as a post is
    written, gone with the last of them, and in the queue, handed out and

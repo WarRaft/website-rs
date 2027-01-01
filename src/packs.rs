@@ -118,7 +118,7 @@ fn which<'a>(items: &'a [Item], said: &str, model: bool) -> Result<(String, Opti
     }
     if let Some(i) = found.first() {
         if found.iter().any(|o| o.key != i.key) {
-            return Err(format!("{}: {said}: two files are called so", crate::elements::SETTINGS));
+            return Err(format!("{}: {said}: two files are called so", crate::elements::SAID));
         }
         return Ok((i.key.clone(), Some(i)));
     }
@@ -128,7 +128,7 @@ fn which<'a>(items: &'a [Item], said: &str, model: bool) -> Result<(String, Opti
     }
     match crate::game_files::key_at(said) {
         Some(k) => Ok((k.into(), None)),
-        None => Err(format!("{}: {said}: no such {} in the post or in the game", crate::elements::SETTINGS, if model { "model" } else { "texture" })),
+        None => Err(format!("{}: {said}: no such {} in the post or in the game", crate::elements::SAID, if model { "model" } else { "texture" })),
     }
 }
 
@@ -258,7 +258,7 @@ pub fn apart(items: &[Item], fill: &HashMap<String, String>, said: &[Section]) -
             }
             let path = a.replace('/', "\\");
             if !path.contains('\\') || crate::assets::path_key(&path).is_err() {
-                return Err(format!("{}: [{}] {a}: a path in the game with its extension (it says no `model=`)", crate::elements::SETTINGS, s.name));
+                return Err(format!("{}: [{}] {a}: a path in the game with its extension (it says no `model=`)", crate::elements::SAID, s.name));
             }
             e.element.paths.push((path, to));
         }

@@ -653,20 +653,6 @@ pub async fn keep_made(name: &str, technical: &str, k: crate::pixels::Kept) -> O
     Some(id)
 }
 
-/// A text the site made for a post of `owner`'s (its `settings.bni`):
-/// theirs, taking none of their room. Its id.
-pub async fn keep_text(owner: &str, name: &str, bytes: &[u8]) -> Option<String> {
-    let (c, len, sha) = (files()?, bytes.len() as i64, sha_hex(bytes));
-    let mut f = doc! {
-        "owner": owner, "name": name, "original": name, "size": len, "sha256": &sha, "as": "file",
-        "type": "application/octet-stream", "image": false, "exempt": false, "charged": 0_i64,
-        "created": mongodb::bson::DateTime::now(), "uploading": true,
-    };
-    let id = insert(&c, &mut f).await?;
-    finish(&c, &id, &sha, len, Bytes::Here(bytes), None).await.ok()?;
-    Some(id)
-}
-
 /// What the model's file `id` was found to wear (packs.rs), kept on it.
 pub async fn wear(id: &str, slots: &[crate::assets::Slot]) {
     if let Some(c) = files() {
@@ -895,7 +881,7 @@ pub async fn delete(req: &Req, id: &str) -> Reply {
     if let Some(m) = &map {
         settle(&owner, m).await;
     }
-    // Posts keep their texts (a <files> naming it shows nothing of it).
+    // Posts keep their texts; it's out of their files.
     if let Some(p) = crate::db() {
         let posts = p.collection::<Document>("post");
         let _ = posts.update_many(doc! { "files": id }, doc! { "$pull": { "files": id } }).await;

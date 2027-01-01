@@ -50,7 +50,7 @@ fn settings_refused() {
         ("[]\nmodel=a.mdx", "name is the thing's"),
     ] {
         let e = settings(text).unwrap_err();
-        assert!(e.contains(why) && e.starts_with("settings.bni"), "{text}: {e}");
+        assert!(e.contains(why) && e.starts_with("<model>"), "{text}: {e}");
     }
 }
 

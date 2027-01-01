@@ -207,7 +207,7 @@ async fn keep(c: &Collection<Document>, id: ObjectId, p: &Document) {
     let text = p.get_str("text").unwrap_or("");
     let at = p.get_datetime("edited").copied().unwrap_or_else(|_| DateTime::from_millis(id.timestamp().timestamp_millis()));
     let (how, (added, removed)) = if rev == 0 { ("post", counts("", text)) } else { ("start", (0, 0)) };
-    let new = doc! { "text": text, "by": p.get_str("author").unwrap_or(""), "at": at, "how": how, "added": added, "removed": removed };
+    let new = doc! { "text": text, "files": crate::posts::files_of(p), "by": p.get_str("author").unwrap_or(""), "at": at, "how": how, "added": added, "removed": removed };
     // Two at once: the second finds it (the unique index).
     let _ = c.update_one(doc! { "post": id, "rev": rev }, doc! { "$setOnInsert": new }).upsert(true).await;
 }
@@ -260,9 +260,32 @@ pub async fn wrote(id: ObjectId, was: Option<&Document>, text: &str, by: &str, h
     if let How::Revert(of) = how {
         d.insert("of", of);
     }
+    // Its files then, how many came and went.
+    let now = match crate::db() {
+        Some(db) => db.collection::<Document>("post").find_one(doc! { "_id": id }).projection(doc! { "files": 1 }).await.ok().flatten(),
+        None => None,
+    };
+    if let Some(now) = now.map(|p| crate::posts::files_of(&p)) {
+        let had = was.map(crate::posts::files_of).unwrap_or_default();
+        if was.is_some() && !matches!(how, How::Site) {
+            for (k, n) in [("files_added", now.iter().filter(|f| !had.contains(f)).count()), ("files_removed", had.iter().filter(|f| !now.contains(f)).count())] {
+                if n > 0 {
+                    d.insert(k, n as i64);
+                }
+            }
+        }
+        d.insert("files", now);
+    }
     if let Err(e) = c.insert_one(d).await {
         eprintln!("[history] {id} v{rev}: {e}");
     }
+}
+
+/// The files the post had at `rev` (none kept: a version from before
+/// they were, its text says them).
+pub async fn files_of(post: ObjectId, rev: i64) -> Option<Vec<String>> {
+    let d = revs()?.find_one(doc! { "post": post, "rev": rev }).await.ok()??;
+    d.contains_key("files").then(|| crate::posts::files_of(&d))
 }
 
 /// A version's pieces of edits proposed (posts.rs `took`): each its
@@ -351,6 +374,9 @@ fn rev_json(r: &Document, users: &std::collections::HashMap<String, Value>) -> V
         // Its authors come, gone.
         "authors_added": r.get_array("authors_added").ok(),
         "authors_removed": r.get_array("authors_removed").ok(),
+        // How many files came, went.
+        "files_added": r.get_i64("files_added").unwrap_or(0),
+        "files_removed": r.get_i64("files_removed").unwrap_or(0),
     })
 }
 

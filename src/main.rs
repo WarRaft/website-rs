@@ -46,7 +46,6 @@ mod series;
 mod tags;
 mod texture;
 mod translations;
-mod unbundle;
 mod units;
 mod view;
 
@@ -327,7 +326,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let _ = DB.set(db.clone());
         // First: what reads posts of models finds them by their keys.
         said("assets (models kept without the paths they name)", assets::start(&db).await);
-        said("elements (posts without <bundle>)", unbundle::start(&db).await);
         // After DB: it reads posts and files, writes the history.
         said("maps (kinds of posts, the maps' table)", maps::start(&db).await);
         roles::start().await;
@@ -341,6 +339,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         tokio::spawn(map_files::work());
         // The text search made from the posts (in memory), then kept in step.
         tokio::spawn(search::start());
+        let of = db.clone();
+        tokio::spawn(async move { said("posts without <files>", posts::files_out(&of).await) });
         tokio::spawn(history::sweep());
         tokio::spawn(bot::run(db));
     } else {

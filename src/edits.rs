@@ -86,6 +86,8 @@ pub async fn propose(user: &crate::roles::User, target: ObjectId, base: i64, tex
     let Some(c) = posts() else { return Reply::error(503, "no database") };
     let Ok(Some(post)) = c.find_one(doc! { "_id": target }).await else { return Reply::error(404, "the post isn't there") };
     let now = crate::posts::rev_of(&post);
+    // (Its files aren't a proposal's: written in by who doesn't know.)
+    let text = &crate::meta::files_out(text);
     let was = post.get_str("text").unwrap_or("");
     if base != now {
         return Reply::json(409, json!({ "error": "the post changed since: propose the edit on its text now", "text": was, "rev": now }).to_string());

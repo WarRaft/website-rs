@@ -73,18 +73,20 @@ fn write_tools() -> Value {
                 "text": { "type": "string", "description": "Markdown (Discord's; HTML <table> with <tr>, <th>, <td>, colspan, rowspan; [[Title]], [[Title#Heading]], [[#Heading]], |text: a link to a post by its title; > [!NOTE] / [!TIP] / [!IMPORTANT] / [!WARNING] / [!CAUTION] and a title: a callout; <math>x^2</math> a formula, LaTeX's math in it; <math> and </math> on lines of their own a block; ```mermaid a diagram (Mermaid's syntax); <include>https://warraft.org/post/<id>#heading</include> on a line of its own: that post's section (the heading's id: its words lower-cased, joined by -) shown here)" },
                 "tags": { "type": "array", "items": { "type": "string" }, "description": "Tags, one word each (a tag's name or id; list_tags)" },
                 "reply_to": words.clone(),
-                "images": { "type": "array", "items": { "type": "string" }, "description": "Pictures' ids (upload_image)" }
+                "images": { "type": "array", "items": { "type": "string" }, "description": "Pictures' ids (upload_image)" },
+                "files": { "type": "array", "items": { "type": "string" }, "description": "Other files' ids (my_files, warraft_upload), a model's first" }
             }, "required": ["text"] },
             "annotations": write,
         },
         {
             "name": "edit_post",
             "title": "Edit a WarRaft post",
-            "description": "The user's own post written anew: `source` its whole text as get_post gave it (with its elements: <title>, <tags>, <files> … on their own lines), changed; `rev` get_post's (changed meanwhile: refused with the text now).",
+            "description": "The user's own post written anew: `source` its whole text as get_post gave it (with its elements: <title>, <tags>, <model> … on their own lines), changed; its files stay as they are unless `files` says them: all their ids, in order; `rev` get_post's (changed meanwhile: refused with the text now).",
             "inputSchema": { "type": "object", "properties": {
                 "id": { "type": "string" },
                 "source": { "type": "string" },
-                "rev": { "type": "integer" }
+                "rev": { "type": "integer" },
+                "files": { "type": "array", "items": { "type": "string" }, "description": "All the post's files' ids, in order (the first its picture's): those it has (get_post) and new ones; none said: as they are" }
             }, "required": ["id", "source", "rev"] },
             "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": true },
         },
@@ -598,6 +600,7 @@ fn post(p: &Value, site: &str, whole: bool) -> Value {
             "name": f["name"], "size": f["size"], "version": f["version"],
             // Its own link (a replaced version's leads to the newest).
             "url": format!("{site}{}", f["url"].as_str().unwrap_or("")),
+            "id": f["id"],
             "replaced_by_version": f["latest"]["version"],
             // Access closed (a complaint): shown, never given.
             "closed": f["closed"].as_bool().unwrap_or(false),
@@ -761,7 +764,7 @@ async fn call(name: &str, args: &Value, site: &str, who: As<'_>) -> Result<Value
             if !title.is_empty() {
                 head.push(format!("<title>{title}</title>"));
             }
-            for (k, el) in [("tags", "tags"), ("reply_to", "reply"), ("images", "files")] {
+            for (k, el) in [("tags", "tags"), ("reply_to", "reply"), ("files", "files"), ("images", "files")] {
                 let l = list(k);
                 if !l.is_empty() {
                     head.push(format!("<{el}>{}</{el}>", l.join(" ")));
@@ -775,7 +778,7 @@ async fn call(name: &str, args: &Value, site: &str, who: As<'_>) -> Result<Value
         "edit_post" => {
             let id = post_id("id")?;
             let rev = args["rev"].as_i64().ok_or("rev: get_post's")?;
-            let r = send(hyper::Method::PUT, &format!("posts/{id}"), &json!({ "text": args["source"].as_str().unwrap_or(""), "rev": rev }), who).await?;
+            let r = send(hyper::Method::PUT, &format!("posts/{id}"), &json!({ "text": args["source"].as_str().unwrap_or(""), "rev": rev, "files": args["files"].as_array() }), who).await?;
             Ok(with_code(json!({ "id": id, "rev": r["rev"], "url": format!("{site}/post/{id}") }), &r))
         }
         "replace_in_post" => {

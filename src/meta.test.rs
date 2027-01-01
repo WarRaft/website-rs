@@ -87,3 +87,21 @@ fn others_elements_by_lines() {
     assert_eq!(m.elements, ["https://warraft.org/post/a", "https://warraft.org/post/b?look=2"]);
     assert_eq!(m.body, "\n\nText.");
 }
+
+#[test]
+fn what_is_said_in_a_model() {
+    let said = "[Blue, one]\nmodel=Shield.mdx\nshield.blp=blue.blp\n\n[UI]\nUI\\Console\\Human\\a.blp=tile.blp";
+    let text = format!("<title>A</title>\n<model>\n{said}\n</model>\n<files>a b</files>\nText.");
+    let m = parse(&text).unwrap();
+    assert_eq!((m.model, m.said.as_deref(), m.body.trim()), (true, Some(said), "Text."));
+    // Its files out of the text, the rest as it was.
+    let out = files_out(&text);
+    assert_eq!(out, format!("<title>A</title>\n<model>\n{said}\n</model>\nText."));
+    assert_eq!(files_out(&out), out);
+    // Put in an empty one; nowhere to: none.
+    let put = said_in("<title>A</title>\n<model></model>\nText.", said).unwrap();
+    assert_eq!(parse(&put).unwrap().said.as_deref(), Some(said));
+    assert_eq!(said_in("Text.", said), None);
+    // (Only the element: a word about it stays.)
+    assert_eq!(files_out("See `<files>a</files>` there."), "See `<files>a</files>` there.");
+}

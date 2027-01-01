@@ -514,6 +514,10 @@ struct New {
     /// An edit's pieces of edits proposed (edits.rs): which, their changes.
     #[serde(default)]
     took: Vec<Took>,
+    /// Its files' ids, in order (the first its picture's); none said: an
+    /// edit's as they were. A `<files>` in the text is them too.
+    #[serde(default)]
+    files: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -536,13 +540,14 @@ pub async fn create(req: &Req) -> Reply {
     // an edit of that post (edits.rs), not a post.
     match crate::meta::parse(new.text.trim()) {
         Ok(m) => match crate::edits::wanted(new.text.trim(), &m).await {
+            Ok(Some(_)) if new.files.as_ref().is_some_and(|f| !f.is_empty()) => return Reply::error(400, "an edit adds no file (its author adds them)"),
             Ok(Some((target, base, text))) => return crate::edits::propose(&user, target, base, &text).await,
             Ok(None) => {}
             Err(r) => return r,
         },
         Err(e) => return Reply::error(400, &e),
     }
-    let (mut post, body, answers, wanted) = match read(&c, &new.text, &user, &crate::tags::lang(req), None).await {
+    let (mut post, body, answers, wanted) = match read(&c, &new.text, new.files.clone(), &user, &crate::tags::lang(req), None).await {
         Ok(r) => r,
         Err(r) => return r,
     };
@@ -566,11 +571,12 @@ pub async fn create(req: &Req) -> Reply {
             Err(e) => return Reply::error(400, &e),
         }
     }
+    let text = post.get_str("text").unwrap_or("").to_string();
     match c.insert_one(post).await {
         Ok(r) => {
             let id = r.inserted_id.as_object_id();
             if let Some(id) = id {
-                crate::history::wrote(id, None, &new.text, &user.id, crate::history::How::Post).await;
+                crate::history::wrote(id, None, &text, &user.id, crate::history::How::Post).await;
                 crate::proposals::make(id, &user, &answers, &wanted).await;
                 if let Some(t) = translation {
                     crate::translations::make(id, &user, t).await;
@@ -610,13 +616,18 @@ pub async fn edit(req: &Req, id: &str) -> Reply {
         return Reply::error(403, "not yours: propose an edit (<edit>)");
     }
     let Some(base) = new.rev else { return Reply::error(400, "rev: the version edited from") };
-    let changed = |p: &Document| Reply::json(409, json!({ "error": "the post changed meanwhile", "text": p.get_str("text").unwrap_or(""), "rev": rev_of(p) }).to_string());
+    let changed = |p: &Document| Reply::json(409, json!({ "error": "the post changed meanwhile", "text": p.get_str("text").unwrap_or(""), "files": files_of(p), "rev": rev_of(p) }).to_string());
     if rev_of(&was) != base {
         return changed(&was);
     }
     // An author (not its poster) takes away only themselves.
     let (text, restored, dropped) = authors_kept(&was, &new.text, &user).await;
-    let (mut set, _, _, _) = match read(&c, &text, &user, &crate::tags::lang(req), Some(&was)).await {
+    // An older version back: its files too.
+    let files = match (&new.files, new.revert) {
+        (None, Some(of)) => crate::history::files_of(id, of).await,
+        (f, _) => f.clone(),
+    };
+    let (mut set, _, _, _) = match read(&c, &text, files, &user, &crate::tags::lang(req), Some(&was)).await {
         Ok(r) => r,
         Err(r) => return r,
     };
@@ -677,7 +688,7 @@ where
             return Ok(rev_of(&was));
         }
         let owner = crate::roles::User { id: was.get_str("author").unwrap_or("").to_string(), rights: Vec::new(), superadmin: false, assistant: false };
-        let (set, _, _, _) = read(&c, &text, &owner, "en", Some(&was)).await?;
+        let (set, _, _, _) = read(&c, &text, None, &owner, "en", Some(&was)).await?;
         if store(&c, &was, set, by, how()).await? {
             return Ok(rev_of(&was) + 1);
         }
@@ -721,7 +732,7 @@ async fn store(c: &mongodb::Collection<Document>, was: &Document, set: Document,
     let rev = rev_of(was);
     let same = if rev == 0 { doc! { "$or": [{ "rev": { "$exists": false } }, { "rev": 0 }] } } else { doc! { "rev": rev } };
     let mut unset = doc! {};
-    for k in ["title", "credits", "credit_keys", "preview", "minimap"] {
+    for k in ["title", "credits", "credit_keys", "preview", "minimap", "carrier"] {
         if !set.contains_key(k) {
             unset.insert(k, "");
         }
@@ -747,15 +758,108 @@ async fn store(c: &mongodb::Collection<Document>, was: &Document, set: Document,
     }
 }
 
-/// The files a post's text names (its `<files>`, `<preview>`, `<minimap>`).
-fn named_files(text: &str) -> Vec<String> {
-    crate::meta::parse(text).map(|m| m.files.into_iter().chain(m.preview).chain(m.minimap).collect()).unwrap_or_default()
+/// A post's files' ids, in their order.
+pub fn files_of(p: &Document) -> Vec<String> {
+    p.get_array("files").into_iter().flatten().filter_map(Bson::as_str).map(String::from).collect()
+}
+
+/// A post's text and its files apart: `<files>` out of it (those who write
+/// it in: the extension, assistants, older versions), its ids after the
+/// ones given (`files`); with neither, the files the post `was` had. A
+/// `settings.bni` among them: what it says in the text's `<model>`.
+async fn apart(text: &str, files: Option<Vec<String>>, was: Option<&Document>) -> Result<(String, Vec<String>), String> {
+    let m = crate::meta::parse(text)?;
+    let named = crate::meta::spans(text).iter().any(|e| e.name == "files");
+    // (Each once.)
+    let mut list: Vec<String> = Vec::new();
+    for f in match files {
+        None if !named => was.map(files_of).unwrap_or_default(),
+        f => f.unwrap_or_default(),
+    }
+    .iter()
+    .chain(&m.files)
+    {
+        if !list.contains(f) {
+            list.push(f.clone());
+        }
+    }
+    let text = if named { crate::meta::files_out(text) } else { text.to_string() };
+    if !m.model && !m.texture {
+        return Ok((text, list));
+    }
+    let found = crate::files::by_ids(&list).await;
+    let Some(said) = crate::elements::settings_of(&found).await? else { return Ok((text, list)) };
+    let text = if said.trim().is_empty() { text } else { crate::meta::said_in(&text, &said).ok_or("no <model> in the text")? };
+    // (Read back whole: nothing in it closes the element.)
+    if crate::meta::parse(&text)?.said.as_deref().unwrap_or("") != said.trim() {
+        return Err(format!("{}: not for a post's text", crate::elements::SETTINGS));
+    }
+    let is = |f: &String| found.iter().any(|d| d.get_str("_id") == Ok(f) && d.get_str("original").or(d.get_str("name")).is_ok_and(|n| n.eq_ignore_ascii_case(crate::elements::SETTINGS)));
+    list.retain(|f| !is(f));
+    Ok((text, list))
+}
+
+/// At start: the posts whose text still says `<files>` (before 2027-01-01)
+/// written without it ([`apart`]), a version of the site's each. One that
+/// can't be is left as it is, and said. To be deleted once warraft.org has
+/// been through it.
+pub async fn files_out(db: &mongodb::Database) -> mongodb::error::Result<()> {
+    use futures_util::{StreamExt, TryStreamExt};
+    let c = db.collection::<Document>("post");
+    let old: Vec<Document> = c.find(doc! { "text": { "$regex": "(^|\n)<files>" } }).sort(doc! { "_id": 1 }).await?.try_collect().await?;
+    let one = |p: Document| {
+        let c = c.clone();
+        async move {
+            let (Ok(id), Ok(text)) = (p.get_object_id("_id"), p.get_str("text")) else { return false };
+            // (Its files as it has them: one deleted since is out of them.)
+            let had = files_of(&p);
+            let made = match apart(text, None, None).await {
+                Ok((t, _)) if t == text => return false,
+                Ok((t, f)) => crate::meta::parse(&t).map(|m| (t, f.into_iter().filter(|x| had.contains(x)).collect::<Vec<_>>(), m)),
+                Err(e) => Err(e),
+            };
+            let (new, files, m) = match made {
+                Ok(v) => v,
+                Err(e) => {
+                    eprintln!("[files] {id}: left as it is: {e}");
+                    return false;
+                }
+            };
+            // What its files are for comes out the same.
+            if m.said.is_some() {
+                let was = p.get_array("elements").cloned().unwrap_or_default();
+                match crate::elements::fields(&files, m.said.as_deref()).await {
+                    Ok((now, _)) if now == was => {}
+                    Ok(_) => {
+                        eprintln!("[files] {id}: left as it is: its elements would be others");
+                        return false;
+                    }
+                    Err(e) => {
+                        eprintln!("[files] {id}: left as it is: {e}");
+                        return false;
+                    }
+                }
+            }
+            let done = c.update_one(doc! { "_id": id, "text": text }, doc! { "$set": { "text": &new, "files": files }, "$inc": { "rev": 1_i64 } }).await.is_ok_and(|r| r.modified_count == 1);
+            if done {
+                crate::history::wrote(id, Some(&p), &new, "", crate::history::How::Site).await;
+            }
+            done
+        }
+    };
+    let all = old.len();
+    let done = futures_util::stream::iter(old).map(one).buffer_unordered(8).filter(|d| std::future::ready(*d)).count().await;
+    if all > 0 {
+        println!("[files] {done} of {all} posts without <files>");
+    }
+    Ok(())
 }
 
 /// A post's text read and checked: what's kept of it (its fields, not
 /// who posted it), its body, the posts it answers. `was`: the post it
-/// rewrites (see [`edit`]).
-async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles::User, lang: &str, was: Option<&Document>) -> Result<(Document, String, Vec<ObjectId>, Vec<crate::proposals::Wanted>), Reply> {
+/// rewrites (see [`edit`]). `files`: its files, if they're said ([`apart`]).
+#[allow(clippy::too_many_arguments)]
+async fn read(c: &mongodb::Collection<Document>, text: &str, files: Option<Vec<String>>, user: &crate::roles::User, lang: &str, was: Option<&Document>) -> Result<(Document, String, Vec<ObjectId>, Vec<crate::proposals::Wanted>), Reply> {
     let text = text.trim().to_string();
     if text.chars().count() > TEXT_MAX {
         return Err(Reply::error(400, "the text: up to 100000 characters"));
@@ -767,12 +871,12 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
         None => (crate::proposals::wanted(&m, lang).await?, crate::proposals::taken_out(&text)),
         Some(_) => (Vec::new(), crate::proposals::moved_out(&text, lang)),
     };
+    // In the order given: the first is the post's own (its preview's).
+    let (text, files) = apart(&text, files, was).await.map_err(|e| Reply::error(400, &e))?;
     let m = crate::meta::parse(&text).map_err(|e| Reply::error(400, &e))?;
     // Files: the new ones checked (there, the poster's); those it had pass.
-    let had = was.and_then(|w| w.get_str("text").ok()).map(named_files).unwrap_or_default();
-    // In the order written: the first is the post's own (its preview's).
-    let files: Vec<String> = m.files.clone();
-    if files.iter().collect::<std::collections::HashSet<_>>().len() != files.len() || files.len() > crate::files::POST_FILES {
+    let had: Vec<String> = was.map(|w| files_of(w).into_iter().chain(["preview", "minimap"].iter().filter_map(|k| w.get_str(k).ok().map(String::from))).collect()).unwrap_or_default();
+    if files.len() > crate::files::POST_FILES {
         return Err(Reply::error(400, &format!("up to {} files", crate::files::POST_FILES)));
     }
     let fresh: Vec<String> = files.iter().filter(|f| !had.contains(f)).cloned().collect();
@@ -837,9 +941,10 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
     if m.model || m.texture {
         let exts: &[&str] = if m.model { &["mdx", "mdl"] } else { &["blp", "tga", "dds"] };
         let has = crate::files::by_ids(&files).await.iter().any(|f| f.get_str("name").ok().and_then(|n| n.rsplit_once('.')).is_some_and(|(_, e)| exts.contains(&e.to_ascii_lowercase().as_str())));
-        if !has {
+        // (A look of a model that's elsewhere: what's said names it.)
+        if !has && m.said.is_none() {
             let name = if m.model { "<model></model>: a model (.mdx .mdl)" } else { "<texture></texture>: a texture (.blp .tga .dds)" };
-            return Err(Reply::error(400, &format!("{name} in <files>")));
+            return Err(Reply::error(400, &format!("{name} among its files")));
         }
     }
     // A map's (maps.rs): its one map file; the tag `map` its.
@@ -914,7 +1019,7 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
     // The text kept whole (its elements in it); what they say beside it,
     // for finding and showing.
     let idents = crate::declarations::idents(&text);
-    let mut post = doc! { "text": text, "tags": tags, "answers": &answers, "files": files };
+    let mut post = doc! { "text": text, "tags": tags, "answers": &answers, "files": &files };
     if !credits.is_empty() {
         post.insert("credit_keys", credits.iter().map(|a| crate::authors::key(a)).collect::<Vec<_>>());
         post.insert("credits", credits);
@@ -998,7 +1103,7 @@ async fn read(c: &mongodb::Collection<Document>, text: &str, user: &crate::roles
         }
     }
     // What its files are for (elements.rs), in the order the text has them.
-    let (elements, element_keys) = crate::elements::fields(&m.files).await.map_err(|e| Reply::error(400, &e))?;
+    let (elements, element_keys) = crate::elements::fields(&files, m.said.as_deref()).await.map_err(|e| Reply::error(400, &e))?;
     post.insert("elements", elements);
     post.insert("element_keys", element_keys);
     // Others' models shown with them (`<elements>`).

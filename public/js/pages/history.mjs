@@ -132,6 +132,7 @@ export async function postHistory(main, id) {
             h('button.rev-pick', {type: 'button', onclick: () => show(r.rev)},
                 h('span.version', {}, `v${r.rev}`), ' ',
                 h('span.text-muted', {}, `${when(r.at)} · ${how(r)}`, r.took?.length ? ` · ${tr('из предложений: {names}', {names: r.took.map(u => u.name).join(', ')})}` : ''),
+                r.files_added || r.files_removed ? h('span.text-muted', {}, ` · ${tr('файлы: {n}', {n: [r.files_added ? `+${r.files_added}` : '', r.files_removed ? `−${r.files_removed}` : ''].filter(Boolean).join(' ')})}`) : null,
                 r.rev === p.rev ? h('span.text-muted', {}, ` · ${tr('текущая')}`) : null),
             // The site's own (no one's): its name.
             r.how === 'site' ? h('span.meta', {}, h('img.avatar', {src: '/0/icon.svg', alt: '', width: 20, height: 20}), ' WarRaft') : byline(r.by),
