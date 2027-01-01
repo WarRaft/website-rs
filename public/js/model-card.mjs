@@ -8,10 +8,13 @@
 // text, or the tag) is shown on a model, its author's or any of
 // the site's by a link (`?on=`, `?at=` the point; src/carrier.rs); things
 // each with a point of its own (`at=` in `<model>`) are a wardrobe: one unit
-// wears them all at once, one of a kind (`slot=`) at a time (`?wear=`); a look put together by hand may be made a post.
+// wears them all at once, one of a kind (`slot=`) at a time (`?wear=`); a
+// variation of a thing of several (`set=`: a wall's ten trees) has under it
+// what the object editor asks for to have them all; a look put together by hand may be made a post.
 
 import {api, h} from './dom.mjs'
 import {icon} from './icons.mjs'
+import {copyButton} from './code.mjs'
 import {t as tr} from './i18n.mjs'
 import {modelViewer, skins, keepSkins} from './viewer.mjs'
 import {remakeButton} from './previews.mjs'
@@ -28,11 +31,11 @@ const same = (map, swaps) => map.size === swaps.length && swaps.every(([a, b]) =
  */
 function looksOf(p) {
     const own = (p.elements ?? []).map((b, n) => ({...b, n})).filter(b => b.model).map(b => ({
-        id: String(b.n), name: b.name ?? p.title ?? '…', at: b.at, slot: b.slot, picture: b.icon_picture ?? b.preview, still: b.preview, skin: b.swaps?.[0]?.picture ?? b.textures?.find(x => x.slot?.startsWith('r'))?.picture, look: b.look, icon: b.icon_picture, model: b.model, portrait: b.portrait, worn: `post=${p.id}&n=${b.n}`, swaps: [], textures: [...b.textures ?? [], ...b.portrait_textures ?? []],
+        id: String(b.n), name: b.name ?? p.title ?? '…', set: b.set, at: b.at, slot: b.slot, picture: b.icon_picture ?? b.preview, still: b.preview, skin: b.swaps?.[0]?.picture ?? b.textures?.find(x => x.slot?.startsWith('r'))?.picture, look: b.look, icon: b.icon_picture, model: b.model, portrait: b.portrait, worn: `post=${p.id}&n=${b.n}`, swaps: [], textures: [...b.textures ?? [], ...b.portrait_textures ?? []],
     }))
     // Other posts' (`<elements>`): theirs, each with whose it is.
     const added = (p.others ?? []).map(b => ({
-        id: `${b.post}.${b.n}`, post: b.post, name: b.name ?? b.title ?? '…', author: b.author, at: b.at, slot: b.slot, picture: b.icon_picture ?? b.preview, still: b.preview, skin: b.swaps?.[0]?.picture, look: b.look, icon: b.icon_picture, model: b.model, portrait: b.portrait, worn: `post=${b.post}&n=${b.n}`, swaps: [], closed: b.closed,
+        id: `${b.post}.${b.n}`, post: b.post, name: b.name ?? b.title ?? '…', author: b.author, set: b.set, at: b.at, slot: b.slot, picture: b.icon_picture ?? b.preview, still: b.preview, skin: b.swaps?.[0]?.picture, look: b.look, icon: b.icon_picture, model: b.model, portrait: b.portrait, worn: `post=${b.post}&n=${b.n}`, swaps: [], closed: b.closed,
     }))
     if (!own.length) {
         const f = p.files?.find(f => f.asset && /\.(mdx|mdl)$/i.test(f.name))
@@ -107,6 +110,27 @@ export function dressedIn(all, said) {
 /** The kinds of things the post `p`'s unit wears at once (a wardrobe); one or none: it has no such. */
 function wardrobeOf(p, whole = looksOf(p).filter(l => !l.swaps.length)) {
     return p.carrier != null || (p.tags ?? []).some(t => (t.id ?? t) === 'attachment') ? kinds(whole) : []
+}
+
+/** The replaceable texture `l` is in (`{slot: 'r31', path, key}`), if it says one. */
+const replaced = l => l.textures?.find(x => x.slot?.startsWith('r'))
+
+/** Of the recolours `list` of another variation the one `l` is in: of its set, in its texture; none: the first. */
+export const alike = (list, l) => l.set && list.find(x => x.set?.path === l.set.path && replaced(x)?.key === replaced(l)?.key) || list[0]
+
+/**
+ * What the object editor is given for a thing of all the variations of the
+ * set `l` is of, field by field, as the game's own tables have it (no
+ * extensions); null: it's of none.
+ */
+export function setFields(l, destructable) {
+    if (!l.set) return null
+    const r = replaced(l)
+    return [
+        ['Model File', l.set.path],
+        [destructable ? 'Model File - Variations' : 'Variations', String(l.set.variations)],
+        ...r ? [['Replaceable Texture ID', r.slot.slice(1)], ['Replaceable Texture File', r.path.replace(/\.(blp|tga)$/i, '')]] : [],
+    ]
 }
 
 /** Whether the post's things are worn together: each row has its own buttons for VS Code then. */
@@ -289,7 +313,17 @@ export function modelCard(p) {
         const drawn = !portrait && worn.look || (portrait && worn.portrait ? worn.portrait : worn.model)
         if (remakes !== drawn) remake.replaceChildren(remakeButton(remakes = drawn))
     }
-    const under = h('div', {}, colors, carried, rows, remake, h(`div${all ? '.looks-under' : ''}`, {}, all, made))
+    const set = h('section.look-set', {hidden: true})
+    /** All the variations of the set at once: what the object editor asks for. */
+    const whole_set = l => {
+        const fields = l && setFields(l, (p.tags ?? []).some(t => (t.id ?? t) === 'destructable'))
+        set.hidden = !fields
+        set.replaceChildren(...!fields ? [] : [
+            h('h3.text-muted', {}, tr('Набором: вариаций {n}', {n: l.set.variations})),
+            h('p.text-muted', {}, tr('Поля в редакторе объектов, чтобы все вариации были одним объектом:')),
+            h('dl', {}, ...fields.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, h('code', {}, v), copyButton(() => v)))))])
+    }
+    const under = h('div', {}, colors, carried, rows, set, remake, h(`div${all ? '.looks-under' : ''}`, {}, all, made))
     // Both made and moved anew as one is picked: what was in hand (the
     // keyboard's) is the one picked after.
     const holding = change => {
@@ -302,13 +336,16 @@ export function modelCard(p) {
         const shown = looks.find(l => l.worn === worn.worn && same(picked, l.swaps))
         tiles.replaceChildren(...groups.map(g => {
             const on = g.looks.includes(shown)
-            const l = on ? shown : g.looks[0]
+            // (Another variation in the same colours.)
+            const l = on ? shown : alike(g.looks, worn)
             const many = g.looks.length > 1 ? tr('Расцветок: {n}', {n: g.looks.length}) : ''
             return h(`button.tile${on ? '.chosen' : ''}`, {type: 'button', 'aria-pressed': String(on), 'data-tip': [g.name, l.author, many].filter(Boolean).join(' · '), onclick: () => wear(l)},
                 h('span.tile-pic', {}, l.picture ? h('img', {src: l.picture, alt: '', loading: 'lazy'}) : icon('model'), many ? h('span.tile-note', {'aria-label': many}, `×${g.looks.length}`) : null),
-                h('span.tile-title', {}, g.name),
+                // (Nothing in the names of its recolours shared: the one's it is in.)
+                h('span.tile-title', {}, g.name === g.looks[0].name ? l.name : g.name),
                 l.author ? h('span.tile-title.text-muted', {}, l.author) : null)
         }))
+        whole_set(shown ?? worn)
         // (Dressed by hand: still one of its model's.)
         const its = groups.find(g => g.looks.includes(shown ?? worn))
         colors.hidden = kit || its.looks.length < 2

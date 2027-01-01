@@ -206,10 +206,13 @@ function tool(name, tip, onClick) {
 }
 
 /** Its text copied; the button a tick a moment. */
-function copier(pre) {
+const copier = pre => copyButton(() => pre.querySelector('code')?.textContent ?? pre.textContent)
+
+/** A button that copies what `text` gives; a tick a moment. */
+export function copyButton(text) {
     const b = tool('copy', tr('Скопировать'), async () => {
         try {
-            await navigator.clipboard.writeText(pre.querySelector('code')?.textContent ?? pre.textContent)
+            await navigator.clipboard.writeText(text())
         } catch {
             return
         }

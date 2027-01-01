@@ -4091,6 +4091,51 @@ button.chip {
     }
 }
 
+/* A set's fields for the object editor: a name, its value, copied. */
+.look-set {
+    margin-top: 12px;
+}
+
+.look-set > h3,
+.look-set > p {
+    margin: 0 0 4px;
+}
+
+.look-set > p {
+    font-size: 0.9em;
+}
+
+.look-set > dl {
+    display: grid;
+    gap: 2px;
+    margin: 0;
+}
+
+.look-set > dl > div {
+    display: grid;
+    grid-template-columns: 200px 1fr;
+    align-items: center;
+}
+
+.look-set dd {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    margin: 0;
+}
+
+.look-set dd > code {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+    .look-set > dl > div {
+        grid-template-columns: 1fr;
+    }
+}
+
 /* The recolours of the model shown: a small picture each, the name of the
    one it wears after them. */
 .recolors {

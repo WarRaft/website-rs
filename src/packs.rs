@@ -252,6 +252,7 @@ pub fn apart(items: &[Item], fill: &HashMap<String, String>, said: &[Section]) -
         // (The point as the game's own fields have it too: `hand,left`.)
         e.element.at = s.at.as_deref().map(|a| a.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" "));
         e.element.slot = s.slot.clone();
+        e.element.set = s.set.clone();
         for (a, b) in &s.instead {
             let (to, item) = which(items, b, s.model.is_none() && crate::assets::path_key(a).is_ok_and(|k| k.starts_with("m:")))?;
             item.map(|i| dress.taken.insert(&i.id));

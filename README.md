@@ -1021,6 +1021,16 @@ Where "Decided" or "Steps" below say otherwise, what's here is meant.
   posts have a look for each `texFile` the table gives a model, and a model
   the same but for its name and textures (the two villagers, the rocks of
   each tileset) is a look of the first one's post (examples/import_game).
+- **A set**: what the object editor has as one thing of several variations
+  (`numVar`: a wall's ten trees, six rocks) is one post, each variation an
+  element that says its set: `set=Doodads\Terrain\LordaeronTree\LordaeronTree,10`,
+  the path the variations begin with (the game puts the number, from 0)
+  and how many they are. The card gives the object editor's fields for all
+  of them as one object (model file, variations, the replaceable texture
+  of the season shown), each copied by a button; another variation picked
+  stays in the same season. The importer finds them in both tables, a
+  tree's dead and stumps with it; the same rocks in several tilesets are
+  one post, a look each with its own path.
 - **`<elements>`**: other posts' models shown with the post's own, their
   addresses (or ids), one with a look picked in it (`…?look=2`) that model
   alone; up to 100. For a set made by several: a post is its author's
@@ -1172,9 +1182,8 @@ game's table has for a race is that race's.
 
 **The game's posts** are put together by the importer, not by hand: a
 model with its portrait, its own textures and its icon. On 1.26a
-(`import-game.sh <game> --plan`): 2315 models are 1974 elements, 2 of
-them with a variant (the same model as another thing: Blood Mage and
-Kael, Warden and Maiev); 376 have an icon; of 1197 textures and icons 648
+(`import-game.sh <game> --plan`): 2315 models are 1175 elements, 142 of
+them sets (a thing's variations), 2214 looks in all; 376 have an icon; of 1197 textures and icons 672
 are one element's (in its post), the rest have posts of their own,
 outside the store. Portraits by the name, the destructables' by their
 table (`portraitmodel`; one several have: in the first's post), one by

@@ -302,6 +302,25 @@ pub fn portraits(read: impl Fn(&str) -> Option<Vec<u8>>) -> BTreeMap<String, Str
     out
 }
 
+/// The tables' things of several variations (`numVar`): the path they
+/// begin with (`file`, lowercase, no extension: the game puts a number
+/// on it), how many at most any row says.
+pub fn sets(read: impl Fn(&str) -> Option<Vec<u8>>) -> BTreeMap<String, usize> {
+    let mut out: BTreeMap<String, usize> = BTreeMap::new();
+    for table in ["Units\\DestructableData.slk", "Doodads\\Doodads.slk"] {
+        let t = Slk::read(&read(table).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default());
+        for r in t.rows().filter(|r| !r.get("file").is_empty()) {
+            let n: usize = r.get("numVar").parse().unwrap_or(1);
+            if n > 1 {
+                let base = path_of(r.get("file"));
+                let most = out.entry(base.trim_end_matches(".mdx").to_string()).or_default();
+                *most = n.max(*most);
+            }
+        }
+    }
+    out
+}
+
 /// A look the destructables' table gives a model: its replaceable texture.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Look {

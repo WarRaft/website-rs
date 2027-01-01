@@ -50,6 +50,8 @@ fn settings_refused() {
         ("[]\nmodel=a.mdx", "name is the thing's"),
         ("[A]\nmodel=a.mdx\nat=", "3: at: a name"),
         ("[A]\nmodel=a.mdx\nslot=x\nslot=y", "4: slot twice"),
+        ("[A]\nmodel=a.mdx\nset=D\\Tree", "3: set: the path"),
+        ("[A]\nmodel=a.mdx\nset=D\\Tree, 1", "3: set: the path"),
         ("[A]\nslot=Helm\nA\\b.blp=b.blp", "`model=`, or a set"),
     ] {
         let e = settings(text).unwrap_err();
@@ -83,4 +85,15 @@ fn others_written() {
     for o in [Other { post: id(a), n: None }, Other { post: id(b), n: Some(4) }] {
         assert_eq!(Other::of(o.doc().as_document().unwrap()), Some(o));
     }
+}
+
+/// A variation of a set: kept and written back as said, read by both.
+#[test]
+fn set_read() {
+    let text = "[Tree 1]\nmodel=Tree0.mdx\nset=D\\Tree\\Tree,10\n31=D\\Fall.blp\n";
+    let s = settings(text).unwrap();
+    assert_eq!((s[0].text().as_str(), s[0].instead.len()), (text, 1));
+    assert_eq!(set_of(s[0].set.as_deref().unwrap()), Some(("D\\Tree\\Tree".into(), 10)));
+    let e = Element { set: s[0].set.clone(), ..Default::default() };
+    assert_eq!(Element::of(&e.doc()), e);
 }

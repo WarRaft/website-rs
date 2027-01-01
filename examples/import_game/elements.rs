@@ -6,6 +6,8 @@
 //! So are models the same but for the name inside and the textures (the
 //! two villagers: the first's model in the other's texture), and the looks
 //! the destructables' table gives one (a tree's seasons: `texFile`).
+//! The variations of one thing of the tables (`numVar`: ten trees of a
+//! wall, their dead ones and stumps) are one element too: a set ([`join`]).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -41,6 +43,8 @@ pub struct Variant {
     pub swaps: Vec<(String, String)>,
     /// Its replaceable texture (`texID`, `texFile`).
     pub replaced: Option<(u32, String)>,
+    /// The set it's of: what its variations' paths begin with, how many they are.
+    pub set: Option<(String, usize)>,
 }
 
 /// A model's bytes with its name blanked (`MODL`'s first 80).
@@ -81,8 +85,8 @@ fn portrayed(path: &str, all: &BTreeSet<&str>) -> Option<String> {
     by_hand.or_else(|| Some(format!("{base}.mdx"))).filter(|m| all.contains(m.as_str()))
 }
 
-/// The elements of `models`; `given` the portraits a table gives (a model: its); `looks` the destructables'; `key_of` a texture's key by its path (lowercase; none: not in the game).
-pub fn elements(models: &[Model], infos: &HashMap<String, Info>, looks_of: &HashMap<String, Vec<Look>>, given: &BTreeMap<String, String>, key_of: &dyn Fn(&str) -> Option<String>) -> Vec<Element> {
+/// The elements of `models`; `given` the portraits a table gives (a model: its); `looks` the destructables'; `sets` the tables' things of several variations; `key_of` a texture's key by its path (lowercase; none: not in the game).
+pub fn elements(models: &[Model], infos: &HashMap<String, Info>, looks_of: &HashMap<String, Vec<Look>>, given: &BTreeMap<String, String>, sets: &BTreeMap<String, usize>, key_of: &dyn Fn(&str) -> Option<String>) -> Vec<Element> {
     let lower: Vec<String> = models.iter().map(|m| m.path.to_lowercase()).collect();
     let all: BTreeSet<&str> = lower.iter().map(String::as_str).collect();
     let by_path: HashMap<&str, &Model> = lower.iter().map(String::as_str).zip(models).collect();
@@ -168,6 +172,7 @@ pub fn elements(models: &[Model], infos: &HashMap<String, Info>, looks_of: &Hash
             e.variants.splice(0..1, each.collect::<Vec<_>>());
         }
     }
+    let mut out = join(out, sets);
     // A texture one element has (by its key, whatever its paths): its own.
     let mut users: HashMap<String, BTreeSet<usize>> = HashMap::new();
     let mut named: Vec<Vec<String>> = Vec::new();
@@ -194,6 +199,77 @@ pub fn elements(models: &[Model], infos: &HashMap<String, Info>, looks_of: &Hash
         if models + e.own.len() > FILES {
             e.own.clear();
         }
+    }
+    out
+}
+
+/// The set a path is of, its place there: `lordaerontree3`, `…3d` (dead),
+/// `…3s` (a stump): those living first, each by its number.
+fn of_set(path: &str, sets: &BTreeMap<String, usize>) -> Option<(String, usize, (usize, usize))> {
+    let p = path.strip_suffix(".mdx")?;
+    let (p, kind) = match p.strip_suffix('d').map(|p| (p, 1)).or(p.strip_suffix('s').map(|p| (p, 2))) {
+        Some((q, k)) if q.ends_with(|c: char| c.is_ascii_digit()) => (q, k),
+        _ => (p, 0),
+    };
+    // (One digit: ten variations are the most the game has.)
+    let n = p.chars().last()?.to_digit(10)? as usize;
+    let base = &p[..p.len() - 1];
+    sets.get(base).filter(|most| n < **most).map(|most| (base.to_string(), *most, (kind, n)))
+}
+
+/// The elements that are variations of one thing put together, in its
+/// order; two things that share one (the same rocks in two tilesets) are
+/// one element, each model in all its looks.
+fn join(elements: Vec<Element>, sets: &BTreeMap<String, usize>) -> Vec<Element> {
+    let paths = |v: &Variant| std::iter::once(v.model.clone()).chain(v.same.clone()).chain(v.alike.clone()).collect::<Vec<_>>();
+    // Each set's: the first set it's joined with.
+    let mut to: BTreeMap<String, String> = BTreeMap::new();
+    fn root(to: &BTreeMap<String, String>, s: &str) -> String {
+        let mut s = s.to_string();
+        while let Some(n) = to.get(&s).filter(|n| **n != s) {
+            s = n.clone();
+        }
+        s
+    }
+    let mut of: Vec<Option<String>> = Vec::new();
+    for e in &elements {
+        let mine: BTreeSet<String> = e.variants.iter().flat_map(&paths).filter_map(|p| Some(of_set(&p, sets)?.0)).collect();
+        let first = mine.first().map(|s| root(&to, s));
+        for s in &mine {
+            let (a, b) = (root(&to, s), first.clone().unwrap());
+            let (a, b) = if a < b { (b, a) } else { (a, b) };
+            to.insert(a, b.clone());
+            to.entry(b.clone()).or_insert(b);
+        }
+        of.push(first);
+    }
+    let mut out: Vec<Element> = Vec::new();
+    let mut at: HashMap<String, usize> = HashMap::new();
+    let mut place: HashMap<usize, Vec<((usize, usize), Element)>> = HashMap::new();
+    for (mut e, set) in elements.into_iter().zip(of) {
+        let Some(set) = set.map(|s| root(&to, &s)) else {
+            out.push(e);
+            continue;
+        };
+        // (Each look by the thing it's of: its twin's path, else its own.)
+        let mut order = (usize::MAX, usize::MAX);
+        for v in &mut e.variants {
+            let own = if v.swaps.is_empty() { paths(v) } else { v.alike.clone() };
+            if let Some((base, n, o)) = own.iter().find_map(|p| of_set(p, sets)) {
+                v.set = Some((base, n));
+                order = order.min(o);
+            }
+        }
+        let n = *at.entry(set).or_insert_with(|| {
+            out.push(Element { path: e.path.clone(), variants: Vec::new(), own: Vec::new() });
+            out.len() - 1
+        });
+        place.entry(n).or_default().push((order, e));
+    }
+    for (n, mut list) in place {
+        list.sort_by(|a, b| (a.0, &a.1.path).cmp(&(b.0, &b.1.path)));
+        out[n].path = list[0].1.path.clone();
+        out[n].variants = list.into_iter().flat_map(|(_, e)| e.variants).collect();
     }
     out
 }
@@ -251,13 +327,40 @@ mod tests {
         ];
         let look = |n: &str| Look { name: n.into(), id: 31, texture: format!("{}.blp", n.to_lowercase()) };
         let looks = HashMap::from([("doodads\\tree0.mdx".to_string(), vec![look("Fall"), look("Snow")])]);
-        let e = elements(&models, &HashMap::new(), &looks, &BTreeMap::new(), &|p| Some(p.to_string()));
+        let e = elements(&models, &HashMap::new(), &looks, &BTreeMap::new(), &BTreeMap::new(), &|p| Some(p.to_string()));
         assert_eq!(e.len(), 2);
         let v = &e[1].variants[1];
         assert_eq!((v.model.as_str(), v.portrait.as_deref()), ("units\\v\\v.mdx", Some("units\\v\\v_portrait.mdx")));
         assert_eq!(v.swaps, [("units\\v\\v.blp".to_string(), "units\\v1\\v1.blp".to_string())]);
         assert_eq!(v.alike, ["units\\v1\\v1.mdx", "units\\v1\\v1_portrait.mdx"]);
         assert_eq!(e[0].variants.iter().map(|v| (v.name.as_str(), v.replaced.clone().unwrap().1)).collect::<Vec<_>>(), [("Fall", "fall.blp".to_string()), ("Snow", "snow.blp".to_string())]);
+    }
+
+    /// A tree's variations, its stumps after them, one element; the same
+    /// rock in two tilesets joins their sets; others stay.
+    #[test]
+    fn sets() {
+        let models = [
+            model("D\\Tree0.mdx", "x0", &[]),
+            model("D\\Tree0S.mdx", "x0s", &[]),
+            model("D\\Tree1.mdx", "x1", &[]),
+            model("D\\Tree2.mdx", "x2", &[]),
+            model("D\\RockA0.mdx", "r0", &["a.blp"]),
+            model("D\\RockA1.mdx", "ra", &["a.blp"]),
+            model("D\\RockB0.mdx", "r0", &["b.blp"]),
+            model("D\\RockB1.mdx", "rb", &["b.blp"]),
+        ];
+        let sets = BTreeMap::from([("d\\tree", 2), ("d\\rocka", 2), ("d\\rockb", 2)].map(|(s, n)| (s.to_string(), n)));
+        let e = elements(&models, &HashMap::new(), &HashMap::new(), &BTreeMap::new(), &sets, &|p| Some(p.to_string()));
+        let mut all: Vec<Vec<(&str, Option<&str>)>> = e.iter().map(|e| e.variants.iter().map(|v| (v.same.first().or(v.alike.first()).unwrap_or(&v.model).as_str(), v.set.as_ref().map(|s| s.0.as_str()))).collect()).collect();
+        all.sort();
+        assert_eq!(all, [
+            vec![("d\\rocka0.mdx", Some("d\\rocka")), ("d\\rockb0.mdx", Some("d\\rockb")), ("d\\rocka1.mdx", Some("d\\rocka")), ("d\\rockb1.mdx", Some("d\\rockb"))],
+            vec![("d\\tree0.mdx", Some("d\\tree")), ("d\\tree1.mdx", Some("d\\tree")), ("d\\tree0s.mdx", Some("d\\tree"))],
+            // (More than the table says: by itself.)
+            vec![("d\\tree2.mdx", None)],
+        ]);
+        assert!(e.iter().any(|e| e.own == ["a.blp", "b.blp"]));
     }
 
     #[test]
@@ -280,7 +383,7 @@ mod tests {
         let mut given = BTreeMap::from(["doodads\\gate.mdx", "doodads\\gate45.mdx"].map(|m| (m.to_string(), "doodads\\portraits\\gate_portrait.mdx".to_string())));
         // Its own portrait (the tables say so of some): an element, of no portrait.
         given.insert("units\\c\\c.mdx".into(), "units\\c\\c.mdx".into());
-        let e = elements(&models, &HashMap::new(), &HashMap::new(), &given, &key);
+        let e = elements(&models, &HashMap::new(), &HashMap::new(), &given, &BTreeMap::new(), &key);
         assert_eq!(e.len(), 3);
         assert_eq!(e[2].variants.iter().map(|v| (v.name.as_str(), v.portrait.as_deref())).collect::<Vec<_>>(), [("A", Some("units\\a\\a_portrait.mdx")), ("B", None)]);
         assert_eq!(e[2].variants[1].same, ["units\\c\\c.mdx"]);

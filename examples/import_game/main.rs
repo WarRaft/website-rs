@@ -161,7 +161,7 @@ async fn main() {
             cased.entry(l).or_insert(p);
         }
     }
-    let elements = elements::elements(&models, &infos, &looks, &game_data::portraits(|n| game.read(n)), &|p| keys.get(p).cloned());
+    let elements = elements::elements(&models, &infos, &looks, &game_data::portraits(|n| game.read(n)), &game_data::sets(|n| game.read(n)), &|p| keys.get(p).cloned());
     if plan {
         print_plan(&elements, &infos, &models, &keys);
         for w in wants(&elements, &infos, &models, &keys, &cased).iter().filter(|w| std::env::var("IMPORT_TEXT").is_ok_and(|t| w.path.contains(&t.to_lowercase()))) {
@@ -461,9 +461,18 @@ fn wants(elements: &[elements::Element], infos: &HashMap<String, game_data::Info
         if e.variants.iter().any(|v| infos.get(&v.model).is_some_and(|i| !i.tags.contains("campaign"))) {
             tags.remove("campaign");
         }
-        let title = e.variants[0].name.clone();
+        // (A set's: its first's name without the number, `Rock Chunks 1`.)
+        let bare = |n: &str| n.rsplit_once(' ').filter(|(_, i)| i.parse::<usize>().is_ok()).map(|(t, _)| t.to_string());
+        let set = e.variants.iter().any(|v| v.set.is_some());
+        let title = e.variants.iter().filter(|v| v.set.is_some()).find_map(|v| bare(&v.name)).unwrap_or_else(|| e.variants[0].name.clone());
         let names: Vec<&String> = e.variants.iter().map(|v| &v.name).collect();
         also.retain(|n| !names.contains(&n));
+        if set {
+            // (`Village Tree Wall`, not each of its ten.)
+            let mut seen = std::collections::BTreeSet::from([title.clone()]);
+            seen.extend(names.iter().filter_map(|n| bare(n)));
+            also = also.iter().map(|n| bare(n.split(" (").next().unwrap_or(n)).unwrap_or_else(|| n.clone())).filter(|n| seen.insert(n.clone())).collect();
+        }
         let mut text = head(&title, "model", &paths, &tags);
         // What the files' names don't tell (website-rs README "Elements"):
         // a section for each such thing, all of them when there are several.
@@ -490,6 +499,11 @@ fn wants(elements: &[elements::Element], infos: &HashMap<String, game_data::Info
             }
             for (a, b) in &v.swaps {
                 said.push_str(&format!("{}={}\n", called(a), called(b)));
+            }
+            if let Some((base, n)) = &v.set {
+                // (As the game writes it: one of its files' path, cut.)
+                let of = cased.get(&format!("{base}0.mdx")).map_or(base.as_str(), |p| &p[..base.len()]);
+                said.push_str(&format!("set={of},{n}\n"));
             }
             if e.variants.len() > 1 || said.len() > bare {
                 settings.push(said);
