@@ -331,7 +331,7 @@ pub struct Look {
     pub texture: String,
 }
 
-/// The looks of each model (each variation's; a dead tree's and a stump's
+/// The looks of each model (each variation's; a dead tree's and a lightweight one's
 /// are their tree's), in the table's order, each texture once.
 pub fn looks(read: impl Fn(&str) -> Option<Vec<u8>>) -> HashMap<String, Vec<Look>> {
     let text = |n: &str| read(n).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
@@ -383,7 +383,7 @@ pub fn fill(infos: &mut HashMap<String, Info>, names: &[String]) {
         }
         let last = stem.chars().last().unwrap_or(' ');
         if matches!(last, 'd' | 's') && stem[..stem.len() - 1].ends_with(|c: char| c.is_ascii_digit()) {
-            tried.push((format!("{}.mdx", &stem[..stem.len() - 1]), if last == 'd' { "dead".into() } else { "stump".into() }));
+            tried.push((format!("{}.mdx", &stem[..stem.len() - 1]), if last == 'd' { "dead".into() } else { "lightweight".into() }));
         }
         let found = tried.iter().find_map(|(p, what)| infos.get(p).map(|i| (i.clone(), what.clone())));
         let info = match found {

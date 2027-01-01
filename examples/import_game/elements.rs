@@ -7,7 +7,7 @@
 //! two villagers: the first's model in the other's texture), and the looks
 //! the destructables' table gives one (a tree's seasons: `texFile`).
 //! The variations of one thing of the tables (`numVar`: ten trees of a
-//! wall, their dead ones and stumps) are one element too: a set ([`join`]).
+//! wall, their dead and lightweight ones) are one element too: a set ([`join`]).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -204,7 +204,7 @@ pub fn elements(models: &[Model], infos: &HashMap<String, Info>, looks_of: &Hash
 }
 
 /// The set a path is of, its place there: `lordaerontree3`, `…3d` (dead),
-/// `…3s` (a stump): those living first, each by its number.
+/// `…3s` (its lightweight model): those living first, each by its number.
 fn of_set(path: &str, sets: &BTreeMap<String, usize>) -> Option<(String, usize, (usize, usize))> {
     let p = path.strip_suffix(".mdx")?;
     let (p, kind) = match p.strip_suffix('d').map(|p| (p, 1)).or(p.strip_suffix('s').map(|p| (p, 2))) {
@@ -336,7 +336,7 @@ mod tests {
         assert_eq!(e[0].variants.iter().map(|v| (v.name.as_str(), v.replaced.clone().unwrap().1)).collect::<Vec<_>>(), [("Fall", "fall.blp".to_string()), ("Snow", "snow.blp".to_string())]);
     }
 
-    /// A tree's variations, its stumps after them, one element; the same
+    /// A tree's variations, its lightweight ones after them, one element; the same
     /// rock in two tilesets joins their sets; others stay.
     #[test]
     fn sets() {

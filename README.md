@@ -1029,7 +1029,7 @@ Where "Decided" or "Steps" below say otherwise, what's here is meant.
   of them as one object (model file, variations, the replaceable texture
   of the season shown), each copied by a button; another variation picked
   stays in the same season. The importer finds them in both tables, a
-  tree's dead and stumps with it; the same rocks in several tilesets are
+  tree's dead and lightweight ones with it; the same rocks in several tilesets are
   one post, a look each with its own path.
 - **`<elements>`**: other posts' models shown with the post's own, their
   addresses (or ids), one with a look picked in it (`…?look=2`) that model
