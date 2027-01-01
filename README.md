@@ -1030,7 +1030,7 @@ Where "Decided" or "Steps" below say otherwise, what's here is meant.
   written in the post's `settings.bni`, which is edited there too.
 - **The card** (model-card.mjs): the viewer first, model or portrait with
   the look kept; under it the recolours of the one shown (the looks one
-  post has of one model), a small picture each; the looks whole, folded,
+  post has of one model), a small picture each; the looks whole,
   a model's recolours one tile with how many (the post's own, those of its
   `<elements>`, other posts' of the model, `looks`, the textures that
   `<replaces>` one of its); then the textures by places,

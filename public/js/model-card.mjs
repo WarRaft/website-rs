@@ -1,7 +1,7 @@
 // A model's card in its post (README "Asset store", "Elements"): the
 // model or its portrait in the viewer, under it its recolours (the looks
 // one post has of one model: a small picture each), then the looks whole,
-// folded, a model's recolours one tile of them (its own elements, the
+// a model's recolours one tile of them (its own elements, the
 // skins of others' posts: a post's element of this model, a texture that
 // `<replaces>` one of its), then the textures, picked one by one. What's shown is in the address (`?look=`, the
 // viewer's `?skin=`); a look put together by hand may be made a post.
@@ -64,12 +64,18 @@ export function grouped(looks) {
     return [...groups.values()].map(list => ({name: shared(list.map(l => l.name)), looks: list}))
 }
 
-/** What the names begin with, whole words of it; nothing shared: the first. */
+/**
+ * What the names begin with, whole words of it, to where they part ("Shield
+ * A2, red", "Shield A2, red fist": "Shield A2"); nothing shared: the first.
+ */
 export function shared(names) {
     const [first, ...rest] = names.map(n => n.split(/\s+/))
     let n = 0
     const bare = w => w?.replace(/[,;:.(–—-]+$/, '')
     while (n < first.length && rest.every(r => bare(r[n]) === bare(first[n]))) n++
+    // (Names all the same are it whole.)
+    const part = first.slice(0, n).findLastIndex(w => /[,;:]$/.test(w))
+    if (part >= 0 && new Set(names).size > 1) n = part + 1
     return first.slice(0, n).join(' ').replace(/[\s,;:.(–—-]+$/, '') || names[0]
 }
 
@@ -98,15 +104,13 @@ export function modelCard(p) {
     const groups = grouped(looks)
     // The recolours of the one shown, each its picture; its name after them.
     const colors = h('div.recolors', {hidden: true})
-    // Folded, till opened by hand: then so on every post (kept).
-    const fold = groups.length > 1 ? h('details.asset-links.looks', localStorage.getItem('looks-open') ? {open: true} : {}, h('summary.text-muted', {}, tr('Образы ({n})', {n: groups.length})), tiles) : null
-    fold?.addEventListener('toggle', () => fold.open ? localStorage.setItem('looks-open', '1') : localStorage.removeItem('looks-open'))
-    // (What can be made of a look is at the end of the fold's own line:
+    const all = groups.length > 1 ? h('section.asset-links.looks', {}, h('h3.text-muted', {}, tr('Образы ({n})', {n: groups.length})), tiles) : null
+    // (What can be made of a look is at the end of their heading's line:
     // the tiles don't move from under the pointer as they're tried.)
     // The model's shown now (its portrait's, that): its preview made again.
     const remake = h('div')
     let remakes = null
-    const under = h('div', {}, colors, remake, h(`div${fold ? '.looks-under' : ''}`, {}, fold, made))
+    const under = h('div', {}, colors, remake, h(`div${all ? '.looks-under' : ''}`, {}, all, made))
     // Both made and moved anew as one is picked: what was in hand (the
     // keyboard's) is the one picked after.
     const holding = change => {
