@@ -104,6 +104,26 @@ export function dressedIn(all, said) {
     return all.map(k => k.looks.find(l => ids.includes(l.id))).filter(Boolean)
 }
 
+/** The kinds of things the post `p`'s unit wears at once (a wardrobe); one or none: it has no such. */
+function wardrobeOf(p, whole = looksOf(p).filter(l => !l.swaps.length)) {
+    return p.carrier != null || (p.tags ?? []).some(t => (t.id ?? t) === 'attachment') ? kinds(whole) : []
+}
+
+/** Whether the post's things are worn together: each row has its own buttons for VS Code then. */
+export const isWardrobe = p => wardrobeOf(p).length > 1
+
+/**
+ * The extension's link: the post `p`'s look opened in VS Code (`what`
+ * `open`) or put in a project's map (`add`), with the textures picked
+ * (src/for_map.rs).
+ */
+export function codeLink(what, p, look, skin) {
+    const q = new URLSearchParams({site: location.origin, post: p.id})
+    if (look) q.set('look', look)
+    if (skin) q.set('skin', skin)
+    return `vscode://WarRaft.wc3/${what}?${q}`
+}
+
 /** Where an attachment is when nobody says. */
 const HAND = 'hand right'
 /** Of an attachment by itself (`?on=`). */
@@ -135,7 +155,7 @@ export function modelCard(p) {
     let [on, point] = [q.get('on') ?? '', q.get('at') ?? '']
     const attached = p.carrier != null || attachment
     // A wardrobe: what there is to wear, what's worn (the address', else its author's).
-    const wardrobe = attached ? kinds(whole) : []
+    const wardrobe = wardrobeOf(p, whole)
     const kit = wardrobe.length > 1
     const its = new URLSearchParams((p.carrier ?? '').split('?')[1] ?? '').get('wear')
     let wearing = kit ? dressedIn(wardrobe, q.get('wear') ?? its) : []
@@ -239,6 +259,14 @@ export function modelCard(p) {
         const back = carried.querySelector('.icon-button')
         if (back) back.disabled = false
     }
+    /** A row's buttons: what's worn of it, that one thing, in the map or in VS Code. */
+    const taken = l => h('div.wardrobe-take', {}, ...[['add', 'download', 'В карту'], ['open', 'code', 'Открыть в VS Code']].map(([what, pic, said]) => {
+        const name = l ? `${tr(said)}: ${l.name}` : tr(said)
+        // (Its file's access closed: nothing to give.)
+        if (!l || l.closed || shut.has(l.model)) return h('button.icon-button.small', {type: 'button', disabled: true, 'aria-label': name}, icon(pic))
+        const link = () => codeLink(what, p, l.id, new URLSearchParams(location.search).get('skin'))
+        return h('a.icon-button.small', {href: link(), 'aria-label': name, 'data-tip': name, onclick: e => { e.currentTarget.href = link() }}, icon(pic))
+    }))
     /** The rows of what there is to wear: a kind and its point, its things, those worn marked. */
     const dressed = () => {
         if (!kit) return
@@ -251,7 +279,8 @@ export function modelCard(p) {
                     const pic = l.still ?? l.skin ?? l.picture
                     return h(`button.recolor${l === now ? '.chosen' : ''}`, {type: 'button', 'data-look': l.id, 'aria-pressed': String(l === now), 'aria-label': l.name, 'data-tip': [l.name, l.author].filter(Boolean).join(' · '), onclick: () => put(k, l)},
                         pic ? h('img', {src: pic, alt: '', loading: 'lazy'}) : icon('model'))
-                })))
+                })),
+                taken(now))
         }))
         if (held) rows.querySelector(`[data-look="${held}"]`)?.focus({preventScroll: true})
     }

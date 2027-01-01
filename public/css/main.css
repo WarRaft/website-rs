@@ -4054,9 +4054,20 @@ button.chip {
 
 .wardrobe-row {
     display: grid;
-    grid-template-columns: minmax(110px, 150px) 1fr;
+    grid-template-columns: minmax(110px, 150px) 1fr auto;
     align-items: center;
     gap: 8px;
+}
+
+/* What's worn of the row: in the map, in VS Code. */
+.wardrobe-take {
+    display: flex;
+    gap: 4px;
+}
+
+/* (Nothing worn of it: nothing to take.) */
+.wardrobe-take > :disabled {
+    opacity: 0.3;
 }
 
 .wardrobe-kind {
@@ -4070,8 +4081,13 @@ button.chip {
 
 @media (max-width: 600px) {
     .wardrobe-row {
-        grid-template-columns: 1fr;
+        grid-template-columns: 1fr auto;
         gap: 4px;
+    }
+
+    .wardrobe-row > .recolors-list {
+        grid-row: 2;
+        grid-column: 1 / -1;
     }
 }
 

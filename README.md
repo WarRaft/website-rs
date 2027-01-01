@@ -1555,14 +1555,18 @@ hash=5d20…
   sections (`{text, name}`): the model with its portrait, its icon as a
   texture, an emitter's model as a section of its own, a set in place of
   the game's textures (`[texture]` with `ingame=`), a texture alone. Its
-  `model` is the same for "Open in VS Code" (`vscode://WarRaft.wc3/open`,
+  `at` is the point an attachment says it's worn at (`at=` in `<model>`):
+  such a thing is called by its own name, without the post's title, and
+  the extension's "Copy for Code" gives the line that puts it on a unit.
+  Its `model` is the same for "Open in VS Code" (`vscode://WarRaft.wc3/open`,
   with the same `look` and `skin`): every texture worn, by its place, the
   extension writes them in the model it opens.
 - **`GET /api/assets/<key>`** (assets.rs `serve`): the asset as it's
   kept, a model without paths; the game's 403. Kept by browsers for ever.
 - **"To my map"** on a model's and a texture's post:
   `vscode://WarRaft.wc3/add?site=&post=&look=&skin=`, the look picked on
-  the page.
+  the page. A wardrobe has both buttons at each row instead: the one
+  thing worn of it.
 
 - **Downloaded where they're played**: the launcher's lobby after the
   map (the player ready once they're here), the launcher's game for a map

@@ -14,7 +14,7 @@ import {source} from '../code.mjs'
 import {parse, plain} from '../md.mjs'
 import {diffView} from './history.mjs'
 import {bookShown, bookHidden} from '../book.mjs'
-import {modelCard} from '../model-card.mjs'
+import {isWardrobe, modelCard} from '../model-card.mjs'
 import {packPanel, isPacked, saidIn} from '../pack.mjs'
 import {uploader, dropped} from '../uploader.mjs'
 import {elementsPanel, withElement} from '../elements.mjs'
@@ -453,6 +453,8 @@ export function replacing(p) {
  */
 function openInCode(p) {
     if (!p.others?.length && !p.tags.some(t => t.id === 'model' || t.id === 'texture')) return null
+    // Things worn together: one of them is taken, by its row's buttons (model-card.mjs).
+    if (isWardrobe(p)) return null
     // Its assets closed (src/closed.rs): nothing to open or put in a map.
     if ((p.files ?? []).some(f => f.asset && f.closed)) return null
     const q = new URLSearchParams({site: location.origin, post: p.id})

@@ -4,7 +4,8 @@
 //! sections of a map's `assets.bni` (wc3-build `assets`: its form):
 //! `{text, name}`, and the model as it's worn, for its viewer in VS Code:
 //! `model` `{key, gamepath, worn: [{slot, key, gamepath}]}` (`gamepath`: the
-//! game's, else null). Nothing that a post edited later would change.
+//! game's, else null). `at`: the point it's worn at, if it says one (an
+//! attachment's; else null). Nothing that a post edited later would change.
 //!
 //! - A model of the store's says every texture; one of the game's
 //!   (`ingame=`) only those that aren't as the game has them.
@@ -46,7 +47,9 @@ pub async fn of_post(req: &Req, id: &str) -> Reply {
         return Reply::error(404, "no model and no texture of the store in this post");
     };
     let skin = crate::packs::skin_of(&q("skin").unwrap_or_default());
-    let name = named(b.name.as_deref(), p.get_str("title").unwrap_or("")).unwrap_or_else(|| b.keys().first().map_or("Asset".into(), |k| k[..8].into()));
+    // (A wardrobe's thing is called by its own name: "Steel helm T1" says it all.)
+    let title = if b.at.is_some() && b.name.is_some() { "" } else { p.get_str("title").unwrap_or("") };
+    let name = named(b.name.as_deref(), title).unwrap_or_else(|| b.keys().first().map_or("Asset".into(), |k| k[..8].into()));
     let mut out: Vec<Asset> = Vec::new();
     let mut whole = json!(null);
     if let Some((key, slots)) = crate::elements::dressed(&b, false).await {
@@ -81,7 +84,7 @@ pub async fn of_post(req: &Req, id: &str) -> Reply {
         out.push(texture(k, &name));
     }
     let text = out.iter().map(Asset::text).collect::<Vec<_>>().join("\n");
-    Reply::json(200, json!({ "text": text, "name": name, "model": whole }).to_string())
+    Reply::json(200, json!({ "text": text, "name": name, "model": whole, "at": b.at }).to_string())
 }
 
 /// The textures of `slots`, those picked in `skin` in their place.
