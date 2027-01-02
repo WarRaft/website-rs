@@ -60,11 +60,18 @@ vec3 lamps(vec3 n, vec3 at, vec2 home) {
     }
     return sum;
 }
+// A normal made 1 long. One of zeros (some models have them) stays zeros, lit
+// by the ambient alone, as in the game: normalize() of it is no number, the
+// surface black.
+vec3 unit(vec3 n) {
+    float d = dot(n, n);
+    return d > 1e-12 ? n * inversesqrt(d) : vec3(0.0);
+}
 // The light on a surface at \`at\` (the view's units) of normal n, of what
 // stands at \`home\`: the ambient, the sun's, the lamps'; without a day and
 // night model, the view's own light (own) for the first two.
 vec3 lit(vec3 c, vec3 n, float own, vec3 at, vec2 home) {
-    n = normalize(n);
+    n = unit(n);
     if (!u_daylight) return c * (own + lamps(n, at, home));
     // No more than 1, as Direct3D's fixed lighting keeps it.
     return c * min(u_ambient + u_diffuse * max(dot(-u_sun, n), 0.0) + lamps(n, at, home), 1.0);

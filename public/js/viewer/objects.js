@@ -249,7 +249,7 @@ void main() {
         if (dot(v_tangent.xyz, v_tangent.xyz) > 1e-4) {
             vec2 xy = texture(u_normalMap, v_uv).xy * 2.0 - 1.0;
             vec3 tn = vec3(xy, sqrt(max(0.0, 1.0 - dot(xy, xy))));
-            vec3 N = normalize(v_normal);
+            vec3 N = unit(v_normal);
             vec3 T = normalize(v_tangent.xyz - N * dot(N, v_tangent.xyz));
             vec3 B = cross(N, T) * (v_tangent.w < 0.0 ? -1.0 : 1.0);
             n = T * tn.x + B * tn.y + N * tn.z;
@@ -260,14 +260,14 @@ void main() {
     if (u_headlight && !gl_FrontFacing) n = -n;
     if (!u_unshaded) {
         vec3 base = color.rgb;
-        color.rgb = lit(color.rgb, n, clamp((dot(-u_light, normalize(n)) + 1.0) * 0.5, 0.0, 1.0) * 1.2, v_at, v_home);
+        color.rgb = lit(color.rgb, n, clamp((dot(-u_light, unit(n)) + 1.0) * 0.5, 0.0, 1.0) * 1.2, v_at, v_home);
         if (u_hd) {
             // The highlight as Retera's Model Studio draws it: about the
             // half vector, as strong as the surface is smooth (G) and
             // metal (B), its colour the reflections' (an environment map
             // at the pixel's place on the screen) or, the rougher, the
             // surface's.
-            vec3 N = normalize(n);
+            vec3 N = unit(n);
             vec3 H = normalize(-u_light + normalize(v_view));
             float spec = pow(max(dot(N, H) * 0.5 + 0.5, 0.0), 32.0);
             vec3 sky = clamp(0.2 + 2.0 * texture(u_reflections, gl_FragCoord.xy / u_viewport * vec2(1.0, -1.0)).rgb, 0.0, 1.0);
