@@ -128,6 +128,28 @@ const PLACES_MAX: usize = 16;
 /// `seq` of a model's first Portrait animation.
 const PORTRAIT: i64 = -2;
 
+/// Which of a cinematic's cameras films the frames `start..=end`: of
+/// several (`keys`: each one's tracks' frames) the one with the most keys
+/// there (the Arthas and Illidan fight has one a scene; one of them goes on
+/// into the next ones). None of a lone one: a portrait's, or what an artist
+/// left.
+fn films(keys: &[Vec<i32>], start: u32, end: u32) -> Option<usize> {
+    let within = |k: &Vec<i32>| k.iter().filter(|f| (i64::from(start)..=i64::from(end)).contains(&i64::from(**f))).count();
+    (keys.len() > 1).then(|| keys.iter().map(within).enumerate().max_by_key(|(i, n)| (*n, std::cmp::Reverse(*i))))?.filter(|(_, n)| *n > 0).map(|(i, _)| i)
+}
+
+/// The scene's own camera while `shown` (its one animation) plays: `{fov,
+/// fps, rows: [[eye, target, roll]…]}`, a row a frame baked.
+fn scene(shown: &mdx_rs::Model) -> Option<Value> {
+    use mdx_rs::view::anim;
+    let keys: Vec<Vec<i32>> = shown.camera_tracks().iter().map(|t| [&t.position, &t.target].into_iter().flatten().flat_map(|t| t.keys.iter().map(|k| k.frame)).collect()).collect();
+    let tl = anim::Timeline::of_rate(shown, RATE);
+    let i = films(&keys, tl.start, tl.end)?;
+    let round = |v: f32| (f64::from(v) * 1000.0).round() / 1000.0;
+    let rows: Vec<Vec<f64>> = anim::camera(shown, &tl, i)?.iter().map(|c| c.position.iter().chain(&c.target).chain([&c.roll]).map(|v| round(*v)).collect()).collect();
+    Some(json!({ "fov": shown.cameras().get(i)?.field_of_view, "fps": tl.fps(), "rows": rows }))
+}
+
 /// The model drawn at its animation `seq` (-1: its Stand, else its
 /// first; [`PORTRAIT`], if it has one): the JSON's start (its animations, which is shown), the
 /// textures' paths in their order, the `OBJECTS` body. Its attachment
@@ -179,7 +201,7 @@ fn made(bytes: &[u8], seq: i64, at: Option<&str>, replaceable: &[(u32, String)])
     });
     let places = at.filter(|a| a.contains(';')).map(|a| a.split(';').take(PLACES_MAX).map(place).collect::<Vec<_>>());
     let at = at.filter(|_| places.is_none()).and_then(place);
-    Ok((json!({ "sequences": sequences, "sequence": chosen, "camera": camera, "points": points, "at": at, "places": places }), paths, objects))
+    Ok((json!({ "sequences": sequences, "sequence": chosen, "camera": camera, "scene": scene(&shown), "points": points, "at": at, "places": places }), paths, objects))
 }
 
 /// What the model is asked dressed in: `file=<id>` an upload of it,
@@ -247,4 +269,21 @@ async fn textures(paths: &[String], named: &HashMap<String, String>, skin: &Hash
         out.push(v);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::films;
+
+    #[test]
+    fn a_scenes_camera_is_the_one_with_most_keys_in_it() {
+        // The first goes on into the second's scene.
+        let keys = [vec![100, 200, 300, 1100], vec![1000, 1100, 1200], vec![]];
+        assert_eq!(films(&keys, 100, 900), Some(0));
+        assert_eq!(films(&keys, 1000, 1900), Some(1));
+        assert_eq!(films(&keys, 2000, 2900), None);
+        // As many: the first. A lone one: none.
+        assert_eq!(films(&[vec![1], vec![1]], 0, 5), Some(0));
+        assert_eq!(films(&[vec![1, 2, 3]], 0, 5), None);
+    }
 }

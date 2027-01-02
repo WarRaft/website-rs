@@ -3933,6 +3933,10 @@ button.chip {
     flex-wrap: wrap;
 }
 
+.viewer-bar > [hidden] {
+    display: none;
+}
+
 /* The player's colour (team.mjs): its button, the game's colours, any other. */
 .team-swatch,
 .team-colour {

@@ -148,19 +148,21 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
     // The animations: a list beside the model, the one shown marked.
     const sequence = h('div.viewer-sequences', {role: 'listbox', 'aria-label': tr('Анимация')})
     const play = h('button.icon-button.small', {type: 'button', 'aria-label': tr('Пауза'), 'data-tip': tr('Пауза')}, icon('pause'))
+    // (A cinematic's: through the scene's own camera, or freely.)
+    const film = h('button.icon-button.small', {type: 'button', hidden: true, onclick: () => through(!state.film)}, icon('camera'))
     const colour = small ? null : teamPicker(() => {
         el.paint()
         onTeam?.()
     })
     const slots = h('div.viewer-slots')
-    const el = small ? stage : h('section.viewer', {}, h('div.viewer-main', {}, stage, h('div.viewer-side', {}, corner, h('div.viewer-bar', {}, play, colour, status), sequence)), under, slots)
+    const el = small ? stage : h('section.viewer', {}, h('div.viewer-main', {}, stage, h('div.viewer-side', {}, corner, h('div.viewer-bar', {}, play, film, colour, status), sequence)), under, slots)
     const gl = canvas.getContext('webgl2', {antialias: true, premultipliedAlpha: false, alpha: false})
     if (!gl) {
         status.textContent = tr('Браузер не рисует WebGL 2: только превью.')
         return el
     }
     // From the front (a model faces +X), a little to its left, above.
-    const state = {yaw: 0.35 + (on ? 0 : aside) * Math.PI / 180, pitch: 0.25, distance: 300, about: [0, 0, 0], pan: [0, 0], start: performance.now(), paused: 0, playing: true, seq: -1, info: null, visible: false, frame: 0, diagonal: 0, worn: []}
+    const state = {yaw: 0.35 + (on ? 0 : aside) * Math.PI / 180, pitch: 0.25, distance: 300, about: [0, 0, 0], pan: [0, 0], start: performance.now(), paused: 0, playing: true, seq: -1, info: null, visible: false, frame: 0, diagonal: 0, worn: [], film: true}
     let picked = skins()
 
     /** Where the server put the models of `msg` (one, in red's colour), in the colour picked. */
@@ -186,17 +188,56 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
         state.distance = Math.max(hgt / 2 / tan, across / 2 / (tan * aspect)) * 1.15 + across / 2
     }
 
+    /** Looked at through the scene's own camera (`on`), or freely: by its button. */
+    const through = on => {
+        state.film = on
+        const says = tr(on ? 'Свободный обзор' : 'Камера сцены')
+        film.setAttribute('aria-label', says)
+        film.dataset.tip = says
+        film.setAttribute('aria-pressed', String(on))
+        if (!on) home()
+    }
+
+    through(true)
+
+    /** Seconds the animation's played. */
+    const now = () => (state.playing ? performance.now() - state.start : state.paused) / 1000
+
+    /** The scene's camera `seconds` in, between its frames: `{eye, target, roll, fov}`; null when it's looked at freely or has none. */
+    const filmed = seconds => {
+        const s = state.film && !state.under && state.shown?.scene
+        if (!s) return null
+        const n = s.rows.length, f = seconds * s.fps, i = Math.floor(f)
+        // (Its last frame held: not on the way back to its first.)
+        const a = s.rows[i % n], b = s.rows[Math.min(i % n + 1, n - 1)]
+        const v = a.map((x, k) => x + (b[k] - x) * (f - i))
+        return {eye: v.slice(0, 3), target: v.slice(3, 6), roll: v[6], fov: s.fov}
+    }
+
+    /** Looked at freely from where the scene's camera is now. */
+    const letGo = () => {
+        const c = filmed(now())
+        if (!c) return
+        through(false)
+        lookFrom(c.eye, c.target)
+        state.diagonal = c.fov
+    }
+
+    const lookFrom = (eye, target) => {
+        const v = eye.map((p, k) => p - target[k])
+        state.about = [...target]
+        state.pan = [0, 0]
+        state.distance = Math.max(1, Math.hypot(...v))
+        state.yaw = Math.atan2(v[1], v[0])
+        state.pitch = Math.asin(v[2] / state.distance)
+    }
+
     /** Where it's looked at from first: a portrait's own camera, else framed. */
     const home = () => {
         const c = state.portrait && state.shown?.camera
         state.diagonal = c ? c.fov || Math.PI / 4 : 0
         if (!c) return state.bounds && frame(...state.bounds)
-        const v = c.position.map((p, k) => p - c.target[k])
-        state.about = [...c.target]
-        state.pan = [0, 0]
-        state.distance = Math.max(1, Math.hypot(...v))
-        state.yaw = Math.atan2(v[1], v[0])
-        state.pitch = Math.asin(v[2] / state.distance)
+        lookFrom(c.position, c.target)
     }
 
     const marked = () => [...sequence.children].forEach((b, i) => {
@@ -300,6 +341,7 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
             onPoints?.(under.info.points, under.info.at?.point ?? null)
         }
         state.worn = its.map((t, i) => ({...t, at: under ? under.info.places ? under.info.places[i] : under.info.at : null}))
+        film.hidden = !(under ?? its[0]).info.scene || !!under
         if (colour) colour.hidden = ![...its, ...under ? [under] : []].some(t => teamed(t.msg))
         // Their textures, each once.
         const info = its.length === 1 ? its[0].info : {...its[0]?.info, textures: [...new Map(its.flatMap(t => t.info.textures).map(t => [t.key ?? t.path, t])).values()]}
@@ -414,11 +456,12 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
         if (!held.has(e.pointerId)) return
         const was = middle()
         held.set(e.pointerId, {x: e.clientX, y: e.clientY})
-        const now = middle()
-        const [dx, dy] = [0, 1].map(k => now.at[k] - was.at[k])
+        const is = middle()
+        const [dx, dy] = [0, 1].map(k => is.at[k] - was.at[k])
+        if (dx || dy) letGo()
         if (held.size > 1) {
             move(dx, dy)
-            if (was.wide && now.wide) state.distance = Math.max(1, state.distance * was.wide / now.wide)
+            if (was.wide && is.wide) state.distance = Math.max(1, state.distance * was.wide / is.wide)
         } else if (moving) move(dx, dy)
         else {
             state.yaw -= dx * 0.01
@@ -430,10 +473,12 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
     canvas.addEventListener('contextmenu', e => e.preventDefault())
     if (!small) canvas.addEventListener('wheel', e => {
         e.preventDefault()
+        letGo()
         state.distance = Math.max(1, state.distance * Math.exp(e.deltaY * 0.001))
     }, {passive: false})
     if (!small) canvas.addEventListener('dblclick', () => {
-        home()
+        if (state.shown?.scene && !state.under) through(true)
+        else home()
     })
 
     let there = false
@@ -455,23 +500,31 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
         const bg = rgb(getComputedStyle(stage).backgroundColor)
         gl.clearColor(bg[0], bg[1], bg[2], 1)
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
-        const {yaw, pitch, distance} = state
-        const target = EditorObjects.aim(state)
-        const eye = [target[0] + Math.cos(pitch) * Math.cos(yaw) * distance, target[1] + Math.cos(pitch) * Math.sin(yaw) * distance, target[2] + Math.sin(pitch) * distance]
+        const seconds = now()
+        const shot = filmed(seconds)
+        const {yaw, pitch} = state
+        const target = shot?.target ?? EditorObjects.aim(state)
+        const eye = shot?.eye ?? [target[0] + Math.cos(pitch) * Math.cos(yaw) * state.distance, target[1] + Math.cos(pitch) * Math.sin(yaw) * state.distance, target[2] + Math.sin(pitch) * state.distance]
         const view = target.map((v, i) => v - eye[i])
         const l = Math.hypot(...view) || 1
+        const distance = l
         const forward = view.map(v => v / l)
         const rr = [forward[1], -forward[0], 0]
         const rl = Math.hypot(...rr) || 1
-        const right = rr.map(v => v / rl)
-        const up = [right[1] * forward[2] - right[2] * forward[1], right[2] * forward[0] - right[0] * forward[2], right[0] * forward[1] - right[1] * forward[0]]
+        const x = rr.map(v => v / rl)
+        const y = [x[1] * forward[2] - x[2] * forward[1], x[2] * forward[0] - x[0] * forward[2], x[0] * forward[1] - x[1] * forward[0]]
+        const [c, s] = [Math.cos(shot?.roll ?? 0), Math.sin(shot?.roll ?? 0)]
+        const right = x.map((v, k) => v * c + y[k] * s)
+        const up = y.map((v, k) => v * c - x[k] * s)
         const {mat4} = EditorCamera
         const aspect = canvas.clientWidth / Math.max(canvas.clientHeight, 1)
         // (A model's camera says its field over the view's diagonal, as the game takes it.)
-        const fov = state.diagonal ? state.diagonal / Math.hypot(1, aspect) : Math.PI / 3
-        const projection = mat4.perspective(fov, aspect, Math.max(distance / 1000, 0.1), distance * 20 + 1000)
-        const mvp = mat4.multiply(projection, mat4.lookAt(eye, target, [0, 0, 1]))
-        const seconds = (state.playing ? performance.now() - state.start : state.paused) / 1000
+        const diagonal = shot?.fov ?? state.diagonal
+        const fov = diagonal ? diagonal / Math.hypot(1, aspect) : Math.PI / 3
+        // (From inside a scene all of it is in sight, its sky too.)
+        const across = state.shown?.scene && state.bounds ? Math.hypot(...state.bounds[1].map((v, k) => v - state.bounds[0][k])) : 0
+        const projection = mat4.perspective(fov, aspect, across ? Math.max(distance / 1000, 1) : Math.max(distance / 1000, 0.1), distance * 20 + 1000 + across * 2)
+        const mvp = mat4.multiply(projection, mat4.lookAt(eye, target, up))
         const camera = {right, up, forward, view: forward, eye, light: EditorObjects.headlight({forward, right, up})}
         if (state.under) {
             state.under.draw(mvp, seconds, camera, null, 12)

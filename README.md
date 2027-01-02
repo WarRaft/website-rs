@@ -1317,7 +1317,11 @@ mended: kept, not shown, proposed).
   the right button, Shift or two fingers move it over the view (it still turns
   about itself), wheel or pinch nears, double click frames it; the choice in
   `?skin=<key>~<variant's key>,…`; the player's colour, where the model
-  has some: the game's twelve or any, `?team=<rrggbb>`, team.mjs). The renderer is public/js/viewer/:
+  has some: the game's twelve or any, `?team=<rrggbb>`, team.mjs). A cinematic (several
+  cameras: of the game's models only the Arthas and Illidan fight) is seen
+  through the scene's own one, the one with the most keys in the animation
+  (`scene` in `/view`, a row a frame); a drag or the wheel looks freely from
+  there, its button the whole of it, a double click the camera again. The renderer is public/js/viewer/:
   the extension's webview/editor files copied by `viewer-sync.sh`,
   never edited here. The pictures are taken with their colour as it is
   where the alpha is low (`createImageBitmap`, `premultiplyAlpha: 'none'`;
