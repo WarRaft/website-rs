@@ -8,8 +8,8 @@
 //! their profiles. Kept is what names them, never a link: a Hive Workshop
 //! member's number (from any of its links, `…/members/johnwar.264426/`,
 //! `…/members/264426/`), XGM's name (`xgm.guru/user/<name>`), an e-mail
-//! (to write to them: no sign-up anywhere), this site's user (their
-//! Discord id: names change). Links are made from it when shown, so a
+//! (to write to them: no sign-up anywhere), their own site (a studio's:
+//! its address as it is), this site's user (their Discord id: names change). Links are made from it when shown, so a
 //! site changing its links changes nothing here.
 //!
 //! The table is edited apart from posts (`PUT /api/authors/<name>`): by
@@ -56,11 +56,26 @@ pub fn hive(s: &str) -> Option<i64> {
 pub fn xgm(s: &str) -> Option<String> {
     let s = s.trim();
     let name = match s.find("xgm.guru/user/") {
-        Some(at) => s[at + "xgm.guru/user/".len()..].split(['/', '?', '#']).next()?,
+        // (As the link has it: `+` a space, others percent-encoded.)
+        Some(at) => return xgm_name(&from_path(&s[at + "xgm.guru/user/".len()..].split(['/', '?', '#']).next()?.replace('+', " "))),
         None if !s.contains(['/', ' ']) => s,
         None => return None,
     };
+    xgm_name(name)
+}
+
+fn xgm_name(name: &str) -> Option<String> {
     (!name.is_empty() && name.chars().count() <= 64).then(|| name.to_string())
+}
+
+/// Their own site: its address (http, https; none said: https).
+pub fn site(s: &str) -> Option<String> {
+    let s = s.trim();
+    let s = if s.contains("://") { s.to_string() } else { format!("https://{s}") };
+    let rest = s.strip_prefix("https://").or_else(|| s.strip_prefix("http://"))?;
+    let host = rest.split(['/', '?', '#']).next()?;
+    let ok = host.contains('.') && !host.starts_with('.') && !host.ends_with('.') && host.chars().all(|c| c.is_alphanumeric() || ".-:".contains(c));
+    (ok && s.len() <= 200 && !s.contains(|c: char| c.is_whitespace() || c.is_control() || "\"<>".contains(c))).then_some(s)
 }
 
 /// An e-mail (`mailto:` taken off), lowercased.
@@ -131,6 +146,7 @@ fn json(name: &str, a: Option<&Document>, posts: u64) -> Value {
         "hive": a.and_then(|a| a.get_i64("hive").ok()).map(|n| format!("https://www.hiveworkshop.com/members/{n}/")),
         "xgm": get("xgm").map(|x| format!("https://xgm.guru/user/{}", form_urlencoded::byte_serialize(x.as_bytes()).collect::<String>())),
         "email": get("email"),
+        "site": get("site"),
         // This site's user: their page (by the id: names change).
         "user": get("user"),
         "linked": a.is_some(),
@@ -259,10 +275,12 @@ struct Edit {
     #[serde(default)]
     email: String,
     #[serde(default)]
+    site: String,
+    #[serde(default)]
     user: String,
 }
 
-/// PUT /api/authors/<name> (JSON `{name, names, hive, xgm, email, user}`;
+/// PUT /api/authors/<name> (JSON `{name, names, hive, xgm, email, site, user}`;
 /// profiles as links or as themselves, empty: none): the record of the
 /// author by that name made or changed. Its names may not be another's.
 pub async fn edit(req: &Req, name: &str) -> Reply {
@@ -317,6 +335,9 @@ pub async fn edit(req: &Req, name: &str) -> Reply {
     if let Err(r) = field("email", &e.email, email(&e.email).map(Bson::String), &mut set, &mut unset) {
         return r;
     }
+    if let Err(r) = field("site", &e.site, site(&e.site).map(Bson::String), &mut set, &mut unset) {
+        return r;
+    }
     // Who they are on this site: only the right sets it (a user can't make
     // themselves someone).
     if me.can(Right::Authors) {
@@ -353,7 +374,7 @@ pub async fn edit(req: &Req, name: &str) -> Reply {
 pub async fn indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
     let c = db.collection::<Document>("author");
     let unique = |k: &str| mongodb::options::IndexOptions::builder().unique(true).partial_filter_expression(doc! { k: { "$exists": true } }).build();
-    for k in ["keys", "hive", "xgm", "email", "user"] {
+    for k in ["keys", "hive", "xgm", "email", "site", "user"] {
         c.create_index(mongodb::IndexModel::builder().keys(doc! { k: 1 }).options(unique(k)).build()).await?;
     }
     let posts = db.collection::<Document>("post");
@@ -375,6 +396,13 @@ mod tests {
         assert_eq!(hive("264426"), Some(264426));
         assert_eq!(xgm("https://xgm.guru/user/nazarpunk"), Some("nazarpunk".into()));
         assert_eq!(xgm("nazarpunk"), Some("nazarpunk".into()));
+        assert_eq!(xgm("https://xgm.guru/user/%D0%9C%D0%B5%D0%B4%D0%B2%D0%B5%D0%B4%D1%8C"), Some("Медведь".into()));
+        assert_eq!(xgm("https://xgm.guru/user/Relic+Entertainment"), Some("Relic Entertainment".into()));
+        assert_eq!(site("www.relic.com").as_deref(), Some("https://www.relic.com"));
+        assert_eq!(site(" https://www.blizzard.com/ ").as_deref(), Some("https://www.blizzard.com/"));
+        for bad in ["", "blizzard", "javascript://a.b", "ftp://a.b", "https://a.b/ c", "https://a.b/\">", "https://me@a.b/"] {
+            assert_eq!(site(bad), None, "{bad}");
+        }
         assert_eq!(email("mailto:John@Example.com"), Some("john@example.com".into()));
         assert_eq!(email("@nazarpunk"), None);
         assert_eq!(site_user("@NazarPunk").as_deref(), Some("name:nazarpunk"));

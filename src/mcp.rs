@@ -186,14 +186,15 @@ fn write_tools() -> Value {
         {
             "name": "edit_author",
             "title": "Make or change an author's record on WarRaft",
-            "description": "Who an author is (the right authors: whoami's rights, or the author themselves): the name shown, the other names posts give them, and their profiles: a Hive Workshop member (its link or number), an XGM name, an e-mail to write to. What's left out stays as it is; an empty string takes a profile away. Made if there's none (a name posts give is an author all the same; the record says who that is).",
+            "description": "Who an author is (the right authors: whoami's rights, or the author themselves): the name shown, the other names posts give them, and their profiles: a Hive Workshop member (its link or number), an XGM name, their own site (a studio's), an e-mail to write to. What's left out stays as it is; an empty string takes a profile away. Made if there's none (a name posts give is an author all the same; the record says who that is).",
             "inputSchema": { "type": "object", "properties": {
                 "name": { "type": "string", "description": "Any of the author's names (the record's, or one posts give)" },
                 "shown": { "type": "string", "description": "The name to show (default: as it is, else `name`)" },
                 "names": { "type": "array", "items": { "type": "string" }, "description": "All the names posts give them (replaces the list)" },
                 "hive": { "type": "string", "description": "Their Hive Workshop member page (https://www.hiveworkshop.com/members/<name>.<number>/) or number" },
                 "xgm": { "type": "string", "description": "Their XGM name or page" },
-                "email": { "type": "string", "description": "An e-mail to write to them" }
+                "email": { "type": "string", "description": "An e-mail to write to them" },
+                "site": { "type": "string", "description": "Their own site's address (https://www.blizzard.com/)" }
             }, "required": ["name"] },
             "annotations": write,
         },
@@ -1080,6 +1081,7 @@ async fn call(name: &str, args: &Value, site: &str, who: As<'_>) -> Result<Value
                 "hive": given("hive").unwrap_or_else(|| old("hive")),
                 "xgm": given("xgm").unwrap_or_else(|| old("xgm")),
                 "email": given("email").unwrap_or_else(|| old("email")),
+                "site": given("site").unwrap_or_else(|| old("site")),
                 "user": old("user"),
             });
             send(hyper::Method::PUT, &format!("authors/{enc}"), &body, who).await

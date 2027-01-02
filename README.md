@@ -635,7 +635,7 @@ Who that is lives apart, in the authors' table (`author`): a person,
 the names posts give them (an alias is one person's) and their
 profiles. Kept is what names them, never a link: a Hive Workshop
 member's number (any of its link forms), XGM's name, an e-mail (to
-write to them, no sign-up), this site's user (their Discord id). Links
+write to them, no sign-up), their own site's address (a studio's), this site's user (their Discord id). Links
 are made from it when shown, so a site changing its links changes
 nothing. Edited on the author's page (`PUT /api/authors/<name>`) by the
 right `authors`, and by the site's user a record names (theirs,

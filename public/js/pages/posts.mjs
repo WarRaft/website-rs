@@ -992,7 +992,7 @@ function composer(o) {
     // Known authors (any of their names): the name written in.
     const authorItems = async q => (await api(`authors?${new URLSearchParams(q.trim() ? {q: q.trim()} : {})}`)).slice(0, 10).map(a => ({
         label: a.name,
-        hint: [a.linked && [a.user && tr('этот сайт'), a.hive && 'Hive', a.xgm && 'XGM', a.email && 'e-mail'].filter(Boolean).join(', '), tr('постов: {n}', {n: a.posts})].filter(Boolean).join(' · '),
+        hint: [a.linked && [a.user && tr('этот сайт'), a.hive && 'Hive', a.xgm && 'XGM', a.site && tr('свой сайт'), a.email && 'e-mail'].filter(Boolean).join(', '), tr('постов: {n}', {n: a.posts})].filter(Boolean).join(' · '),
         insert: a.name,
         after: '',
     }))

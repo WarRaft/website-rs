@@ -1,7 +1,7 @@
 // Authors: a post's `<author>` is who made it, as written. Who that is
 // lives in the authors' table: /authors finds them by any of their names,
 // /authors/<name> is one, with their profiles (Hive Workshop, XGM, this
-// site, an e-mail to write to) and works; whoever may (an admin, the
+// site, their own, an e-mail to write to) and works; whoever may (an admin, the
 // author themselves) links the names and profiles there.
 import {h, api} from '../dom.mjs'
 import {icon} from '../icons.mjs'
@@ -18,6 +18,7 @@ function profiles(a) {
         a.user ? link(`/u/${a.user}`, t('На этом сайте'), 'user') : null,
         a.hive ? link(a.hive, 'Hive Workshop') : null,
         a.xgm ? link(a.xgm, 'XGM') : null,
+        a.site ? link(a.site, a.site.replace(/^https?:\/\/(www\.)?|\/$/g, '')) : null,
         a.email ? link(`mailto:${a.email}`, t('Написать: {email}', {email: a.email}), 'send') : null,
     ].filter(Boolean)
 }
@@ -45,7 +46,7 @@ export async function authorsPage(main) {
                 h('div.meta.text-muted', {},
                     t('постов: {n}', {n: a.posts}),
                     a.names.length > 1 ? ` · ${t('ещё: {names}', {names: a.names.filter(n => n !== a.name).join(', ')})}` : '',
-                    [a.user && t('этот сайт'), a.hive && 'Hive', a.xgm && 'XGM', a.email && 'e-mail'].filter(Boolean).map(s => ` · ${s}`).join('')))) : [h('p.text-muted', {}, t('Никого не нашлось.'))]))
+                    [a.user && t('этот сайт'), a.hive && 'Hive', a.xgm && 'XGM', a.site && t('свой сайт'), a.email && 'e-mail'].filter(Boolean).map(s => ` · ${s}`).join('')))) : [h('p.text-muted', {}, t('Никого не нашлось.'))]))
         },
     })
     main.append(list)
@@ -61,18 +62,19 @@ function editor(a, onSaved) {
     const [namesRow, names] = field(t('Другие имена (по одному в строке): как его пишут в постах'), a.names.filter(n => n !== a.name).join('\n'), '', true)
     const [hiveRow, hive] = field('Hive Workshop', a.hive ?? '', 'https://www.hiveworkshop.com/members/264426/')
     const [xgmRow, xgm] = field('XGM', a.xgm ?? '', 'https://xgm.guru/user/…')
+    const [siteRow, site] = field(t('Свой сайт'), a.site ?? '', 'https://www.blizzard.com/')
     const [emailRow, email] = field(t('E-mail для связи'), a.email ?? '', 'name@example.com')
     const [userRow, user] = field(t('Пользователь сайта (только администратор)'), a.user ? `<@${a.user}>` : '', '@name')
     const status = h('p.text-muted')
     const form = h('form.author-edit.block', {},
-        h('h3', {}, t('Кто это')), nameRow, namesRow, hiveRow, xgmRow, emailRow, userRow,
+        h('h3', {}, t('Кто это')), nameRow, namesRow, hiveRow, xgmRow, siteRow, emailRow, userRow,
         h('button', {type: 'submit'}, icon('save'), h('span.label', {}, t('Сохранить'))), status)
     form.addEventListener('submit', async e => {
         e.preventDefault()
         status.textContent = ''
         try {
             await api(`authors/${encodeURIComponent(a.name)}`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({
-                name: name.value, names: names.value.split('\n'), hive: hive.value, xgm: xgm.value, email: email.value, user: user.value,
+                name: name.value, names: names.value.split('\n'), hive: hive.value, xgm: xgm.value, site: site.value, email: email.value, user: user.value,
             })})
             onSaved(name.value.trim())
         } catch (err) {

@@ -404,6 +404,7 @@ pub fn all() -> Vec<(&'static str, &'static str, Document)> {
                     ("hive", f(&NUM, "Hive Workshop's member number")),
                     ("xgm", f(&["string"], "XGM's name")),
                     ("email", f(&["string"], "")),
+                    ("site", f(&["string"], "their own site's address")),
                     ("user", f(&["string"], "this site's user")),
                 ],
             ),
