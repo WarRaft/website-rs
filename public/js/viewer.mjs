@@ -125,10 +125,12 @@ function attachedView(a, b, t, mvp, camera) {
  * that one's then. `things` (a wardrobe's): what it wears instead of
  * `key` alone, `[{key, worn, at}]`, each at its own point;
  * `el.dress(things)`: others, the view and the animation as they are.
+ * `turn`: from where the model alone is first looked at, degrees round it
+ * from its front (`turn=` in `<model>`; a portrait: by its own camera).
  * `onSeq` told the animation picked, `onPoints` the
  * points the model has and the one it's at (null: it has no such).
  */
-export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = null, corner = null, under = null, small = false, seq: at = '', on = null, things = null, onSeq = null, onPoints = null} = {}) {
+export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = null, corner = null, under = null, small = false, seq: at = '', on = null, things = null, turn: aside = 0, onSeq = null, onPoints = null} = {}) {
     const canvas = h('canvas.viewer-canvas')
     const stage = h('div.viewer-stage', {}, poster ? h('img.viewer-poster', {src: poster, alt: '', width: 256, height: 256}) : null, canvas)
     const status = h('span.text-muted.viewer-status')
@@ -143,7 +145,7 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
         return el
     }
     // From the front (a model faces +X), a little to its left, above.
-    const state = {yaw: 0.35, pitch: 0.25, distance: 300, about: [0, 0, 0], pan: [0, 0], start: performance.now(), paused: 0, playing: true, seq: -1, info: null, visible: false, frame: 0, diagonal: 0, worn: []}
+    const state = {yaw: 0.35 + (on ? 0 : aside) * Math.PI / 180, pitch: 0.25, distance: 300, about: [0, 0, 0], pan: [0, 0], start: performance.now(), paused: 0, playing: true, seq: -1, info: null, visible: false, frame: 0, diagonal: 0, worn: []}
     let picked = skins()
 
     /** The box `min`–`max` filling the view (60° high, the canvas' width). */

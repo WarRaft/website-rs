@@ -120,7 +120,8 @@ fn taken_since() -> DateTime {
 /// post, name, model, textures: [{path, key, game}]}], left}` (none
 /// left: no models). One of the game's may have `dress`, `[{slot, path}]`:
 /// the game's textures put in it first (`0` its first, `r31` in place of
-/// its replaceable one). The looks of the game's models only to who says
+/// its replaceable one); `turn`: from where it's drawn, degrees round it
+/// from its front (the maker gives it back, `put`). The looks of the game's models only to who says
 /// `?dress=1`: a maker that knows nothing of it would draw them undressed.
 pub async fn claim(req: &Req) -> Reply {
     let Some(me) = crate::roles::user(req).await else { return Reply::error(401, "sign in") };
@@ -196,15 +197,58 @@ async fn post_of(key: &str) -> Option<serde_json::Value> {
         return None;
     }
     let name = file_of(key).await;
+    let turn = turn_at(post.as_deref(), key).await;
     if let Some(path) = crate::game_files::path(key) {
-        let m = serde_json::json!({ "key": key, "post": post, "name": name, "gamepath": path });
+        let m = serde_json::json!({ "key": key, "post": post, "name": name, "turn": turn, "gamepath": path });
         return Some(game(key, m, &crate::elements::usual(key).await).await);
     }
     let worn = crate::elements::usual(key).await;
     if post.is_none() {
         crate::map_files::lend(std::iter::once(key.to_string()).chain(worn.iter().filter_map(|s| s.key.clone())));
     }
-    Some(serde_json::json!({ "key": key, "post": post, "name": name, "model": format!("/api/assets/{key}/given"), "textures": textures(&worn) }))
+    Some(serde_json::json!({ "key": key, "post": post, "name": name, "turn": turn, "model": format!("/api/assets/{key}/given"), "textures": textures(&worn) }))
+}
+
+/// From where the model `model` is drawn, degrees round it from its front:
+/// as the post its preview leads to says (`turn=`, elements.rs); another
+/// post with it doesn't turn it for everyone.
+async fn turn_at(post: Option<&str>, model: &str) -> i32 {
+    let (Some(db), Some(id)) = (crate::db(), post.and_then(|p| mongodb::bson::oid::ObjectId::parse_str(p).ok())) else { return 0 };
+    match db.collection::<Document>("post").find_one(doc! { "_id": id }).projection(doc! { "elements": 1 }).await {
+        Ok(Some(p)) => crate::elements::turn_in(&crate::elements::of_post(&p), model),
+        _ => 0,
+    }
+}
+
+/// The post `p` written, its looks `looks`: the previews of its models
+/// drawn from elsewhere than they're to be now ([`turn_at`]; `preview_turn`
+/// what they were drawn by) made again.
+pub async fn turned(p: &Document, looks: &[String]) {
+    use futures_util::TryStreamExt;
+    let Some(a) = assets() else { return };
+    let list = crate::elements::of_post(p);
+    let keys: Vec<&str> = list.iter().filter_map(|e| e.model.as_deref()).chain(looks.iter().map(String::as_str)).collect();
+    if keys.is_empty() {
+        return;
+    }
+    let mut f = doc! { "_id": { "$in": &keys }, "kind": drawn(), "preview": { "$exists": true } };
+    // (Most say nothing: only what was turned once is looked at.)
+    if list.iter().all(|e| e.turn.is_none()) {
+        f.insert("preview_turn", doc! { "$exists": true });
+    }
+    let Ok(cur) = a.find(f).await else { return };
+    let mut again = Vec::new();
+    for r in cur.try_collect::<Vec<_>>().await.unwrap_or_default() {
+        let Ok(key) = r.get_str("_id") else { continue };
+        let (post, model) = match r.get_str("kind") == Ok(crate::looks::KIND) {
+            true => (crate::looks::post_of(&r).await.map(|p| p.0), r.get_str("model").unwrap_or("")),
+            false => (crate::assets::posts_of(&[key.to_string()]).await.remove(key).map(|p| p.0), key),
+        };
+        if turn_at(post.as_deref(), model).await != r.get_i32("preview_turn").unwrap_or(0) {
+            again.push(key.to_string());
+        }
+    }
+    stale(&again).await;
 }
 
 /// The game's model `model` handed out as `m`, with what it's dressed in
@@ -228,15 +272,16 @@ async fn look_of(key: &str, r: &Document) -> Option<serde_json::Value> {
     let (post, _) = crate::looks::post_of(r).await?;
     let model = r.get_str("model").ok()?;
     let worn = crate::assets::slots_of(r);
+    let turn = turn_at(Some(&post), model).await;
     if let Some(path) = crate::game_files::path(model) {
-        let m = serde_json::json!({ "key": key, "post": post, "name": file_of(model).await, "look": r.get_str("name").ok(), "gamepath": path });
+        let m = serde_json::json!({ "key": key, "post": post, "name": file_of(model).await, "look": r.get_str("name").ok(), "turn": turn, "gamepath": path });
         return Some(game(model, m, &worn).await);
     }
     // (A model only maps have, dressed by a post.)
     if crate::assets::posts_of(&[model.to_string()]).await.is_empty() {
         crate::map_files::lend(std::iter::once(model.to_string()).chain(worn.iter().filter_map(|s| s.key.clone())));
     }
-    Some(serde_json::json!({ "key": key, "post": post, "name": file_of(model).await, "look": r.get_str("name").ok(), "model": format!("/api/assets/{key}/given"), "textures": textures(&worn) }))
+    Some(serde_json::json!({ "key": key, "post": post, "name": file_of(model).await, "look": r.get_str("name").ok(), "turn": turn, "model": format!("/api/assets/{key}/given"), "textures": textures(&worn) }))
 }
 
 /// What's downloaded beside a model: each texture's path in it, its key,
@@ -250,7 +295,7 @@ fn textures(worn: &[crate::assets::Slot]) -> Vec<serde_json::Value> {
         .collect()
 }
 
-/// PUT /api/previews/<key> (`previews`; JSON `{still, animation}`: ids
+/// PUT /api/previews/<key> (`previews`; JSON `{still, animation, turn}`: ids
 /// of the asker's files, a still as pixels and its animation, a WebP, or
 /// null; or `{failed: why}`): the model's preview kept, its files taking
 /// none of the asker's room; or it marked as not made.
@@ -264,6 +309,9 @@ pub async fn put(req: &Req, key: &str) -> Reply {
         #[serde(default)]
         late: bool,
         drawer: Option<Drawer>,
+        /// From where it's drawn (the claim's; an older maker says none).
+        #[serde(default)]
+        turn: i32,
     }
     let Some(me) = crate::roles::user(req).await else { return Reply::error(401, "sign in") };
     let Ok(ask) = serde_json::from_slice::<Ask>(&req.body) else { return Reply::error(400, "{still, animation} or {failed}") };
@@ -304,6 +352,10 @@ pub async fn put(req: &Req, key: &str) -> Reply {
     match ask.drawer {
         Some(d) => set.insert("preview_v", d.doc()),
         None => unset.insert("preview_v", ""),
+    };
+    match ask.turn.rem_euclid(360) {
+        0 => unset.insert("preview_turn", ""),
+        t => set.insert("preview_turn", t),
     };
     if ask.animation.is_none() {
         unset.insert("animation", "");

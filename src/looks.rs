@@ -125,6 +125,9 @@ pub async fn sync(id: ObjectId) -> Vec<String> {
         }
     }
     drop_from(id, &keys).await;
+    if let Some(p) = &p {
+        crate::previews::turned(p, &keys).await;
+    }
     keys
 }
 

@@ -52,6 +52,9 @@ fn settings_refused() {
         ("[A]\nmodel=a.mdx\nslot=x\nslot=y", "4: slot twice"),
         ("[A]\nmodel=a.mdx\nset=D\\Tree", "3: set: the path"),
         ("[A]\nmodel=a.mdx\nset=D\\Tree, 1", "3: set: the path"),
+        ("[A]\nmodel=a.mdx\nturn=back", "3: turn: from where"),
+        ("[A]\nmodel=a.mdx\nturn=400", "3: turn: from where"),
+        ("[A]\nturn=90\nA\\b.blp=b.blp", "`model=`, or a set"),
         ("[A]\nslot=Helm\nA\\b.blp=b.blp", "`model=`, or a set"),
     ] {
         let e = settings(text).unwrap_err();
@@ -85,6 +88,19 @@ fn others_written() {
     for o in [Other { post: id(a), n: None }, Other { post: id(b), n: Some(4) }] {
         assert_eq!(Other::of(o.doc().as_document().unwrap()), Some(o));
     }
+}
+
+/// From where it's first seen: kept and written back; said once, all the model's.
+#[test]
+fn turn_read() {
+    let text = "[Statue]\nmodel=Statue.mdx\nturn=-90\n";
+    let s = settings(text).unwrap();
+    assert_eq!((s[0].text().as_str(), s[0].instead.len()), (text, 0));
+    assert_eq!(["-90", "360", "0", "180", "361", "1.5", ""].map(turn_of), [Some(270), Some(0), Some(0), Some(180), None, None, None]);
+    let e = Element { model: Some("a".into()), turn: s[0].turn.clone(), ..Default::default() };
+    assert_eq!(Element::of(&e.doc()), e);
+    let list = [Element { model: Some("a".into()), ..Default::default() }, e, Element { model: Some("b".into()), ..Default::default() }];
+    assert_eq!(["a", "b", "c"].map(|m| turn_in(&list, m)), [270, 0, 0]);
 }
 
 /// A variation of a set: kept and written back as said, read by both.

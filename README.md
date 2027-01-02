@@ -1031,6 +1031,13 @@ Where "Decided" or "Steps" below say otherwise, what's here is meant.
   stays in the same season. The importer finds them in both tables, a
   tree's dead and lightweight ones with it; the same rocks in several tilesets are
   one post, a look each with its own path.
+- **From where it's first seen**: `turn=180` in a section, whole degrees
+  round the model from its front (`180`: its back, for one made facing
+  backwards; `90`: its left side). The viewer begins there (the model
+  alone: on a carrier it's as worn, a portrait by its own camera), its
+  preview is drawn so. Said once, it's all the model's recolours' in the
+  post. A preview goes by the post it leads to, and is made again when
+  that post says otherwise (`preview_turn`: what it was drawn by).
 - **`<elements>`**: other posts' models shown with the post's own, their
   addresses (or ids), one with a look picked in it (`…?look=2`) that model
   alone; up to 100. For a set made by several: a post is its author's

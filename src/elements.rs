@@ -24,6 +24,10 @@
 //!   it: what their paths begin with and how many they are
 //!   (`set=Doodads\Terrain\LordaeronTree\LordaeronTree,10`: the game puts
 //!   the number, `0` on);
+//! - `turn`: from where it's first looked at, in degrees round it from its
+//!   front (`turn=180`: its back, for one made facing backwards; `90`: its
+//!   left side): the viewer begins there, its preview is drawn so. Said
+//!   once, it's all its recolours' in the post;
 //! - any other key is a texture, its value the one instead of it, wherever
 //!   the model or its portrait has it (a skin of a model that's elsewhere);
 //! - with no `model`: a set, each key a path in the game.
@@ -57,6 +61,8 @@ pub struct Element {
     pub slot: Option<String>,
     /// The set it's a variation of: `<path>, <how many>` ([`set_of`]).
     pub set: Option<String>,
+    /// From where it's first looked at, degrees ([`turn_of`]).
+    pub turn: Option<String>,
     /// The places filled (assets.rs [`Slot`]): the model's `0`, `e0`, its
     /// emitter's model's `e0.0`, the portrait's `portrait.0`.
     pub slots: Vec<Slot>,
@@ -79,6 +85,8 @@ pub struct Section {
     pub slot: Option<String>,
     /// The set it's a variation of.
     pub set: Option<String>,
+    /// From where it's first looked at.
+    pub turn: Option<String>,
     /// The others: a texture (a set's: a path), what's instead of it.
     pub instead: Vec<(String, String)>,
 }
@@ -116,6 +124,8 @@ pub fn settings(text: &str) -> Result<Vec<Section>, String> {
                 "slot" => &mut it.slot,
                 "set" if set_of(&value).is_none() => return bad(i.line, "set: the path its variations begin with and how many they are (`set=Doodads\\Tree\\Tree,10`)"),
                 "set" => &mut it.set,
+                "turn" if turn_of(&value).is_none() => return bad(i.line, "turn: from where it's first looked at, whole degrees from its front, -360 to 360 (`turn=180`)"),
+                "turn" => &mut it.turn,
                 k => {
                     if value.is_empty() || it.instead.iter().any(|(a, _)| a.eq_ignore_ascii_case(k)) {
                         return bad(i.line, &format!("{key}: a texture once, and the one instead of it"));
@@ -128,7 +138,7 @@ pub fn settings(text: &str) -> Result<Vec<Section>, String> {
                 return bad(i.line, &format!("{key} twice"));
             }
         }
-        if it.model.as_deref() == Some("") || (it.model.is_none() && (it.instead.is_empty() || it.portrait.is_some() || it.icon.is_some() || it.at.is_some() || it.slot.is_some() || it.set.is_some())) {
+        if it.model.as_deref() == Some("") || (it.model.is_none() && (it.instead.is_empty() || it.portrait.is_some() || it.icon.is_some() || it.at.is_some() || it.slot.is_some() || it.set.is_some() || it.turn.is_some())) {
             return bad(s.line, &format!("[{}]: `model=`, or a set's paths in the game", it.name));
         }
         out.push(it);
@@ -140,7 +150,7 @@ impl Section {
     /// As it's written.
     pub fn text(&self) -> String {
         let mut out = format!("[{}]\n", named(&self.name));
-        for (k, v) in [("model", &self.model), ("portrait", &self.portrait), ("icon", &self.icon), ("at", &self.at), ("slot", &self.slot), ("set", &self.set)] {
+        for (k, v) in [("model", &self.model), ("portrait", &self.portrait), ("icon", &self.icon), ("at", &self.at), ("slot", &self.slot), ("set", &self.set), ("turn", &self.turn)] {
             if let Some(v) = v {
                 out.push_str(&format!("{k}={v}\n"));
             }
@@ -156,6 +166,17 @@ pub fn set_of(s: &str) -> Option<(String, u32)> {
     let path = path.trim().replace('/', "\\");
     let n = n.trim().parse().ok().filter(|n| (2..=99).contains(n))?;
     (!path.is_empty() && path.chars().count() <= 260).then_some((path, n))
+}
+
+/// A `turn=`'s: the degrees, 0 to 359.
+pub fn turn_of(s: &str) -> Option<i32> {
+    s.trim().parse().ok().filter(|n| (-360..=360).contains(n)).map(|n: i32| n.rem_euclid(360))
+}
+
+/// From where the model `model` of `list` (a post's) is first looked at:
+/// the first that says it; nobody: its front.
+pub fn turn_in(list: &[Element], model: &str) -> i32 {
+    list.iter().filter(|e| e.model.as_deref() == Some(model)).find_map(|e| turn_of(e.turn.as_deref()?)).unwrap_or(0)
 }
 
 /// A name a section can have.
@@ -215,7 +236,7 @@ impl Element {
 
     pub fn doc(&self) -> Document {
         let mut d = doc! {};
-        for (k, v) in [("name", &self.name), ("model", &self.model), ("portrait", &self.portrait), ("icon", &self.icon), ("at", &self.at), ("slot", &self.slot), ("set", &self.set)] {
+        for (k, v) in [("name", &self.name), ("model", &self.model), ("portrait", &self.portrait), ("icon", &self.icon), ("at", &self.at), ("slot", &self.slot), ("set", &self.set), ("turn", &self.turn)] {
             if let Some(v) = v {
                 d.insert(k, v);
             }
@@ -236,7 +257,7 @@ impl Element {
     fn of(d: &Document) -> Element {
         let s = |k: &str| d.get_str(k).ok().map(String::from);
         let pairs = |k: &str, a: &str, b: &str| -> Vec<(String, String)> { d.get_array(k).into_iter().flatten().filter_map(Bson::as_document).filter_map(|x| Some((x.get_str(a).ok()?.into(), x.get_str(b).ok()?.into()))).collect() };
-        Element { name: s("name"), model: s("model"), portrait: s("portrait"), icon: s("icon"), at: s("at"), slot: s("slot"), set: s("set"), slots: crate::assets::slots_of(d), swaps: pairs("swaps", "from", "to"), paths: pairs("paths", "path", "key") }
+        Element { name: s("name"), model: s("model"), portrait: s("portrait"), icon: s("icon"), at: s("at"), slot: s("slot"), set: s("set"), turn: s("turn"), slots: crate::assets::slots_of(d), swaps: pairs("swaps", "from", "to"), paths: pairs("paths", "path", "key") }
     }
 
 }
@@ -457,6 +478,7 @@ pub async fn shown_in(id: ObjectId) -> Value {
 pub async fn json(p: &Document) -> Value {
     use futures_util::StreamExt;
     let list = of_post(p);
+    let turns: Vec<i32> = list.iter().map(|b| b.model.as_deref().map_or(0, |m| b.turn.as_deref().and_then(turn_of).unwrap_or_else(|| turn_in(&list, m)))).collect();
     // Each one's model as it's worn, by what its preview is kept.
     let mut usually: std::collections::HashMap<String, Vec<Slot>> = Default::default();
     let mut worn = Vec::new();
@@ -476,10 +498,13 @@ pub async fn json(p: &Document) -> Value {
     let stills = crate::files::json_of(&stills).await;
     let (made, stills) = (&made, &stills);
     // (A set of trees in their seasons is 150: several at a time.)
-    let out: Vec<Value> = futures_util::stream::iter(list.into_iter().zip(worn)).map(|(b, (look, slots))| async move {
+    let out: Vec<Value> = futures_util::stream::iter(list.into_iter().zip(worn).zip(turns)).map(|((b, (look, slots)), turn)| async move {
         let mut v = json!({ "name": b.name, "model": b.model, "portrait": b.portrait, "icon": b.icon, "at": b.at, "slot": b.slot });
         if let Some((path, n)) = b.set.as_deref().and_then(set_of) {
             v["set"] = json!({ "path": path, "variations": n });
+        }
+        if turn != 0 {
+            v["turn"] = json!(turn);
         }
         if b.model.is_some() {
             v["textures"] = json!(crate::assets::textures_of(&slots).await);
