@@ -196,6 +196,8 @@ async fn to_json(list: Vec<Document>, lang: &str) -> Value {
                     // Its version: an edit says which it was made from.
                     "rev": rev_of(p),
                     "title": p.get_str("title").ok(),
+                    // `map`, `model`, `texture`, `declaration`, or none: its tags lead to that kind's page.
+                    "kind": p.get_str("kind").ok(),
                     // Who edits it (who posted it, its <author>'s user).
                     "writers": writers,
                     // The declaration it describes; the posts whose code has it.

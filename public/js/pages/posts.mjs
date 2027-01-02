@@ -21,8 +21,14 @@ import {elementsPanel, withElement} from '../elements.mjs'
 
 const when = ms => new Date(ms).toLocaleString(locale(), {dateStyle: 'medium', timeStyle: 'short'})
 
-/** Tags' link (several: posts with all of them); tags are {id, name}. */
-const tagLink = tags => h('a.tag', {href: `/t/${tags.map(t => encodeURIComponent(t.id)).join('+')}`}, '#' + tags.map(t => t.name).join(' #'))
+/** The menu's page of a kind's posts. */
+const KIND_PAGES = {map: '/maps', model: '/models', texture: '/textures'}
+
+/** A post's tags, each a link to the posts with it: of `kind` (its page in the menu), else all (/t/). */
+const tagsRow = (tags, kind) => tags.length ? h('div.tags', {}, ...tags.map(t => {
+    const id = encodeURIComponent(t.id)
+    return h('a.tag', {href: KIND_PAGES[kind] ? `${KIND_PAGES[kind]}?tags=${id}` : `/t/${id}`}, `#${t.name}`)
+})) : null
 
 /** A user's page's address: /u/<Discord name> (or id). */
 export const userHref = u => `/u/${encodeURIComponent(u.username || u.id)}`
@@ -154,8 +160,9 @@ function pictures(p) {
 }
 
 /** A post in a list: its title or the start of its text, who, when, tags
- *  (a map's preview, else its minimap, beside them). */
-export function card(p) {
+ *  (a map's preview, else its minimap, beside them). `kind`: the list is
+ *  that kind's page, its tags stay on it. */
+export function card(p, kind) {
     const text = plain(p.text)
     const head = p.title ?? (text.length > 140 ? text.slice(0, 140) + '…' : text)
     const thumb = p.preview ?? p.minimap
@@ -173,7 +180,7 @@ export function card(p) {
             p.credits?.length ? h('span', {}, ' · ', ...credits(p)) : '',
             p.answers.length ? ` · ${tr('ответ на {n}', {n: p.answers.length})}` : '',
             p.files?.length ? ` · ${tr('файлов: {n}', {n: p.files.length})}` : ''),
-        p.tags.length ? h('div.tags', {}, ...p.tags.map(t => tagLink([t]))) : null)
+        tagsRow(p.tags, kind))
 }
 
 /**
@@ -225,7 +232,7 @@ export async function postList(box, {q, tags = [], not = [], author, credit, kin
             return false
         }
         if (!items.length && !last) list.append(h('p.text-muted', {}, q?.trim() ? tr('Ничего не нашлось.') : tr('Постов пока нет.')))
-        list.append(...items.map(p => tiles ? tile(p) : card(p)))
+        list.append(...items.map(p => tiles ? tile(p) : card(p, kind)))
         last = items.at(-1)?.id
         seen += items.length
         return items.length === 50
@@ -759,7 +766,7 @@ export async function post(main, id) {
         v.series.next ? h('a.next', {href: `/post/${v.series.next.id}`}, v.series.next.title, ' →') : h('span'))
     // The contents (in the series' bar) not again as a card.
     const answered = v.answers.filter(a => a.id !== v.series?.of.id)
-    if (answered.length) main.append(h('section.answers-to', {}, h('h3.text-muted', {}, tr('Ответ на')), h('div.cards', {}, ...answered.map(card))))
+    if (answered.length) main.append(h('section.answers-to', {}, h('h3.text-muted', {}, tr('Ответ на')), h('div.cards', {}, ...answered.map(a => card(a)))))
     const note = sessionStorage.getItem('note')
     sessionStorage.removeItem('note')
     if (note) main.append(h('div.callout.block', {}, note))
@@ -782,7 +789,7 @@ export async function post(main, id) {
         usedBy(p),
         ...replacing(p),
         alikeOf(p),
-        p.tags.length ? h('div.tags', {}, ...p.tags.map(t => tagLink([t]))) : null,
+        tagsRow(p.tags, p.kind),
         inMaps(p.in_maps),
         insideOf(p),
         shownIn(p),
@@ -812,7 +819,7 @@ export async function post(main, id) {
             pictures(t),
             t.text ? asTranslation(t, render(t.text, {post: t.id, by: t.author?.id})) : null,
             filesOf(t),
-            t.tags.length ? h('div.tags', {}, ...t.tags.map(tag => tagLink([tag]))) : null,
+            tagsRow(t.tags, t.kind),
             (t.text?.length ?? 0) > LONG ? replyFoot(user, () => replyUnder(body, t.id, depth)) : null)
         openers.set(t.id, () => editIn(body, t))
         const body = h('div.reply-body', {},

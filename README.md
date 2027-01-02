@@ -201,7 +201,9 @@ was made is its id's time.
 
 The pages: `/maps`, `/models`, `/textures` are the tags `map`, `model`,
 `texture`; `/t/a+b` posts with both tags; `/tags`; `/post/<id>`;
-`/new?tags=…&answers=…`.
+`/new?tags=…&answers=…`. A tag of a model's, a texture's or a map's post
+(its `kind`) leads to that page with the tag chosen (`/models?tags=a`),
+as one on the page's own cards; others' tags to `/t/a`.
 
 Tags (`src/tags.rs`, the collection `tag`): a tag is its canonical id
 (what posts keep, `/t/model+asset`), its names one a language, and every
