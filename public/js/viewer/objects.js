@@ -295,6 +295,8 @@ void main() {
     }
     /** `placed::texture`. */
     const TEAM_COLOR = -1
+    /** The frame `x` of `n`, round and round (the shader's `loopFrame`). */
+    const flip = (n, x) => ((Math.floor(x) % n) + n) % n
     /** Floats per instance (`placed::INSTANCE`). */
     const INSTANCE = 20
 
@@ -345,12 +347,14 @@ void main() {
             this.once = false
         }
 
+        /** A texture of `{width, height}` and its pixels: `rgba`, or an `image` (an `ImageBitmap`, its alpha not multiplied in). */
         texture(t) {
             const gl = this.gl
             const tex = gl.createTexture()
             gl.bindTexture(gl.TEXTURE_2D, tex)
             gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4)
-            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, t.width, t.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, t.rgba)
+            if (t.image) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, t.image)
+            else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, t.width, t.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, t.rgba)
             gl.generateMipmap(gl.TEXTURE_2D)
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
@@ -699,12 +703,14 @@ void main() {
                         gl.uniform1i(p.u_geoset, m.anim ? m.anim.bones * 4 + g.index : -1)
                         for (const l of g.layers) {
                             const translucent = l.filterMode >= 2
-                            if (translucent !== (pass === 1) || l.texture < TEAM_COLOR) continue
+                            // Its texture at this frame, held to the next (a flipbook).
+                            const picture = l.flipbook.length ? l.flipbook[this.animate ? flip(l.flipbook.length, time * m.anim.fps) : 0] : l.texture
+                            if (translucent !== (pass === 1) || picture < TEAM_COLOR) continue
                             // A frame's alpha (`camera.alpha`): what's opaque blended by it.
                             const alpha = camera?.alpha ?? 1
                             this.blend(alpha < 1 && !l.filterMode ? 2 : l.filterMode)
-                            gl.uniform1i(p.u_source, l.texture === TEAM_COLOR ? 1 : l.glow ? 2 : 0)
-                            gl.bindTexture(gl.TEXTURE_2D, l.texture >= 0 ? this.textures[l.texture] ?? this.white : this.white)
+                            gl.uniform1i(p.u_source, picture === TEAM_COLOR ? 1 : l.glow ? 2 : 0)
+                            gl.bindTexture(gl.TEXTURE_2D, picture >= 0 ? this.textures[picture] ?? this.white : this.white)
                             gl.uniform1f(p.u_alpha, l.alpha * alpha)
                             // Its colour (`camera.colour`).
                             gl.uniform3fv(p.u_colour, camera?.colour ?? [1, 1, 1])

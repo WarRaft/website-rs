@@ -4027,6 +4027,35 @@ button.chip {
     gap: 8px;
 }
 
+/* Many textures: a cell each, one with variants the whole row. */
+.viewer-slots.many {
+    grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+    gap: 12px 8px;
+    grid-auto-flow: dense;
+}
+
+.viewer-slots.many > :not(.cell) {
+    grid-column: 1 / -1;
+}
+
+.viewer-slot.cell {
+    min-width: 0;
+    text-align: center;
+}
+
+.viewer-slot.cell .tile {
+    width: 100%;
+}
+
+.viewer-slot.cell .tile-title {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.viewer-slot.cell .viewer-slot-head {
+    margin: 2px 0 0;
+}
+
 .viewer-slot-head {
     font-size: 0.85em;
     overflow-wrap: anywhere;

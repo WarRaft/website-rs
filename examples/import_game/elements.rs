@@ -72,8 +72,8 @@ pub struct Element {
     pub own: Vec<String>,
 }
 
-/// A post's files at most (the site's).
-const FILES: usize = 40;
+/// A post's files at most (the site's: files.rs, `POST_FILES`).
+const FILES: usize = 300;
 
 /// The portraits whose model isn't there by their name, nor in a table: whose they are.
 const PORTRAITS: [(&str, &str); 1] = [("units\\undead\\herolichcin\\herolich_v1_portrait.mdx", "units\\undead\\herolichcin\\herolichcin_v1.mdx")];
@@ -195,7 +195,7 @@ pub fn elements(models: &[Model], infos: &HashMap<String, Info>, looks_of: &Hash
     for (e, list) in out.iter_mut().zip(named) {
         let models = e.variants.iter().flat_map(|v| std::iter::once(&v.model).chain(&v.portrait)).collect::<BTreeSet<_>>().len();
         e.own = list.into_iter().filter(|p| key_of(p).is_some_and(|k| users[&k].len() == 1)).collect();
-        // (A cinematic's hundred: more than a post has, each its own post.)
+        // (More than a post has: each its own post.)
         if models + e.own.len() > FILES {
             e.own.clear();
         }

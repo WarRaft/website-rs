@@ -1192,13 +1192,13 @@ game's table has for a race is that race's.
 **The game's posts** are put together by the importer, not by hand: a
 model with its portrait, its own textures and its icon. On 1.26a
 (`import-game.sh <game> --plan`): 2315 models are 1175 elements, 142 of
-them sets (a thing's variations), 2214 looks in all; 376 have an icon; of 1197 textures and icons 672
+them sets (a thing's variations), 2214 looks in all; 376 have an icon; of 1315 textures and icons 806
 are one element's (in its post), the rest have posts of their own,
 outside the store. Portraits by the name, the destructables' by their
 table (`portraitmodel`; one several have: in the first's post), one by
 hand; what names don't tell in the post's `<model>` (158 posts). An
-element of more files than a post takes (the Arthas and Illidan
-cinematic: 134 textures) leaves its textures their posts. The old posts'
+element of more files than a post takes (300) would leave its textures
+their posts: none has (the most the Arthas and Illidan cinematic, 135). The old posts'
 addresses lead to the new ones. The importer's state file lost: made
 again of the site's posts, only read (`import-game.sh <site>
 <state.json> --found <the bot's user id>`); of posts put together it's
@@ -1319,7 +1319,10 @@ mended: kept, not shown, proposed).
   `?skin=<key>~<variant's key>,…`; the player's colour, where the model
   has some: the game's twelve or any, `?team=<rrggbb>`, team.mjs). The renderer is public/js/viewer/:
   the extension's webview/editor files copied by `viewer-sync.sh`,
-  never edited here. A texture the site hasn't is not drawn (a team
+  never edited here. The pictures are taken with their colour as it is
+  where the alpha is low (`createImageBitmap`, `premultiplyAlpha: 'none'`;
+  a 2D canvas loses it, and an opaque layer shows it: Illidan's hooves were
+  black with specks). A texture the site hasn't is not drawn (a team
   colour's drawn white: its colour), its slot says so.
 - **An assistant uploads assets through the wc3 MCP** (user,
   2026-12-10: the tools given, no direct access): wc3-mcp's

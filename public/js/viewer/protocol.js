@@ -757,7 +757,7 @@ const EditorProtocol = (() => {
                         normals: r.f32s(),
                         uvs: r.f32s(),
                         indices: r.u16s(),
-                        layers: r.list(r => ({texture: r.i32(), filterMode: r.u32(), shading: r.u32(), alpha: r.f32(), ...(f => ({hd: (f & 1) !== 0, glow: (f & 2) !== 0}))(r.u8()), normal: r.i32(), orm: r.i32(), emissive: r.i32(), team: r.i32(), reflections: r.i32(), texanim: r.i32()})),
+                        layers: r.list(r => ({texture: r.i32(), filterMode: r.u32(), shading: r.u32(), alpha: r.f32(), ...(f => ({hd: (f & 1) !== 0, glow: (f & 2) !== 0}))(r.u8()), normal: r.i32(), orm: r.i32(), emissive: r.i32(), team: r.i32(), reflections: r.i32(), texanim: r.i32(), flipbook: r.list(r => r.i32())})),
                         skin: r.bytes(),
                         index: r.u32(),
                         tangents: r.f32s(),

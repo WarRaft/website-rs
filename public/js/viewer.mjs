@@ -23,6 +23,8 @@ import {teamPicker, teamRgb} from './team.mjs'
 const SCRIPTS = ['light', 'particles', 'objects', 'camera', 'protocol']
 /** The largest texture side drawn (the extension's `CAP`). */
 const CAP = 1024
+/** A model's textures listed one under another; more: a grid. */
+const FEW = 6
 let loaded = null
 
 /** The renderer's scripts loaded, once. */
@@ -38,18 +40,20 @@ function load() {
     return loaded
 }
 
-/** A picture's pixels (RGBA, rows top to bottom), `CAP` a side at most. */
+/**
+ * A picture for a texture, `CAP` a side at most: as its file has it, the
+ * colour of what its alpha hides too (a canvas loses it, and an opaque
+ * layer draws it).
+ */
 async function pixels(url) {
-    const img = new Image()
-    img.decoding = 'async'
-    img.src = url
-    await img.decode()
-    const k = Math.min(1, CAP / Math.max(img.naturalWidth, img.naturalHeight))
-    const [width, height] = [Math.max(1, Math.round(img.naturalWidth * k)), Math.max(1, Math.round(img.naturalHeight * k))]
-    const c = new OffscreenCanvas(width, height)
-    const g = c.getContext('2d')
-    g.drawImage(img, 0, 0, width, height)
-    return {width, height, rgba: new Uint8Array(g.getImageData(0, 0, width, height).data.buffer)}
+    const r = await fetch(url)
+    if (!r.ok) throw new Error(`${url}: ${r.status}`)
+    const as = {premultiplyAlpha: 'none', colorSpaceConversion: 'none'}
+    const file = await r.blob()
+    let image = await createImageBitmap(file, as)
+    const k = CAP / Math.max(image.width, image.height)
+    if (k < 1) image = await createImageBitmap(file, {...as, resizeWidth: Math.max(1, Math.round(image.width * k)), resizeHeight: Math.max(1, Math.round(image.height * k)), resizeQuality: 'high'})
+    return {width: image.width, height: image.height, image}
 }
 
 /** The variants picked, by the texture's key, from the address. */
@@ -211,18 +215,23 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
         })
     }
 
-    /** Each slot: the texture and what can stand for it, the one drawn marked. */
+    /**
+     * Each slot: the texture and what can stand for it, the one drawn
+     * marked. Of many, those nothing stands for are a grid, their paths
+     * in the tips.
+     */
     const slotsShown = () => {
+        const many = state.info.textures.length > FEW
         const all = state.info.textures.map((t, i) => {
             // One the site hasn't: said so (drawn white).
             if (!t.picture) {
-                return h('div.viewer-slot', {}, h('div.text-muted.viewer-slot-head', {}, t.path),
+                return h(`div.viewer-slot${many ? '.cell' : ''}`, {}, !many && h('div.text-muted.viewer-slot-head', {}, t.path),
                     h('div.tiles.small', {}, h('span.tile.missing', {'data-tip': tr(/teamcolor/i.test(t.path) ? 'Цвет игрока' : 'Этой текстуры на сайте нет: не нарисована')}, h('span.tile-pic', {}, icon('image')), h('span.tile-title', {}, t.path.split(/[\\/]/).pop()))))
             }
             const chosen = picked.get(t.key) ?? t.key
             const tile = (x, original) => h(`button.tile${x.key === chosen ? '.chosen' : ''}`, {
                 type: 'button',
-                'data-tip': original ? (named(t) ?? placed(t, i)) : x.title || placed(t, i),
+                'data-tip': original ? (many ? placed(t, i) : named(t) ?? placed(t, i)) : x.title || placed(t, i),
                 onclick: async () => {
                     if (original) picked.delete(t.key)
                     else picked.set(t.key, x.key)
@@ -236,15 +245,18 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
             // Its post, if it has one of its own; else its key's (texture.mjs).
             const its = chosen === t.key ? t.post : t.variants?.find(v => v.key === chosen)
             const to = its?.id && (chosen === t.key ? its.kind === 'texture' : its.kind !== 'model') ? `/post/${its.id}` : `/texture/${chosen}`
+            const used = location.pathname !== to && h('a', {href: to}, tr('где используется'))
+            if (many && !t.variants?.length) return h('div.viewer-slot.cell', {}, tile(t, true), used && h('div.viewer-slot-head', {}, used))
             return h('div.viewer-slot', {},
-                h('div.text-muted.viewer-slot-head', {}, placed(t, i), ...(t.models > COMMON ? [` · ${tr('в моделях: {n}', {n: t.models})}`] : []), ...(location.pathname !== to ? [' · ', h('a', {href: to}, tr('где используется'))] : [])),
+                h('div.text-muted.viewer-slot-head', {}, placed(t, i), ...(t.models > COMMON ? [` · ${tr('в моделях: {n}', {n: t.models})}`] : []), ...(used ? [' · ', used] : [])),
                 h('div.tiles.small', {}, tile(t, true), ...(t.variants ?? []).map(v => tile(v, false))))
         })
         // Its own first; the common ones after, folded (unless one is changed, or they're all it has).
         const common = i => state.info.textures[i].models > COMMON && !picked.has(state.info.textures[i].key)
         const [own, rest] = [all.filter((_, i) => !common(i)), all.filter((_, i) => common(i))]
         const open = !own.length || slots.querySelector('details')?.open
-        slots.replaceChildren(...own, ...(rest.length ? [h('details.viewer-common', open ? {open: true} : {}, h('summary.text-muted', {}, tr('Общие текстуры: {n}', {n: rest.length})), h('div.viewer-slots', {}, ...rest))] : []))
+        slots.classList.toggle('many', many)
+        slots.replaceChildren(...own, ...(rest.length ? [h('details.viewer-common', open ? {open: true} : {}, h('summary.text-muted', {}, tr('Общие текстуры: {n}', {n: rest.length})), h(`div.viewer-slots${many ? '.many' : ''}`, {}, ...rest))] : []))
     }
 
     /** The model at the animation `seq` (a number; `portrait`; none: its Stand). */
