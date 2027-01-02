@@ -3933,6 +3933,73 @@ button.chip {
     flex-wrap: wrap;
 }
 
+/* The player's colour (team.mjs): its button, the game's colours, any other. */
+.team-swatch,
+.team-colour {
+    background-color: var(--team);
+    border: 1px solid color-mix(in oklch, var(--color) 35%, transparent);
+}
+
+.team-swatch {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+}
+
+.team-menu {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    padding: 8px;
+    color: var(--color);
+    background-color: var(--blockBackground);
+    border: 1px solid var(--muted);
+    border-radius: var(--radius);
+    box-shadow: 0 4px 16px oklch(0 0 0 / 0.3);
+}
+
+.team-colours {
+    display: grid;
+    grid-template-columns: repeat(6, 28px);
+    gap: 6px;
+}
+
+.team-colour {
+    width: 28px;
+    height: 28px;
+    min-width: 0;
+    padding: 0;
+    border-radius: 4px;
+}
+
+/* (The colour itself, whatever a pressed or a pointed at button is.) */
+.team-colours .team-colour:is(:hover, :focus-visible, :active, [aria-pressed="true"]) {
+    background-color: var(--team);
+}
+
+.team-colour:hover {
+    border-color: var(--color);
+}
+
+.team-colour[aria-pressed="true"] {
+    outline: 2px solid var(--link);
+    outline-offset: 1px;
+}
+
+.team-other {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+    cursor: pointer;
+}
+
+.team-other input {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+}
+
 /* A post's files taken apart, under its form (pack.mjs). */
 .pack-element .row,
 .pack-missing p {

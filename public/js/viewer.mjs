@@ -6,7 +6,8 @@
 // baked, its particles) and each texture's picture, post and variants
 // (`<replaces>`); the page loads the pictures itself, so a variant
 // picked is drawn at once. The variants picked are kept in the address
-// (`?skin=<texture's key>~<variant's key>,…`).
+// (`?skin=<texture's key>~<variant's key>,…`), and so is the player's
+// colour it's in (team.mjs: `?team=`), asked where the model has some of it.
 //
 // The mouse (or a finger): a drag turns it about its own axis, one with
 // another button, with Shift or two fingers moves it over the view, the
@@ -16,6 +17,7 @@
 import {h, loading, pageSignal, patient} from './dom.mjs'
 import {icon} from './icons.mjs'
 import {t as tr} from './i18n.mjs'
+import {teamPicker, teamRgb} from './team.mjs'
 
 /** The renderer's scripts, in their order (each a global of the extension's). */
 const SCRIPTS = ['light', 'particles', 'objects', 'camera', 'protocol']
@@ -79,6 +81,9 @@ const COMMON = 10
 /** Where texture `i` goes: its path, else (an asset has no name) which it is. */
 const placed = (t, i) => /^[0-9a-f]{64}\./i.test(t.path) ? tr('Текстура {n}', {n: i + 1}) : t.path
 
+/** Where a model has the player's colour (the renderer's `TEAM_COLOR`, a team's glow, an HD layer's own). */
+const teamed = msg => msg.models.some(m => m.geosets.some(g => g.layers.some(l => l.texture === -1 || l.glow || l.hd)))
+
 /** What's drawn of a texture: it whole, else its tile (the game's). */
 const whole = t => t.drawn ?? t.picture
 
@@ -127,18 +132,24 @@ function attachedView(a, b, t, mvp, camera) {
  * `el.dress(things)`: others, the view and the animation as they are.
  * `turn`: from where the model alone is first looked at, degrees round it
  * from its front (`turn=` in `<model>`; a portrait: by its own camera).
+ * `onTeam` told the player's colour was picked; `el.paint()`: the
+ * address' one put on.
  * `onSeq` told the animation picked, `onPoints` the
  * points the model has and the one it's at (null: it has no such).
  */
-export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = null, corner = null, under = null, small = false, seq: at = '', on = null, things = null, turn: aside = 0, onSeq = null, onPoints = null} = {}) {
+export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = null, corner = null, under = null, small = false, seq: at = '', on = null, things = null, turn: aside = 0, onSeq = null, onPoints = null, onTeam = null} = {}) {
     const canvas = h('canvas.viewer-canvas')
     const stage = h('div.viewer-stage', {}, poster ? h('img.viewer-poster', {src: poster, alt: '', width: 256, height: 256}) : null, canvas)
     const status = h('span.text-muted.viewer-status')
     // The animations: a list beside the model, the one shown marked.
     const sequence = h('div.viewer-sequences', {role: 'listbox', 'aria-label': tr('Анимация')})
     const play = h('button.icon-button.small', {type: 'button', 'aria-label': tr('Пауза'), 'data-tip': tr('Пауза')}, icon('pause'))
+    const colour = small ? null : teamPicker(() => {
+        el.paint()
+        onTeam?.()
+    })
     const slots = h('div.viewer-slots')
-    const el = small ? stage : h('section.viewer', {}, h('div.viewer-main', {}, stage, h('div.viewer-side', {}, corner, h('div.viewer-bar', {}, play, status), sequence)), under, slots)
+    const el = small ? stage : h('section.viewer', {}, h('div.viewer-main', {}, stage, h('div.viewer-side', {}, corner, h('div.viewer-bar', {}, play, colour, status), sequence)), under, slots)
     const gl = canvas.getContext('webgl2', {antialias: true, premultipliedAlpha: false, alpha: false})
     if (!gl) {
         status.textContent = tr('Браузер не рисует WebGL 2: только превью.')
@@ -147,6 +158,17 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
     // From the front (a model faces +X), a little to its left, above.
     const state = {yaw: 0.35 + (on ? 0 : aside) * Math.PI / 180, pitch: 0.25, distance: 300, about: [0, 0, 0], pan: [0, 0], start: performance.now(), paused: 0, playing: true, seq: -1, info: null, visible: false, frame: 0, diagonal: 0, worn: []}
     let picked = skins()
+
+    /** Where the server put the models of `msg` (one, in red's colour), in the colour picked. */
+    const stand = ({objects, msg}) => {
+        const rgb = teamRgb()
+        objects.setInstances(msg.models.map(m => {
+            const one = new Float32Array(m.instances)
+            // (`placed::INSTANCE`: the team's colour.)
+            one.set(rgb, 10)
+            return one
+        }))
+    }
 
     /** The box `min`–`max` filling the view (60° high, the canvas' width). */
     const frame = (...box) => {
@@ -254,18 +276,19 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
         ])
         // Another animation asked for meanwhile: that one's shown.
         if (mine !== turn) return
-        for (const {objects, msg} of its) {
-            objects.set(msg)
-            // The one model where it is, in red's colour (the server's instance).
-            objects.setInstances(msg.models.map(m => new Float32Array(m.instances)))
+        for (const t of its) {
+            t.objects.set(t.msg)
+            stand(t)
         }
         if (under) {
             state.under ??= new EditorObjects.Objects(gl)
             state.under.set(under.msg)
-            state.under.setInstances(under.msg.models.map(m => new Float32Array(m.instances)))
+            state.underMsg = under.msg
+            stand({objects: state.under, msg: under.msg})
             onPoints?.(under.info.points, under.info.at?.point ?? null)
         }
         state.worn = its.map((t, i) => ({...t, at: under ? under.info.places ? under.info.places[i] : under.info.at : null}))
+        if (colour) colour.hidden = ![...its, ...under ? [under] : []].some(t => teamed(t.msg))
         // Their textures, each once.
         const info = its.length === 1 ? its[0].info : {...its[0]?.info, textures: [...new Map(its.flatMap(t => t.info.textures).map(t => [t.key ?? t.path, t])).values()]}
         // What's shown (its animations, its camera, its size): what it's on.
@@ -337,6 +360,10 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
         play.dataset.tip = tr(state.playing ? 'Пауза' : 'Играть')
     })
 
+    el.paint = () => {
+        for (const t of state.worn) stand(t)
+        if (state.under) stand({objects: state.under, msg: state.underMsg})
+    }
     el.wear = () => {
         picked = skins()
         if (state.info) show(state.seq).catch(() => {})

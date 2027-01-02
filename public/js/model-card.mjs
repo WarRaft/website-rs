@@ -410,7 +410,7 @@ export function modelCard(p) {
         }, onSkin: picked => {
             said(picked)
             other?.wear()
-        }}))
+        }, onTeam: () => other?.paint()}))
         said(skins())
     }
     const wear = l => {

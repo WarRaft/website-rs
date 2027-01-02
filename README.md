@@ -1314,7 +1314,8 @@ mended: kept, not shown, proposed).
   of it, hidden, left out); drag turns it about its own axis (X and Y 0, always),
   the right button, Shift or two fingers move it over the view (it still turns
   about itself), wheel or pinch nears, double click frames it; the choice in
-  `?skin=<key>~<variant's key>,…`). The renderer is public/js/viewer/:
+  `?skin=<key>~<variant's key>,…`; the player's colour, where the model
+  has some: the game's twelve or any, `?team=<rrggbb>`, team.mjs). The renderer is public/js/viewer/:
   the extension's webview/editor files copied by `viewer-sync.sh`,
   never edited here. A texture the site hasn't is not drawn (a team
   colour's drawn white: its colour), its slot says so.
