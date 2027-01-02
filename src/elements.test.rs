@@ -54,6 +54,8 @@ fn settings_refused() {
         ("[A]\nmodel=a.mdx\nset=D\\Tree, 1", "3: set: the path"),
         ("[A]\nmodel=a.mdx\nturn=back", "3: turn: from where"),
         ("[A]\nmodel=a.mdx\nturn=400", "3: turn: from where"),
+        ("[A]\nmodel=a.mdx\nplay=some", "3: play: its animations"),
+        ("[A]\nplay=all\nA\\b.blp=b.blp", "`model=`, or a set"),
         ("[A]\nturn=90\nA\\b.blp=b.blp", "`model=`, or a set"),
         ("[A]\nslot=Helm\nA\\b.blp=b.blp", "`model=`, or a set"),
     ] {
@@ -101,6 +103,19 @@ fn turn_read() {
     assert_eq!(Element::of(&e.doc()), e);
     let list = [Element { model: Some("a".into()), ..Default::default() }, e, Element { model: Some("b".into()), ..Default::default() }];
     assert_eq!(["a", "b", "c"].map(|m| turn_in(&list, m)), [270, 0, 0]);
+}
+
+/// Its animations in turn: kept and written back; said once, all the model's.
+#[test]
+fn play_read() {
+    let text = "[Film]\nmodel=Film.mdx\nplay=1-3,0\n";
+    let s = settings(text).unwrap();
+    assert_eq!((s[0].text().as_str(), s[0].instead.len()), (text, 0));
+    assert_eq!(["All", "1-3, 0", "4", "3-1", "", "1,", "-1", "0-500", "1000"].map(play_of), [Some(vec![]), Some(vec![1, 2, 3, 0]), Some(vec![4]), None, None, None, None, None, None]);
+    let e = Element { model: Some("a".into()), play: s[0].play.clone(), ..Default::default() };
+    assert_eq!(Element::of(&e.doc()), e);
+    let list = [Element { model: Some("a".into()), ..Default::default() }, e];
+    assert_eq!(["a", "b"].map(|m| play_in(&list, m)), [Some(vec![1, 2, 3, 0]), None]);
 }
 
 /// A variation of a set: kept and written back as said, read by both.

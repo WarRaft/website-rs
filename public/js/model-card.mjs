@@ -31,11 +31,11 @@ const same = (map, swaps) => map.size === swaps.length && swaps.every(([a, b]) =
  */
 function looksOf(p) {
     const own = (p.elements ?? []).map((b, n) => ({...b, n})).filter(b => b.model).map(b => ({
-        id: String(b.n), name: b.name ?? p.title ?? '…', set: b.set, turn: b.turn, at: b.at, slot: b.slot, picture: b.icon_picture ?? b.preview, still: b.preview, skin: b.swaps?.[0]?.picture ?? b.textures?.find(x => x.slot?.startsWith('r'))?.picture, look: b.look, icon: b.icon_picture, model: b.model, portrait: b.portrait, worn: `post=${p.id}&n=${b.n}`, swaps: [], textures: [...b.textures ?? [], ...b.portrait_textures ?? []],
+        id: String(b.n), name: b.name ?? p.title ?? '…', set: b.set, turn: b.turn, play: b.play, at: b.at, slot: b.slot, picture: b.icon_picture ?? b.preview, still: b.preview, skin: b.swaps?.[0]?.picture ?? b.textures?.find(x => x.slot?.startsWith('r'))?.picture, look: b.look, icon: b.icon_picture, model: b.model, portrait: b.portrait, worn: `post=${p.id}&n=${b.n}`, swaps: [], textures: [...b.textures ?? [], ...b.portrait_textures ?? []],
     }))
     // Other posts' (`<elements>`): theirs, each with whose it is.
     const added = (p.others ?? []).map(b => ({
-        id: `${b.post}.${b.n}`, post: b.post, name: b.name ?? b.title ?? '…', author: b.author, set: b.set, turn: b.turn, at: b.at, slot: b.slot, picture: b.icon_picture ?? b.preview, still: b.preview, skin: b.swaps?.[0]?.picture, look: b.look, icon: b.icon_picture, model: b.model, portrait: b.portrait, worn: `post=${b.post}&n=${b.n}`, swaps: [], closed: b.closed,
+        id: `${b.post}.${b.n}`, post: b.post, name: b.name ?? b.title ?? '…', author: b.author, set: b.set, turn: b.turn, play: b.play, at: b.at, slot: b.slot, picture: b.icon_picture ?? b.preview, still: b.preview, skin: b.swaps?.[0]?.picture, look: b.look, icon: b.icon_picture, model: b.model, portrait: b.portrait, worn: `post=${b.post}&n=${b.n}`, swaps: [], closed: b.closed,
     }))
     if (!own.length) {
         const f = p.files?.find(f => f.asset && /\.(mdx|mdl)$/i.test(f.name))
@@ -402,8 +402,8 @@ export function modelCard(p) {
         const onPoints = carry()
         const to = attached && on !== ALONE && !portrait ? carrier(on || p.carrier || '').then(c => ({...c, at: point || (on ? '' : c.at) || HAND, seq: seq || (on ? null : c.seq)}), () => null) : null
         const poster = !to && worn === whole[0] && !worn.post && !portrait && !skins().size ? (p.animation ?? p.preview)?.url : null
-        place.replaceChildren(viewer = modelViewer(key(portrait), poster, asked(portrait), {corner: kit && to ? null : corner, under, onInfo: kit && to ? null : onInfo, on: to, things: kit && to ? things() : null, turn: portrait ? 0 : worn.turn, onPoints, seq: to ? '' : portrait ? 'portrait' : seq, onSeq: n => {
-            seq = String(n)
+        place.replaceChildren(viewer = modelViewer(key(portrait), poster, asked(portrait), {corner: kit && to ? null : corner, under, onInfo: kit && to ? null : onInfo, on: to, things: kit && to ? things() : null, turn: portrait ? 0 : worn.turn, play: portrait ? null : worn.play, onPoints, seq: to ? '' : portrait ? 'portrait' : seq, onSeq: n => {
+            seq = n === null ? '' : String(n)
             keep()
             const back = carried.querySelector('.icon-button')
             if (back) back.disabled = false

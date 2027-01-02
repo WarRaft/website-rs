@@ -1040,6 +1040,12 @@ Where "Decided" or "Steps" below say otherwise, what's here is meant.
   preview is drawn so. Said once, it's all the model's recolours' in the
   post. A preview goes by the post it leads to, and is made again when
   that post says otherwise (`preview_turn`: what it was drawn by).
+- **Its animations one after another**: `play=all` in a section, or some of
+  them by their numbers from 0, in that order (`play=1-9`, `play=2,0,5-7`).
+  The viewer begins so, round and round, as a film (the next one asked for
+  while one plays; its last frame held till it's here); `One after another` heads
+  the list; an animation picked there, or `?seq=`, is played alone. A
+  portrait, and a thing on a carrier, aren't played so.
 - **`<elements>`**: other posts' models shown with the post's own, their
   addresses (or ids), one with a look picked in it (`…?look=2`) that model
   alone; up to 100. For a set made by several: a post is its author's

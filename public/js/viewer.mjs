@@ -136,12 +136,14 @@ function attachedView(a, b, t, mvp, camera) {
  * `el.dress(things)`: others, the view and the animation as they are.
  * `turn`: from where the model alone is first looked at, degrees round it
  * from its front (`turn=` in `<model>`; a portrait: by its own camera).
+ * `play`: its animations one after another (`play=` in `<model>`: their
+ * numbers, none of them: all) till one's picked; `seq` given: that one.
  * `onTeam` told the player's colour was picked; `el.paint()`: the
  * address' one put on.
- * `onSeq` told the animation picked, `onPoints` the
+ * `onSeq` told the animation picked (null: one after another), `onPoints` the
  * points the model has and the one it's at (null: it has no such).
  */
-export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = null, corner = null, under = null, small = false, seq: at = '', on = null, things = null, turn: aside = 0, onSeq = null, onPoints = null, onTeam = null} = {}) {
+export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = null, corner = null, under = null, small = false, seq: at = '', on = null, things = null, turn: aside = 0, play: turns = null, onSeq = null, onPoints = null, onTeam = null} = {}) {
     const canvas = h('canvas.viewer-canvas')
     const stage = h('div.viewer-stage', {}, poster ? h('img.viewer-poster', {src: poster, alt: '', width: 256, height: 256}) : null, canvas)
     const status = h('span.text-muted.viewer-status')
@@ -162,7 +164,7 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
         return el
     }
     // From the front (a model faces +X), a little to its left, above.
-    const state = {yaw: 0.35 + (on ? 0 : aside) * Math.PI / 180, pitch: 0.25, distance: 300, about: [0, 0, 0], pan: [0, 0], start: performance.now(), paused: 0, playing: true, seq: -1, info: null, visible: false, frame: 0, diagonal: 0, worn: [], film: true}
+    const state = {yaw: 0.35 + (on ? 0 : aside) * Math.PI / 180, pitch: 0.25, distance: 300, about: [0, 0, 0], pan: [0, 0], start: performance.now(), paused: 0, playing: true, seq: -1, info: null, visible: false, frame: 0, diagonal: 0, worn: [], film: true, inTurn: false}
     let picked = skins()
 
     /** Where the server put the models of `msg` (one, in red's colour), in the colour picked. */
@@ -240,10 +242,53 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
         lookFrom(c.position, c.target)
     }
 
-    const marked = () => [...sequence.children].forEach((b, i) => {
-        b.classList.toggle('chosen', i === state.seq)
-        b.setAttribute('aria-selected', String(i === state.seq))
-    })
+    const marked = () => {
+        for (const b of sequence.children) {
+            const i = b.dataset.seq === undefined ? null : Number(b.dataset.seq)
+            b.classList.toggle('chosen', i === null ? state.inTurn : i === state.seq)
+            b.setAttribute('aria-selected', String(i === null ? state.inTurn : i === state.seq))
+        }
+    }
+
+    /** The animations played one after another: their numbers, those it has; empty: none are. */
+    const order = () => {
+        const all = state.shown?.sequences.map((_, i) => i) ?? []
+        return !turns || small || state.under ? [] : turns.length ? turns.filter(i => i < all.length) : all
+    }
+    // The next one, asked for while this one plays: `{seq, view}`.
+    let ahead = null
+    let place = 0
+    const next = () => order()[(place + 1) % order().length]
+    const fetchNext = () => {
+        if (!state.inTurn || order().length < 2) return
+        const seq = next()
+        const view = thing({key, worn}, seq)
+        view.catch(() => {})
+        ahead = {seq, view}
+    }
+    /** From the first of them. */
+    const playAll = () => {
+        state.inTurn = true
+        place = 0
+        ahead = null
+        return show(order()[0]).then(fetchNext)
+    }
+    let going = false
+    const goOn = () => {
+        if (going) return
+        going = true
+        const seq = next(), at = (place + 1) % order().length
+        show(seq).then(() => {
+            // (One picked meanwhile: that one's.)
+            if (!state.inTurn || state.seq !== seq) return
+            place = at
+            fetchNext()
+        }).catch(e => {
+            state.inTurn = false
+            marked()
+            failed(e)
+        }).finally(() => { going = false })
+    }
 
     /** The texture `key` drawn by the picture `url`'s, in all that's shown with it. */
     const put = async (key, url) => {
@@ -279,6 +324,7 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
                     keepSkins(picked)
                     onSkin?.(picked)
                     slotsShown()
+                    fetchNext()
                     await put(t.key, whole(x))
                 },
             }, h('span.tile-pic', {}, h('img', {src: x.picture, alt: '', loading: 'lazy'})), h('span.tile-title', {}, original ? (named(t) ?? placed(t, i).split(/[\\/]/).pop()) : x.title || '…'))
@@ -324,7 +370,7 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
         const list = to && things ? things : [{key, worn, at: to?.at}]
         const places = list.map(t => t.at).join(';')
         const [its, under] = await Promise.all([
-            Promise.all(list.map(t => thing(t, to ? -1 : seq))),
+            Promise.all(list.map(t => !to && state.inTurn && ahead?.seq === seq ? ahead.view : thing(t, to ? -1 : seq))),
             to && taken(`/api/assets/${to.key}/view?seq=${seq === '' ? to.seq ?? -1 : seq}${to.worn && `&${to.worn}`}&at=${encodeURIComponent(places)}`, new Map()),
         ])
         // Another animation asked for meanwhile: that one's shown.
@@ -363,7 +409,12 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
         }
         if (first) {
             onInfo?.(info)
-            sequence.replaceChildren(...shown.sequences.map((s, i) => h('button.viewer-sequence', {type: 'button', role: 'option', onclick: () => {
+            const all = order().length > 1 && h('button.viewer-sequence', {type: 'button', role: 'option', onclick: () => {
+                onSeq?.(null)
+                playAll().catch(failed)
+            }}, tr('Все подряд'))
+            sequence.replaceChildren(...all ? [all] : [], ...shown.sequences.map((s, i) => h('button.viewer-sequence', {type: 'button', role: 'option', 'data-seq': i, onclick: () => {
+                state.inTurn = false
                 onSeq?.(i)
                 show(i).catch(failed)
             }}, s.name)))
@@ -371,7 +422,7 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
         if (first || things) slotsShown()
         marked()
         // The one shown first in the list's sight (the page isn't moved).
-        const one = first && sequence.children[state.seq]
+        const one = first && sequence.querySelector(`[data-seq="${state.seq}"]`)
         if (one) sequence.scrollTop = one.offsetTop - sequence.offsetTop - sequence.clientHeight / 2
         // (Dressed in something else: the same animation goes on.)
         if (first || was !== state.portrait || !dressing) {
@@ -420,7 +471,7 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
     }
     el.wear = () => {
         picked = skins()
-        if (state.info) show(state.seq).catch(() => {})
+        if (state.info) show(state.seq).then(fetchNext).catch(() => {})
     }
     el.dress = list => {
         things = list
@@ -500,7 +551,11 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
         const bg = rgb(getComputedStyle(stage).backgroundColor)
         gl.clearColor(bg[0], bg[1], bg[2], 1)
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
-        const seconds = now()
+        // (Its last frame held till the next one's here.)
+        const m = state.inTurn && state.worn[0]?.msg.models[0]
+        const ends = m && m.anim.frames ? m.anim.frames / m.anim.fps : m ? 1 : Infinity
+        const seconds = Math.min(now(), ends - 0.001)
+        if (now() >= ends) goOn()
         const shot = filmed(seconds)
         const {yaw, pitch} = state
         const target = shot?.target ?? EditorObjects.aim(state)
@@ -548,7 +603,15 @@ export function modelViewer(key, poster, worn = '', {onSkin = null, onInfo = nul
         state.visible = es.some(e => e.isIntersecting)
         if (state.visible && !state.info && !state.loading) {
             state.loading = true
-            show(at).catch(failed)
+            // (Played in turn: its first said, so that no other's shown before it.)
+            const film = at === '' && turns && !small && !on
+            state.inTurn = film
+            show(film ? turns[0] ?? 0 : at).then(() => {
+                if (!film) return
+                if (order().length > 1) return fetchNext()
+                state.inTurn = false
+                marked()
+            }).catch(failed)
         }
     })
     seen.observe(stage)

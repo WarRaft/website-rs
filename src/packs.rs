@@ -254,6 +254,7 @@ pub fn apart(items: &[Item], fill: &HashMap<String, String>, said: &[Section]) -
         e.element.slot = s.slot.clone();
         e.element.set = s.set.clone();
         e.element.turn = s.turn.clone();
+        e.element.play = s.play.clone();
         for (a, b) in &s.instead {
             let (to, item) = which(items, b, s.model.is_none() && crate::assets::path_key(a).is_ok_and(|k| k.starts_with("m:")))?;
             item.map(|i| dress.taken.insert(&i.id));
